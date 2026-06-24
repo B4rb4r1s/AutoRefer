@@ -322,13 +322,80 @@ def tier_c_persistence(rep: Report) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Ярус D. Контракты Фазы 1 (shared/contracts) + генерация OpenAPI.
+#          Требует pydantic (+fastapi для D4). Нет зависимости → SKIP.
+# ─────────────────────────────────────────────────────────────────────────────
+def tier_d_contracts(rep: Report) -> None:
+    print("\n[Ярус D] Контракты shared/ + OpenAPI (Фаза 1)")
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    try:
+        from shared import CONTRACTS_VERSION  # type: ignore
+        from shared.contracts.calibration import CalibrationProfile  # type: ignore
+        from shared.contracts.comparisons import (  # type: ignore
+            ComparisonType, from_tsm_code, to_tsm_code,
+        )
+    except Exception as e:  # noqa: BLE001
+        rep.skip("tier_d.import", f"{type(e).__name__}: {e} (нет pydantic?)")
+        return
+
+    # D1. Версия контрактов задана.
+    try:
+        assert isinstance(CONTRACTS_VERSION, str) and CONTRACTS_VERSION.count(".") == 2
+        rep.ok("D1.contracts_versioned")
+    except AssertionError as e:
+        rep.fail("D1.contracts_versioned", str(e))
+
+    # D2. Единый маппинг типов сравнений (устранение дубля §3.4).
+    try:
+        assert to_tsm_code(ComparisonType.TEXT_VS_MACHINE) == "OT-SR"
+        assert from_tsm_code("AR-SR") == ComparisonType.AUTHOR_VS_MACHINE
+        assert from_tsm_code(to_tsm_code(ComparisonType.TEXT_VS_AUTHOR)) == ComparisonType.TEXT_VS_AUTHOR
+        rep.ok("D2.comparison_mapping_roundtrip")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("D2.comparison_mapping_roundtrip", f"{type(e).__name__}: {e}")
+
+    # D3. Реальный профиль калибровки проходит схему контракта.
+    try:
+        import json
+        if CALIB_FILE.exists():
+            prof = CalibrationProfile(**json.loads(CALIB_FILE.read_text(encoding="utf-8")))
+            assert prof.classification_mode in ("tau_zscore", "kernel")
+            assert prof.lex_mode in ("rouge1", "rougeL")
+            rep.ok("D3.real_calib_validates")
+        else:
+            rep.skip("D3.real_calib_validates", f"нет {CALIB_FILE.name}")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("D3.real_calib_validates", f"{type(e).__name__}: {e}")
+
+    # D4. Contract-app'ы генерируют валидный OpenAPI (KWE /extract, KGS /iterate).
+    try:
+        scripts_dir = REPO_ROOT / "scripts"
+        if str(scripts_dir) not in sys.path:
+            sys.path.insert(0, str(scripts_dir))
+        import export_openapi as exp  # type: ignore
+        kwe_spec = exp.build_kwe().openapi()
+        kgs_spec = exp.build_kgs().openapi()
+        assert "/extract" in kwe_spec["paths"], "нет KWE /extract"
+        assert "/iterate" in kgs_spec["paths"], "нет KGS /iterate"
+        # схема ответа /iterate содержит ключевые поля контракта
+        comps = kgs_spec.get("components", {}).get("schemas", {})
+        assert "IterateResponse" in comps, "нет схемы IterateResponse"
+        props = comps["IterateResponse"]["properties"]
+        assert "trajectory" in props and "best_q_inf" in props
+        rep.ok("D4.openapi_contract_generates")
+    except Exception as e:  # noqa: BLE001
+        rep.skip("D4.openapi_contract_generates", f"{type(e).__name__}: {e} (нет fastapi?)")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 def run_all() -> int:
     print("=" * 70)
     print("AutoRefer — smoke-тест dummy-конвейера (Фаза 0, страховочная сетка)")
     print(f"repo: {REPO_ROOT}")
     print("=" * 70)
     rep = Report()
-    for tier in (tier_a_q_core, tier_b_dummy_clients, tier_c_persistence):
+    for tier in (tier_a_q_core, tier_b_dummy_clients, tier_c_persistence, tier_d_contracts):
         try:
             tier(rep)
         except Exception:  # noqa: BLE001

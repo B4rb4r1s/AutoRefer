@@ -1,0 +1,781 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KGS — Keyword-Guided Summarization API (contract)",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models": {
+      "get": {
+        "summary": "Models",
+        "operationId": "models_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/load_model": {
+      "post": {
+        "summary": "Load Model",
+        "operationId": "load_model_load_model_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoadModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/summarize": {
+      "post": {
+        "summary": "Summarize",
+        "operationId": "summarize_summarize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummarizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummarizeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/iterate": {
+      "post": {
+        "summary": "Iterate",
+        "operationId": "iterate_iterate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IterateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IterateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/prompts": {
+      "get": {
+        "summary": "Prompts Get",
+        "operationId": "prompts_get_prompts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Prompts Put",
+        "operationId": "prompts_put_prompts_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/calibrations": {
+      "get": {
+        "summary": "Calibrations",
+        "operationId": "calibrations_calibrations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "model_loaded": {
+            "type": "boolean",
+            "title": "Model Loaded",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "HealthResponse"
+      },
+      "IterateRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/KeywordItem"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "calibration_name": {
+            "type": "string",
+            "title": "Calibration Name",
+            "description": "Имя файла профиля в KGS/calibration."
+          },
+          "t_max": {
+            "type": "integer",
+            "title": "T Max",
+            "default": 5
+          },
+          "stagnation_window": {
+            "type": "integer",
+            "title": "Stagnation Window",
+            "default": 3
+          },
+          "stagnation_eps": {
+            "type": "number",
+            "title": "Stagnation Eps",
+            "default": 0.01
+          },
+          "theta_0": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theta 0",
+            "description": "Начальные {instruction, format, k, temperature, target_words}."
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "calibration_name"
+        ],
+        "title": "IterateRequest"
+      },
+      "IterateResponse": {
+        "properties": {
+          "best_summary": {
+            "type": "string",
+            "title": "Best Summary"
+          },
+          "best_q_inf": {
+            "type": "number",
+            "title": "Best Q Inf"
+          },
+          "best_iteration": {
+            "type": "integer",
+            "title": "Best Iteration"
+          },
+          "total_iterations": {
+            "type": "integer",
+            "title": "Total Iterations"
+          },
+          "reached_target": {
+            "type": "boolean",
+            "title": "Reached Target"
+          },
+          "stop_reason": {
+            "type": "string",
+            "title": "Stop Reason"
+          },
+          "final_diagnostic_class": {
+            "type": "integer",
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Final Diagnostic Class"
+          },
+          "final_class_code": {
+            "type": "string",
+            "title": "Final Class Code"
+          },
+          "final_z": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Final Z"
+          },
+          "best_z": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Best Z"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S"
+          },
+          "timing": {
+            "type": "object",
+            "title": "Timing"
+          },
+          "trajectory": {
+            "items": {
+              "$ref": "#/components/schemas/TrajectoryStep"
+            },
+            "type": "array",
+            "title": "Trajectory"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "calibration": {
+            "type": "string",
+            "title": "Calibration"
+          },
+          "time_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "best_summary",
+          "best_q_inf",
+          "best_iteration",
+          "total_iterations",
+          "reached_target",
+          "stop_reason",
+          "final_diagnostic_class",
+          "final_class_code",
+          "final_z",
+          "best_z",
+          "trajectory",
+          "model",
+          "calibration"
+        ],
+        "title": "IterateResponse"
+      },
+      "KeywordItem": {
+        "properties": {
+          "word": {
+            "type": "string",
+            "title": "Word"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "word"
+        ],
+        "title": "KeywordItem"
+      },
+      "LoadModelRequest": {
+        "properties": {
+          "model_name": {
+            "type": "string",
+            "title": "Model Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_name"
+        ],
+        "title": "LoadModelRequest"
+      },
+      "ModelsResponse": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "available": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Available"
+          },
+          "loaded": {
+            "type": "boolean",
+            "title": "Loaded",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ModelsResponse"
+      },
+      "PromptsRequest": {
+        "properties": {
+          "instructions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Instructions"
+          },
+          "target_words": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Target Words"
+          }
+        },
+        "type": "object",
+        "title": "PromptsRequest"
+      },
+      "SummarizeRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/KeywordItem"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "use_keywords": {
+            "type": "boolean",
+            "title": "Use Keywords",
+            "default": true
+          },
+          "generation_overrides": {
+            "type": "object",
+            "title": "Generation Overrides"
+          },
+          "model_overrides": {
+            "type": "object",
+            "title": "Model Overrides"
+          },
+          "system_prompt_base": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Prompt Base"
+          },
+          "system_prompt_keywords_addendum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Prompt Keywords Addendum"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "SummarizeRequest"
+      },
+      "SummarizeResponse": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "keywords_used": {
+            "type": "string",
+            "title": "Keywords Used",
+            "default": ""
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "generated_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Length"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "time_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "model"
+        ],
+        "title": "SummarizeResponse"
+      },
+      "TrajectoryStep": {
+        "properties": {
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          },
+          "theta": {
+            "type": "object",
+            "title": "Theta"
+          },
+          "summary_text": {
+            "type": "string",
+            "title": "Summary Text"
+          },
+          "summary_chars": {
+            "type": "integer",
+            "title": "Summary Chars"
+          },
+          "summary_length_words": {
+            "type": "integer",
+            "title": "Summary Length Words"
+          },
+          "lex_score": {
+            "type": "number",
+            "title": "Lex Score"
+          },
+          "sem_score": {
+            "type": "number",
+            "title": "Sem Score"
+          },
+          "comp_ratio": {
+            "type": "number",
+            "title": "Comp Ratio"
+          },
+          "z_lex": {
+            "type": "number",
+            "title": "Z Lex"
+          },
+          "z_sem": {
+            "type": "number",
+            "title": "Z Sem"
+          },
+          "z_comp": {
+            "type": "number",
+            "title": "Z Comp"
+          },
+          "diagnostic_class": {
+            "type": "integer",
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Diagnostic Class",
+            "description": "Класс c1..c7."
+          },
+          "class_name": {
+            "type": "string",
+            "title": "Class Name"
+          },
+          "class_code": {
+            "type": "string",
+            "title": "Class Code"
+          },
+          "q_inf": {
+            "type": "number",
+            "title": "Q Inf",
+            "description": "Q_inf == Q (референс-независимая)."
+          },
+          "action_applied": {
+            "type": "string",
+            "title": "Action Applied",
+            "default": ""
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "generation_time_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation Time S"
+          },
+          "timing": {
+            "type": "object",
+            "title": "Timing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "iteration",
+          "theta",
+          "summary_text",
+          "summary_chars",
+          "summary_length_words",
+          "lex_score",
+          "sem_score",
+          "comp_ratio",
+          "z_lex",
+          "z_sem",
+          "z_comp",
+          "diagnostic_class",
+          "class_name",
+          "class_code",
+          "q_inf"
+        ],
+        "title": "TrajectoryStep",
+        "description": "Один шаг траектории итеративного реферирования."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

@@ -43,3 +43,30 @@ working-tree изменения в соответствующих **модуль
   - явно задокументировано тождество **`q_inf == Q`** (+ ADR-0002).
 - **Deferred (Ф2.5, Gate):** финальная семантика верхнего хвоста `z_sem` (c7) и
   приоритет осей — сверить с таблицей классов Главы 2 (помечено `NB` в коде).
+
+### Phase 1 — Контракты API (contract-first) + Swagger [увеличение 1/2]
+Структура согласована (ADR-0003 Accepted): `modules/` для всех модулей, `shared/`
+и `results/` в корне, `DATA/`→рабочая `data/`. Рискованный перенос модулей/контейнеров
+выполняется отдельным шагом; пока — аддитивная обвязка, работающий конвейер не трогаем.
+
+- **Added** `shared/` — import-light пакет контрактов (pydantic, без stanza/torch):
+  - `contracts/comparisons.py` — единый словарь типов сравнений `text_vs_*` ↔ `OT/AR/SR`
+    (устраняет дубль из §3.4, маппинг больше не только в `TSM/tsm_db.py`);
+  - `contracts/calibration.py` — `CalibrationProfile` (схема профиля + новое опц. поле
+    `encoder` под Ф2.3, обратно совместимо);
+  - `contracts/kwe.py`, `contracts/kgs.py` — типизированные модели запросов/ответов,
+    зеркалят реальные API; `contracts/experiment.py` — `ExperimentManifest`, E1–E5,
+    маппинг исторических имён (фундамент Фазы 3);
+  - `shared.CONTRACTS_VERSION` — версионирование контрактов.
+- **Added** `scripts/export_openapi.py` → `docs/api/{kwe,kgs,portal}.openapi.json`
+  (KWE/KGS из contract-app на shared-моделях — без stanza/torch; portal — из реального app).
+- **Added** `docs/api/diagram.md` — Mermaid-схема взаимодействия модулей (компонентная +
+  sequence сквозного сценария) для Главы 3.
+- **Added** `results/`, `experiments/` (+README) — каркас под Фазы 3–5.
+- **Added** в venv `.auref`: fastapi/pydantic/pydantic-settings/jinja2 (ADR-0004) —
+  для локальной валидации контрактов и экспорта OpenAPI.
+- **Tests** smoke вырос до **16 проверок** (+Ярус D: версия контрактов, маппинг сравнений,
+  валидация реального профиля, генерация OpenAPI). Зелёный.
+- **Deferred (Phase 1, 2/2):** типизация клиентов `kwe_client`/`kgs_client` (модели вместо
+  сырых dict) — вместе с переездом `modules/`+docker (иначе портал-контейнер не увидит
+  `shared/`). См. shared/README.md.
