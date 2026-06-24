@@ -152,14 +152,30 @@ def tier_a_q_core(rep: Report) -> None:
     except Exception as e:  # noqa: BLE001
         rep.fail("A5.class_mapping_c1..c7", f"{type(e).__name__}: {e}")
 
-    # A6. Имена/коды классов покрывают ровно 1..7 (без дыр).
+    # A6. Имена/коды классов покрывают ровно 1..7 (без дыр) + опечатка исправлена.
     try:
         assert set(D.CLASS_NAMES) == set(range(1, 8)), f"CLASS_NAMES={sorted(D.CLASS_NAMES)}"
         assert set(D.CLASS_CODES) == set(range(1, 8)), f"CLASS_CODES={sorted(D.CLASS_CODES)}"
         assert D.CLASS_CODES[1].startswith("c1") and D.CLASS_CODES[7].startswith("c7")
+        assert D.CLASS_NAMES[6] == "избыт. сжатие", f"опечатка не исправлена: {D.CLASS_NAMES[6]!r}"
         rep.ok("A6.class_tables_1..7")
     except AssertionError as e:
         rep.fail("A6.class_tables_1..7", str(e))
+
+    # A7. Ф2-фиксы: дефолты q_kernel == 0.25×4; classify_kernel возвращает int
+    #     (регресс-страж против бага `return violations[:-1]`, вернувшего бы list).
+    try:
+        from TSM.src import q_kernel as QK  # type: ignore (доступен через _bridge)
+        qkw = (QK.Q_ALPHA, QK.Q_BETA, QK.Q_GAMMA, QK.Q_DELTA)
+        assert all(approx(x, 0.25) for x in qkw), f"q_kernel дефолты не 0.25×4: {qkw}"
+        if CALIB_FILE.exists():
+            c = D.CalibrationParams.load(CALIB_FILE)
+            for z in [(0.0, 0.0, 0.0), (3.0, 3.0, 3.0), (-3.0, -3.0, -3.0)]:
+                r = D.classify_kernel(*z, c)
+                assert isinstance(r, int) and r in range(1, 8), f"classify_kernel{z}={r!r}"
+        rep.ok("A7.phase2_fixes_qkernel_and_classify")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("A7.phase2_fixes_qkernel_and_classify", f"{type(e).__name__}: {e}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
