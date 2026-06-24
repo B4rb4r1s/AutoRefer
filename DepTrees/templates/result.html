@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}DepTree — Результат{% endblock %}
+
+{% block extra_css %}
+<style>
+    .source-text {
+        background: #f8f9fa;
+        border-left: 4px solid #3498db;
+        padding: 0.75rem 1rem;
+        margin-bottom: 1.5rem;
+        border-radius: 0 8px 8px 0;
+        font-style: italic;
+        color: #555;
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+    .sentence-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-bottom: 0.75rem;
+    }
+    .sentence-text {
+        font-size: 0.95rem;
+        color: #555;
+        margin-bottom: 0.75rem;
+    }
+    .tree-image {
+        text-align: center;
+        margin-bottom: 0.5rem;
+    }
+    .tree-image img {
+        max-width: 100%;
+        height: auto;
+        border-radius: 8px;
+        border: 1px solid #e8e8e8;
+    }
+    .top-actions {
+        display: flex;
+        gap: 0.75rem;
+        margin-bottom: 1.5rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="top-actions">
+    <a href="{{ url_for('index') }}" class="btn btn-outline">Новый анализ</a>
+    <a href="{{ url_for('history') }}" class="btn btn-outline">История</a>
+</div>
+
+<div class="card">
+    <h1>Результат анализа</h1>
+    <div class="source-text">{{ text }}</div>
+</div>
+
+{% for s in sentences %}
+<div class="card">
+    <div class="sentence-header">
+        <h2>Предложение {{ loop.index }}</h2>
+        <a href="{{ url_for('download', filename=s.filename) }}" class="btn btn-success btn-sm">Скачать PNG</a>
+    </div>
+    <div class="sentence-text">{{ s.text }}</div>
+    <div class="tree-image">
+        <img src="{{ url_for('serve_figure', filename=s.filename) }}" alt="Дерево зависимостей: {{ s.text[:50] }}">
+    </div>
+</div>
+{% endfor %}
+{% endblock %}

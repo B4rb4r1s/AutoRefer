@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}DepTree — Анализ{% endblock %}
+
+{% block extra_css %}
+<style>
+    textarea {
+        width: 100%;
+        min-height: 160px;
+        border: 1.5px solid #dce1e6;
+        border-radius: 8px;
+        padding: 0.75rem;
+        font-size: 1rem;
+        font-family: inherit;
+        resize: vertical;
+        transition: border-color .2s;
+    }
+    textarea:focus { outline: none; border-color: #3498db; }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label {
+        display: block;
+        margin-bottom: 0.4rem;
+        font-weight: 600;
+        font-size: 0.95rem;
+    }
+    .separator {
+        text-align: center;
+        color: #95a5a6;
+        margin: 0.75rem 0;
+        font-size: 0.9rem;
+    }
+    .file-input-wrapper {
+        position: relative;
+        display: inline-block;
+    }
+    .file-input-wrapper input[type="file"] {
+        font-size: 0.9rem;
+    }
+    .actions { margin-top: 1.25rem; }
+    .hint { font-size: 0.85rem; color: #7f8c8d; margin-top: 0.3rem; }
+    .range-wrapper {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+    .range-wrapper input[type="range"] {
+        flex: 1;
+        accent-color: #3498db;
+    }
+    .range-value {
+        min-width: 2.5ch;
+        text-align: center;
+        font-weight: 600;
+        font-size: 1rem;
+        color: #2c3e50;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Построить дерево зависимостей</h1>
+    <form action="{{ url_for('analyze') }}" method="POST" enctype="multipart/form-data">
+        <div class="form-group">
+            <label for="text">Введите текст на русском языке</label>
+            <textarea id="text" name="text" placeholder="Например: Генерация кандидатов на основе обхода дерева синтаксических зависимостей"></textarea>
+            <div class="hint">Текст будет разбит на предложения, для каждого будет построено дерево.</div>
+        </div>
+
+        <div class="form-group">
+            <label for="max_sentences">Максимум предложений</label>
+            <div class="range-wrapper">
+                <input type="range" id="max_sentences" name="max_sentences"
+                       min="1" max="300" value="20"
+                       oninput="document.getElementById('range-val').textContent = this.value">
+                <span class="range-value" id="range-val">20</span>
+            </div>
+        </div>
+
+        <div class="separator">или</div>
+
+        <div class="form-group">
+            <label for="file">Загрузите файл</label>
+            <div class="file-input-wrapper">
+                <input type="file" id="file" name="file" accept=".txt,.md">
+            </div>
+            <div class="hint">Поддерживаемые форматы: .txt, .md</div>
+        </div>
+
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Построить дерево</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

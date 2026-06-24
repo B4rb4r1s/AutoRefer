@@ -1,0 +1,824 @@
+.
+├── .env.example
+├── DATA
+│   ├── .gitignore
+│   ├── 2026-04_PDF
+│   ├── DB_backup               # Резервнаяиректория bind-mount тома базы данных для Docker
+│   │   └── articles_pgdata  [error opening dir]
+│   ├── Dockerfile
+│   ├── README.md
+│   ├── articles.sql
+│   ├── articles_pgdata         # Директория bind-mount тома базы данных для Docker
+│   ├── check_db.sql
+│   ├── clean_texts.py
+│   ├── cyberleninka.db
+│   ├── db.py
+│   ├── docker-compose.yaml
+│   ├── fix_keywords_case.sql
+│   ├── init_db.sh
+│   ├── load_2026_04.py
+│   ├── load_2026_04_progress.json
+│   ├── load_cyberleninka.py
+│   ├── load_dataset.py
+│   ├── load_keywords_17k.py
+│   ├── preprocessing.py
+│   ├── schema.sql
+│   └── schema.txt
+├── DepTrees
+│   ├── DepTree-figures
+│   │   ├── dep_tree_1775752545454_0.png
+│   │   └── metadata.json
+│   ├── DepTree.py
+│   ├── app.py
+│   ├── models
+│   │   └── stanza
+│   │       ├── resources.json
+│   │       └── ru
+│   │           ├── backward_charlm
+│   │           │   └── newswiki.pt
+│   │           ├── depparse
+│   │           │   └── syntagrus_charlm.pt
+│   │           ├── forward_charlm
+│   │           │   └── newswiki.pt
+│   │           ├── lemma
+│   │           │   └── syntagrus_nocharlm.pt
+│   │           ├── pos
+│   │           │   └── syntagrus_charlm.pt
+│   │           ├── pretrain
+│   │           │   └── conll17.pt
+│   │           └── tokenize
+│   │               └── syntagrus.pt
+│   └── templates
+│       ├── base.html
+│       ├── history.html
+│       ├── index.html
+│       └── result.html
+├── KGS
+│   ├── .gitignore
+│   ├── .hf_cache
+│   │   ├── .locks
+│   │   │   ├── models--Qwen--Qwen2.5-7B-Instruct
+│   │   │   │   ├── 0178295f88afc3c7f279ed284f961f8c1be00654.lock
+│   │   │   │   ├── 07bfe0640cb5a0037f9322287fbfc682806cf672.lock
+│   │   │   │   ├── 0eb3c536657dcd12626e09eca4b6198c0cbcde1e.lock
+│   │   │   │   ├── 14d037fdda5a1311dcc0275003a7a370d84114e6.lock
+│   │   │   │   ├── 1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd.lock
+│   │   │   │   ├── 20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0.lock
+│   │   │   │   ├── 443909a61d429dff23010e5bddd28ff530edda00.lock
+│   │   │   │   ├── 4783fe10ac3adce15ac8f358ef5462739852c569.lock
+│   │   │   │   ├── 8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5.lock
+│   │   │   │   ├── a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7.lock
+│   │   │   │   └── f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185.lock
+│   │   │   ├── models--bert-base-multilingual-cased
+│   │   │   │   ├── 2ba5de7675473164e07f3b3531748c9a6f113a2c.lock
+│   │   │   │   ├── 420b0fc31334c64ddf53cc3e9222a6d4c59d0cae.lock
+│   │   │   │   ├── 876f584f15ebf14887dec17539c114bb99a032e96b9e72507a51c41e205337fc.lock
+│   │   │   │   ├── b122e74db13b415ea824c074da33c1c44f0d13a3.lock
+│   │   │   │   └── e837bab60a5d204e29622d127c2dafe508aa0731.lock
+│   │   │   └── models--csebuetnlp--mT5_multilingual_XLSum
+│   │   │       ├── 1899a041aceedfd0c9c67e87f2597bc597ce6f4c1f21b5d35a6325322608a898.lock
+│   │   │       ├── 42d8878bb62e89abd2c56b8ed5c68bd9f4a6eddd.lock
+│   │   │       ├── 6dc4d430ddbd24171268d73da061ce9f0b092911.lock
+│   │   │       ├── c691c8e17e5c83c5893f10a90b64e2a2937eb1e27e9ad0ec9153f544531e3084.lock
+│   │   │       ├── ef78f86560d809067d12bac6c09f19a462cb3af3f54d2b8acbba26e1433125d6.lock
+│   │   │       └── f4a69678a87f763455c0df63d253e44c378d1de6.lock
+│   │   ├── models--Qwen--Qwen2.5-7B-Instruct
+│   │   │   ├── .no_exist
+│   │   │   │   └── a09a35458c702b33eeacc393d103063234e8bc28
+│   │   │   │       ├── adapter_config.json
+│   │   │   │       ├── added_tokens.json
+│   │   │   │       ├── chat_template.jinja
+│   │   │   │       ├── custom_generate
+│   │   │   │       │   └── generate.py
+│   │   │   │       ├── model.safetensors
+│   │   │   │       └── special_tokens_map.json
+│   │   │   ├── blobs
+│   │   │   │   ├── 0178295f88afc3c7f279ed284f961f8c1be00654
+│   │   │   │   ├── 07bfe0640cb5a0037f9322287fbfc682806cf672
+│   │   │   │   ├── 0eb3c536657dcd12626e09eca4b6198c0cbcde1e
+│   │   │   │   ├── 14d037fdda5a1311dcc0275003a7a370d84114e6
+│   │   │   │   ├── 1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd
+│   │   │   │   ├── 20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0
+│   │   │   │   ├── 443909a61d429dff23010e5bddd28ff530edda00
+│   │   │   │   ├── 4783fe10ac3adce15ac8f358ef5462739852c569
+│   │   │   │   ├── 8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5
+│   │   │   │   ├── a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7
+│   │   │   │   └── f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185
+│   │   │   ├── refs
+│   │   │   │   └── main
+│   │   │   └── snapshots
+│   │   │       └── a09a35458c702b33eeacc393d103063234e8bc28
+│   │   │           ├── config.json -> ../../blobs/0178295f88afc3c7f279ed284f961f8c1be00654
+│   │   │           ├── generation_config.json -> ../../blobs/0eb3c536657dcd12626e09eca4b6198c0cbcde1e
+│   │   │           ├── merges.txt -> ../../blobs/20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0
+│   │   │           ├── model-00001-of-00004.safetensors -> ../../blobs/a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7
+│   │   │           ├── model-00002-of-00004.safetensors -> ../../blobs/f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185
+│   │   │           ├── model-00003-of-00004.safetensors -> ../../blobs/8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5
+│   │   │           ├── model-00004-of-00004.safetensors -> ../../blobs/1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd
+│   │   │           ├── model.safetensors.index.json -> ../../blobs/14d037fdda5a1311dcc0275003a7a370d84114e6
+│   │   │           ├── tokenizer.json -> ../../blobs/443909a61d429dff23010e5bddd28ff530edda00
+│   │   │           ├── tokenizer_config.json -> ../../blobs/07bfe0640cb5a0037f9322287fbfc682806cf672
+│   │   │           └── vocab.json -> ../../blobs/4783fe10ac3adce15ac8f358ef5462739852c569
+│   │   ├── models--bert-base-multilingual-cased
+│   │   │   ├── .no_exist
+│   │   │   │   └── 3f076fdb1ab68d5b2880cb87a0886f315b8146f8
+│   │   │   │       ├── adapter_config.json
+│   │   │   │       ├── added_tokens.json
+│   │   │   │       ├── chat_template.jinja
+│   │   │   │       └── special_tokens_map.json
+│   │   │   ├── blobs
+│   │   │   │   ├── 2ba5de7675473164e07f3b3531748c9a6f113a2c
+│   │   │   │   ├── 420b0fc31334c64ddf53cc3e9222a6d4c59d0cae
+│   │   │   │   ├── 876f584f15ebf14887dec17539c114bb99a032e96b9e72507a51c41e205337fc
+│   │   │   │   ├── b122e74db13b415ea824c074da33c1c44f0d13a3
+│   │   │   │   └── e837bab60a5d204e29622d127c2dafe508aa0731
+│   │   │   ├── refs
+│   │   │   │   └── main
+│   │   │   └── snapshots
+│   │   │       └── 3f076fdb1ab68d5b2880cb87a0886f315b8146f8
+│   │   │           ├── config.json -> ../../blobs/b122e74db13b415ea824c074da33c1c44f0d13a3
+│   │   │           ├── model.safetensors -> ../../blobs/876f584f15ebf14887dec17539c114bb99a032e96b9e72507a51c41e205337fc
+│   │   │           ├── tokenizer.json -> ../../blobs/420b0fc31334c64ddf53cc3e9222a6d4c59d0cae
+│   │   │           ├── tokenizer_config.json -> ../../blobs/2ba5de7675473164e07f3b3531748c9a6f113a2c
+│   │   │           └── vocab.txt -> ../../blobs/e837bab60a5d204e29622d127c2dafe508aa0731
+│   │   ├── models--csebuetnlp--mT5_multilingual_XLSum
+│   │   │   ├── .no_exist
+│   │   │   │   └── 2437a524effdbadc327ced84595508f1e32025b3
+│   │   │   │       ├── adapter_config.json
+│   │   │   │       ├── added_tokens.json
+│   │   │   │       ├── chat_template.jinja
+│   │   │   │       ├── custom_generate
+│   │   │   │       │   └── generate.py
+│   │   │   │       ├── generation_config.json
+│   │   │   │       ├── model.safetensors
+│   │   │   │       ├── model.safetensors.index.json
+│   │   │   │       └── tokenizer.json
+│   │   │   ├── blobs
+│   │   │   │   ├── 1899a041aceedfd0c9c67e87f2597bc597ce6f4c1f21b5d35a6325322608a898
+│   │   │   │   ├── 42d8878bb62e89abd2c56b8ed5c68bd9f4a6eddd
+│   │   │   │   ├── 6dc4d430ddbd24171268d73da061ce9f0b092911
+│   │   │   │   ├── c691c8e17e5c83c5893f10a90b64e2a2937eb1e27e9ad0ec9153f544531e3084
+│   │   │   │   ├── ef78f86560d809067d12bac6c09f19a462cb3af3f54d2b8acbba26e1433125d6
+│   │   │   │   └── f4a69678a87f763455c0df63d253e44c378d1de6
+│   │   │   ├── refs
+│   │   │   │   ├── main
+│   │   │   │   └── refs
+│   │   │   │       └── pr
+│   │   │   │           └── 7
+│   │   │   └── snapshots
+│   │   │       ├── 2437a524effdbadc327ced84595508f1e32025b3
+│   │   │       │   ├── config.json -> ../../blobs/f4a69678a87f763455c0df63d253e44c378d1de6
+│   │   │       │   ├── pytorch_model.bin -> ../../blobs/1899a041aceedfd0c9c67e87f2597bc597ce6f4c1f21b5d35a6325322608a898
+│   │   │       │   ├── special_tokens_map.json -> ../../blobs/6dc4d430ddbd24171268d73da061ce9f0b092911
+│   │   │       │   ├── spiece.model -> ../../blobs/ef78f86560d809067d12bac6c09f19a462cb3af3f54d2b8acbba26e1433125d6
+│   │   │       │   └── tokenizer_config.json -> ../../blobs/42d8878bb62e89abd2c56b8ed5c68bd9f4a6eddd
+│   │   │       └── 403d8ec3bf635f61bdcfcdd084449e12591272c7
+│   │   │           └── model.safetensors -> ../../blobs/c691c8e17e5c83c5893f10a90b64e2a2937eb1e27e9ad0ec9153f544531e3084
+│   │   └── xet
+│   │       ├── https___cas_serv-tGqkUaZf_CBPHQ6h
+│   │       │   └── staging
+│   │       └── logs
+│   │           ├── xet_20260409T212745813+0300_539246.log
+│   │           └── xet_20260419T204347506+0300_252829.log
+│   ├── README.md
+│   ├── analog_summarization
+│   │   └── generate_summaries.py
+│   ├── api
+│   │   ├── Dockerfile
+│   │   ├── error.log
+│   │   ├── requirements.txt
+│   │   └── server.py
+│   ├── calibration
+│   │   ├── calib.json
+│   │   ├── calib_480.json
+│   │   ├── calib_480_ci.json
+│   │   ├── calib_480_folds
+│   │   │   ├── fold_0.json
+│   │   │   ├── fold_1.json
+│   │   │   ├── fold_2.json
+│   │   │   ├── fold_3.json
+│   │   │   └── fold_4.json
+│   │   ├── calib_480_q.json
+│   │   ├── calib_480_q_ci.json
+│   │   ├── calib_480_q_folds
+│   │   │   ├── fold_0.json
+│   │   │   ├── fold_1.json
+│   │   │   ├── fold_2.json
+│   │   │   ├── fold_3.json
+│   │   │   └── fold_4.json
+│   │   ├── calib_480_t.json
+│   │   ├── calib_480_t_ci.json
+│   │   ├── calib_480_t_folds
+│   │   │   ├── fold_0.json
+│   │   │   ├── fold_1.json
+│   │   │   ├── fold_2.json
+│   │   │   ├── fold_3.json
+│   │   │   └── fold_4.json
+│   │   ├── calib_480_v.json
+│   │   ├── calib_480_v10.json
+│   │   ├── calib_480_v10_ci.json
+│   │   ├── calib_480_v10_folds
+│   │   │   ├── fold_0.json
+│   │   │   ├── fold_1.json
+│   │   │   ├── fold_2.json
+│   │   │   ├── fold_3.json
+│   │   │   └── fold_4.json
+│   │   ├── calib_480_v20.json
+│   │   ├── calib_480_v20_ci.json
+│   │   ├── calib_480_v20_folds
+│   │   │   ├── fold_0.json
+│   │   │   ├── fold_1.json
+│   │   │   ├── fold_2.json
+│   │   │   ├── fold_3.json
+│   │   │   └── fold_4.json
+│   │   ├── calib_480_v_ci.json
+│   │   ├── calib_480_v_folds
+│   │   │   ├── fold_0.json
+│   │   │   ├── fold_1.json
+│   │   │   ├── fold_2.json
+│   │   │   ├── fold_3.json
+│   │   │   └── fold_4.json
+│   │   ├── calib_ci.json
+│   │   └── calib_folds
+│   │       ├── fold_0.json
+│   │       ├── fold_1.json
+│   │       ├── fold_2.json
+│   │       ├── fold_3.json
+│   │       └── fold_4.json
+│   ├── config.yaml
+│   ├── docs
+│   │   └── PILOT_RUNBOOK.md
+│   ├── mc.sh
+│   ├── notebooks
+│   │   ├── KGS.ipynb
+│   │   ├── cache
+│   │   │   └── oa_metrics_99c15cf924.parquet
+│   │   ├── figures
+│   │   │   ├── A1_kernel_shapes.png
+│   │   │   ├── A2_class_regions.png
+│   │   │   ├── A3_threshold_compare.png
+│   │   │   ├── A4_qthr_derivation.png
+│   │   │   ├── A5_qinf_surface.png
+│   │   │   ├── A6_anti_cycling.png
+│   │   │   ├── A7_probe_static_demo.png
+│   │   │   ├── B1_class_dist_by_mode.png
+│   │   │   ├── B2_qinf_tstop_by_mode.png
+│   │   │   ├── B3_drilldown_pub410.png
+│   │   │   ├── B4_edit_mode_breakdown.png
+│   │   │   ├── B5_author_vs_machine.png
+│   │   │   ├── B5b_diagnostic_scatter_machine-1.png
+│   │   │   ├── B5c_diagnostic_scatter_per_model.png
+│   │   │   └── B6_e4_vs_e4rev_pairs.png
+│   │   └── tsm_kgs_visualization.py
+│   ├── requirements.txt
+│   ├── results
+│   │   ├── metrics.json
+│   │   ├── metrics_e2.json
+│   │   ├── metrics_e24_Qwen2_KWE.json
+│   │   ├── metrics_e24_Qwen3_KWE.json
+│   │   ├── metrics_e24_Yandex_KWE.json
+│   │   ├── metrics_e2_GigaChat_KWE.json
+│   │   ├── metrics_e2_Qwen2_KWE.json
+│   │   ├── metrics_e2_Yandex_KWE.json
+│   │   ├── metrics_e3.json
+│   │   ├── metrics_e3_GigaChat_KWE.json
+│   │   ├── metrics_e3_Qwen2_KWE.json
+│   │   ├── metrics_e4-rev_safe_GigaChat_KWE.json
+│   │   ├── metrics_e4-rev_safe_Qwen2_KWE.json
+│   │   ├── metrics_e4-rev_safe_Qwen3_KWE.json
+│   │   ├── metrics_e4-rev_safe_Yandex_KWE.json
+│   │   ├── metrics_e4.json
+│   │   ├── metrics_e4_GigaChat_KWE.json
+│   │   ├── metrics_e4_Qwen2_KWE.json
+│   │   ├── pilot_E2-4_GigaChat_KWE.json
+│   │   ├── pilot_E2-4_Qwen2_KWE.json
+│   │   ├── pilot_E2-4_Qwen3_KWE.json
+│   │   ├── pilot_E2-4_Yandex_KWE.json
+│   │   ├── pilot_E2.json
+│   │   ├── pilot_E2_GigaChat_KWE.json
+│   │   ├── pilot_E2_Qwen2_KWE.json
+│   │   ├── pilot_E2_Yandex_KWE.json
+│   │   ├── pilot_E3.json
+│   │   ├── pilot_E3_GigaChat_KWE.json
+│   │   ├── pilot_E3_Qwen2_KWE.json
+│   │   ├── pilot_E4-rev_safe_GigaChat_KWE.json
+│   │   ├── pilot_E4-rev_safe_Qwen2_KWE.json
+│   │   ├── pilot_E4-rev_safe_Qwen3_KWE.json
+│   │   ├── pilot_E4-rev_safe_Yandex_KWE.json
+│   │   ├── pilot_E4.json
+│   │   ├── pilot_E4_GigaChat_KWE.json
+│   │   ├── pilot_E4_Qwen2_KWE.json
+│   │   ├── pilot_E4_Yandex_KWE.json
+│   │   ├── smoke_E2-4.json
+│   │   ├── smoke_E2.json
+│   │   ├── smoke_E3.json
+│   │   ├── smoke_E4-rev.json
+│   │   ├── smoke_E4.json
+│   │   ├── tsm_480_baseline.json
+│   │   └── tsm_480_rows.csv
+│   ├── results_0
+│   │   ├── metrics.json
+│   │   ├── pilot_E2.json
+│   │   ├── pilot_E3.json
+│   │   └── pilot_E4.json
+│   ├── run.sh
+│   ├── run_stage0.sh
+│   ├── runners
+│   │   ├── by_keywords
+│   │   │   ├── run_TextRank.sh
+│   │   │   ├── run_kwe.sh
+│   │   │   ├── run_no_kw.sh
+│   │   │   ├── run_ruTerm.sh
+│   │   │   ├── run_spacy.sh
+│   │   │   └── run_tfidf.sh
+│   │   ├── by_models
+│   │   │   ├── run_GigaChat.sh
+│   │   │   ├── run_Qwen2.5.sh
+│   │   │   ├── run_Qwen3.sh
+│   │   │   └── run_YandexGPT.sh
+│   │   ├── calibrate.sh
+│   │   ├── metrics
+│   │   ├── pilot.sh
+│   │   └── stage0
+│   │       ├── kwe
+│   │       │   ├── run_full_kwe.sh
+│   │       │   ├── run_gigachat.sh
+│   │       │   ├── run_qwen2.5.sh
+│   │       │   ├── run_qwen3.sh
+│   │       │   └── run_yandex.sh
+│   │       ├── ruterm
+│   │       │   ├── run_gigachat.sh
+│   │       │   ├── run_qwen2.5.sh
+│   │       │   ├── run_qwen3.sh
+│   │       │   └── run_yandex.sh
+│   │       ├── spacy
+│   │       │   ├── run_gigachat.sh
+│   │       │   ├── run_qwen2.5.sh
+│   │       │   ├── run_qwen3.sh
+│   │       │   └── run_yandex.sh
+│   │       ├── textrank
+│   │       │   ├── run_gigachat.sh
+│   │       │   ├── run_qwen2.5.sh
+│   │       │   ├── run_qwen3.sh
+│   │       │   └── run_yandex.sh
+│   │       └── tfidf
+│   │           ├── run_gigachat.sh
+│   │           ├── run_qwen2.5.sh
+│   │           ├── run_qwen3.sh
+│   │           └── run_yandex.sh
+│   ├── scripts
+│   │   ├── .hf_cache
+│   │   ├── calibrate.py
+│   │   ├── evaluate.py
+│   │   ├── generate.py
+│   │   ├── generate_summaries.py
+│   │   ├── infer.py
+│   │   ├── test_metrics.py
+│   │   └── tsm_analyze.py
+│   ├── src
+│   │   ├── __init__.py
+│   │   ├── _bridge.py
+│   │   ├── config.py
+│   │   ├── db_reader.py
+│   │   ├── diagnostics.py
+│   │   ├── iterative_summarizer.py
+│   │   ├── metrics.py
+│   │   ├── model_loader.py
+│   │   ├── prompt.py
+│   │   ├── prompt_library.py
+│   │   └── summarizer.py
+│   └── tmp
+│       ├── analyze_qwen2.py
+│       ├── calibrate.log
+│       ├── eva-rev_safe_e4_Qwen3_KWE.log
+│       ├── eva.log
+│       ├── eva_e2.log
+│       ├── eva_e24_Qwen2_KWE.log
+│       ├── eva_e24_Qwen3_KWE.log
+│       ├── eva_e24_Yandex_KWE.log
+│       ├── eva_e2_GigaChat_KWE.log
+│       ├── eva_e2_Qwen2_KWE.log
+│       ├── eva_e2_Yandex_KWE.log
+│       ├── eva_e3.log
+│       ├── eva_e3_GigaChat_KWE.log
+│       ├── eva_e3_Qwen2_KWE.log
+│       ├── eva_e4-rev_safe_GigaChat_KWE.log
+│       ├── eva_e4-rev_safe_Qwen2_KWE.log
+│       ├── eva_e4-rev_safe_Yandex_KWE.log
+│       ├── eva_e4.log
+│       ├── eva_e4_GigaChat_KWE.log
+│       ├── eva_e4_Qwen2_KWE.log
+│       ├── generate-kwe.log
+│       ├── generate-nkw.log
+│       ├── generate.log
+│       ├── pilot_E2-4_GigaChat_KWE.log
+│       ├── pilot_E2-4_Qwen2_KWE.log
+│       ├── pilot_E2-4_Qwen3_KWE.log
+│       ├── pilot_E2-4_Yandex_KWE.log
+│       ├── pilot_E2.log
+│       ├── pilot_E2_GigaChat_KWE.log
+│       ├── pilot_E2_Qwen2_KWE.log
+│       ├── pilot_E2_Yandex_KWE.log
+│       ├── pilot_E3.log
+│       ├── pilot_E3_GigaChat_KWE.log
+│       ├── pilot_E3_Qwen2_KWE.log
+│       ├── pilot_E3_Yandex_KWE.log
+│       ├── pilot_E4-rev_safe_GigaChat_KWE.log
+│       ├── pilot_E4-rev_safe_Qwen2_KWE.log
+│       ├── pilot_E4-rev_safe_Qwen3_KWE.log
+│       ├── pilot_E4-rev_safe_Yandex_KWE.log
+│       ├── pilot_E4.log
+│       ├── pilot_E4_GigaChat_KWE.log
+│       ├── pilot_E4_Qwen2_KWE.log
+│       ├── pilot_E4_Yandex_KWE.log
+│       ├── smoke_E2-4.log
+│       ├── smoke_E2.log
+│       ├── smoke_E3.log
+│       ├── smoke_E4-rev.log
+│       ├── smoke_E4.log
+│       ├── test_metrics.log
+│       ├── test_stage_a.py
+│       ├── test_stage_b0.py
+│       ├── test_stage_b1.py
+│       ├── test_stage_b2.py
+│       ├── test_stage_rev.py
+│       └── tsm_analyze_0.log
+├── KWE
+│   ├── .gitignore
+│   ├── Dockerfile
+│   ├── GUI
+│   │   ├── Dockerfile
+│   │   ├── app.py
+│   │   └── requirements.txt
+│   ├── MODELS
+│   │   ├── cc.ru.300.bin
+│   │   ├── corpus_stats.json
+│   │   ├── corpus_stats.pkl
+│   │   ├── ml_ranker_test.pkl
+│   │   └── stanza
+│   │       ├── resources.json
+│   │       └── ru
+│   │           ├── backward_charlm
+│   │           │   └── newswiki.pt
+│   │           ├── depparse
+│   │           │   └── syntagrus_charlm.pt
+│   │           ├── forward_charlm
+│   │           │   └── newswiki.pt
+│   │           ├── lemma
+│   │           │   └── syntagrus_nocharlm.pt
+│   │           ├── pos
+│   │           │   └── syntagrus_charlm.pt
+│   │           ├── pretrain
+│   │           │   └── conll17.pt
+│   │           └── tokenize
+│   │               └── syntagrus.pt
+│   ├── README.md
+│   ├── docker-compose.yml
+│   ├── download_models.py
+│   ├── requirements.txt
+│   ├── scripts
+│   │   ├── batch_extract.py
+│   │   ├── build_corpus_stats.py
+│   │   ├── dataset-generator.py
+│   │   ├── download_fasttext_model.py
+│   │   ├── download_models.py
+│   │   └── train_ml_ranker.py
+│   └── src
+│       ├── __init__.py
+│       ├── __main__.py
+│       ├── app.py
+│       ├── candidates
+│       │   ├── __init__.py
+│       │   ├── generator.py
+│       │   └── validator.py
+│       ├── cli.py
+│       ├── config.py
+│       ├── features
+│       │   ├── __init__.py
+│       │   ├── corpus_stats.py
+│       │   ├── embeddings.py
+│       │   ├── stats.py
+│       │   └── textrank.py
+│       ├── linguistics
+│       │   ├── Untitled-1.txt
+│       │   ├── __init__.py
+│       │   ├── chunker.py
+│       │   ├── morph.py
+│       │   └── parser.py
+│       ├── outputs
+│       │   ├── __init__.py
+│       │   └── json_exporter.py
+│       ├── postproc
+│       │   ├── __init__.py
+│       │   └── filter.py
+│       ├── preprocess
+│       │   ├── __init__.py
+│       │   └── tokenizer.py
+│       ├── ranking
+│       │   ├── __init__.py
+│       │   ├── ml_ranker.py
+│       │   └── rule_based.py
+│       ├── service.py
+│       ├── types.py
+│       └── utils
+│           └── logging.py
+├── KWE-evaluation      # Директория с программой для проверки кафества KWE
+│   ├── .gitignore
+│   ├── README.md
+│   ├── __init__.py
+│   ├── analysis_executed.ipynb
+│   ├── baselines
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── bm25_extractor.py
+│   │   ├── keybert_extractor.py
+│   │   ├── rake_extractor.py
+│   │   ├── rutermextract_extractor.py
+│   │   ├── spacy_extractor.py
+│   │   ├── textrank_extractor.py
+│   │   ├── tfidf_extractor.py
+│   │   └── yake_extractor.py
+│   ├── embeddings.py
+│   ├── extract_keywords.py
+│   ├── fuzzy_matching.py
+│   ├── metrics.py
+│   ├── metrics_report.py
+│   ├── report.py
+│   ├── reports
+│   │   ├── 01
+│   │   │   ├── metrics.csv
+│   │   │   ├── report.html
+│   │   │   ├── report.json
+│   │   │   └── report.md
+│   │   ├── 02
+│   │   │   ├── comparison_by_matching.png
+│   │   │   ├── correlation_matrix.png
+│   │   │   ├── coverage_diversity.png
+│   │   │   ├── extraction_time.png
+│   │   │   ├── final_ranking.csv
+│   │   │   ├── final_ranking.png
+│   │   │   ├── heatmap_matching.png
+│   │   │   ├── matching_impact.png
+│   │   │   ├── metrics.csv
+│   │   │   ├── radar_chart.png
+│   │   │   ├── report.html
+│   │   │   ├── report.json
+│   │   │   └── report.md
+│   │   ├── 03
+│   │   ├── 04-s500
+│   │   │   ├── comparison_by_matching.png
+│   │   │   ├── correlation_matrix.png
+│   │   │   ├── coverage_diversity.png
+│   │   │   ├── extraction_time.png
+│   │   │   ├── final_ranking.csv
+│   │   │   ├── final_ranking.png
+│   │   │   ├── heatmap_matching.png
+│   │   │   ├── matching_impact.png
+│   │   │   ├── metrics.csv
+│   │   │   ├── radar_chart.png
+│   │   │   ├── report.html
+│   │   │   ├── report.json
+│   │   │   └── report.md
+│   │   ├── 1500-17k
+│   │   │   ├── metrics.csv
+│   │   │   ├── report.html
+│   │   │   ├── report.json
+│   │   │   └── report.md
+│   │   ├── 2500-17k
+│   │   │   ├── comparison_by_matching.png
+│   │   │   ├── correlation_matrix.png
+│   │   │   ├── coverage_diversity.png
+│   │   │   ├── extraction_time.png
+│   │   │   ├── final_ranking.csv
+│   │   │   ├── final_ranking.png
+│   │   │   ├── heatmap_matching.png
+│   │   │   ├── matching_impact.png
+│   │   │   ├── metrics.csv
+│   │   │   ├── radar_chart.png
+│   │   │   ├── report.html
+│   │   │   ├── report.json
+│   │   │   └── report.md
+│   │   ├── 5000-17k
+│   │   │   ├── comparison_by_matching.png
+│   │   │   ├── correlation_matrix.png
+│   │   │   ├── coverage_diversity.png
+│   │   │   ├── extraction_time.png
+│   │   │   ├── final_ranking.csv
+│   │   │   ├── final_ranking.png
+│   │   │   ├── heatmap_matching.png
+│   │   │   ├── matching_impact.png
+│   │   │   ├── metrics.csv
+│   │   │   ├── radar_chart.png
+│   │   │   ├── report.html
+│   │   │   ├── report.json
+│   │   │   └── report.md
+│   │   ├── full
+│   │   │   ├── comparison_by_matching.png
+│   │   │   ├── correlation_matrix.png
+│   │   │   ├── coverage_diversity.png
+│   │   │   ├── extraction_time.png
+│   │   │   ├── final_ranking.csv
+│   │   │   ├── final_ranking.png
+│   │   │   ├── heatmap_matching.png
+│   │   │   ├── matching_impact.png
+│   │   │   ├── metrics.csv
+│   │   │   ├── radar_chart.png
+│   │   │   ├── report.html
+│   │   │   ├── report.json
+│   │   │   └── report.md
+│   │   └── full-17k
+│   │       ├── comparison_by_matching.png
+│   │       ├── correlation_matrix.png
+│   │       ├── coverage_diversity.png
+│   │       ├── extraction_time.png
+│   │       ├── final_ranking.csv
+│   │       ├── final_ranking.png
+│   │       ├── heatmap_matching.png
+│   │       ├── matching_impact.png
+│   │       ├── metrics.csv
+│   │       ├── metrics_ copy.csv
+│   │       ├── metrics_.csv
+│   │       ├── radar_chart.png
+│   │       ├── radar_chart_1.png
+│   │       ├── report.html
+│   │       ├── report.json
+│   │       └── report.md
+│   ├── run.sh
+│   ├── runner.py
+│   ├── semantic_coverage.py
+│   └── time-stats.py
+├── TSM
+│   ├── .gitignore
+│   ├── .old
+│   │   ├── FULL
+│   │   │   ├── boxplot_h_animation.gif
+│   │   │   ├── data-metrics-480
+│   │   │   │   ├── bertscore.json
+│   │   │   │   ├── bleu.json
+│   │   │   │   ├── bleurt.json
+│   │   │   │   ├── chrf.json
+│   │   │   │   ├── embeddings.json
+│   │   │   │   ├── lengths.json
+│   │   │   │   ├── meteor.json
+│   │   │   │   ├── rouge.json
+│   │   │   ├── dynamic_boxplot_h.gif
+│   │   │   ├── low_decreade_function.png
+│   │   │   ├── tsm-correlation_heatmap.png
+│   │   │   ├── tsm-figures-480
+│   │   │   │   ├── model-diagnosis
+│   │   │   │   │   ├── diagnostic_scatter_summary_LexRank.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_TextRank.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_forzer_GigaChat3-10B-A1.8B_latest.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_lingvo.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_mbart.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_mt5.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_qwen2.5_7b.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_qwen3_8b.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_rut5.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_t5.png
+│   │   │   │   │   ├── diagnostic_scatter_summary_yandex_YandexGPT-5-Lite-8B-instruct-GGUF_latest.png
+│   │   │   │   ├── results_heatmap.png
+│   │   │   │   ├── rougeL-vs-bertscore_diagnostic_scatter.png
+│   │   │   │   ├── rougeL-vs-bertscore_diagnostic_scatter_3d.png
+│   │   │   │   ├── rougeL-vs-bertscore_heatmap.png
+│   │   │   │   ├── rougeL-vs-bleurt_compression_ratio_boxplot.png
+│   │   │   │   ├── rougeL-vs-bleurt_compression_scatter_z.png
+│   │   │   │   ├── rougeL-vs-bleurt_compression_vs_quality.png
+│   │   │   │   ├── rougeL-vs-bleurt_diagnostic_scatter-tr.png
+│   │   │   │   ├── rougeL-vs-bleurt_diagnostic_scatter.png
+│   │   │   │   ├── rougeL-vs-bleurt_diagnostic_scatter_3d-tr.png
+│   │   │   │   ├── rougeL-vs-bleurt_diagnostic_scatter_3d.png
+│   │   │   │   ├── rougeL-vs-bleurt_diagnostic_scatter_for_7_models копия.png
+│   │   │   │   ├── rougeL-vs-bleurt_diagnostic_scatter_for_7_models.png
+│   │   │   │   ├── rougeL-vs-bleurt_diagnostic_scatter_for_all_models.png
+│   │   │   │   ├── rougeL-vs-bleurt_heatmap.png
+│   │   │   │   ├── rougeL-vs-bleurt_quality_boxplot-2.png
+│   │   │   │   ├── rougeL-vs-bleurt_quality_boxplot.png
+│   │   │   │   ├── rougeL-vs-bleurt_reference_distributions.png
+│   │   │   ├── tsm-reference-expert_validation_template.csv
+│   │   │   ├── tsm-reference-full_analysis_results.csv
+│   │   ├── data-tables
+│   │   │   ├── data-1747814431711-summ-viniti.xlsx
+│   │   │   ├── data-1751463681223_summary_dataset+summaries.xlsx
+│   │   │   ├── data-full+LLM.csv
+│   │   │   ├── data-full+LLM.db
+│   │   │   ├── data-full-xcl.csv
+│   │   │   ├── data-full.csv
+│   │   │   ├── data-full.db
+│   │   │   ├── expert_validation_template.csv
+│   │   │   ├── summaries_1500.csv
+│   │   │   ├── summaries_500+LLM.csv
+│   │   │   ├── summaries_500+LLM.db
+│   │   │   ├── summaries_500.csv
+│   │   │   ├── summaries_full.csv
+│   │   │   ├── summarization_results.xlsx
+│   │   │   ├── summarization_results_3comparisons.xlsx
+│   │   └── tsm-v3-f.ipynb
+│   ├── Dockerfile
+│   ├── TSM-figures
+│   │   ├── asimmetry.png
+│   │   ├── boxplot+gauss_h_animation.gif
+│   │   ├── diagnosis_zones.png
+│   │   ├── diagnosis_zones_0.png
+│   │   ├── diagnosis_zones_3d.png
+│   │   ├── dynamic_boxplot_h.gif
+│   │   ├── expert_validation_template.csv
+│   │   ├── full_analysis_results.csv
+│   │   ├── tsm-correlation_heatmap.png
+│   │   ├── tsm-figures
+│   │   │   ├── compression_ratio_boxplot.png
+│   │   │   ├── compression_scatter_z.png
+│   │   │   ├── compression_vs_quality.png
+│   │   │   ├── diagnostic_scatter.png
+│   │   │   ├── diagnostic_scatter_3d.png
+│   │   │   ├── diagnostic_scatter_for_all_models.png
+│   │   │   ├── diagnostic_scatter_trf.png
+│   │   │   ├── model-diagnosis
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::E2_baseline.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::E3_single:KWE.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::E4_iterative:KWE.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::extracted:KWE.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::extracted:rutermextract.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::extracted:spacy.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::extracted:textrank.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::extracted:tfidf.png
+│   │   │   │   ├── diagnostic_scatter_Qwen2.5-7B-Instruct::no_keywords.png
+│   │   │   ├── quality_boxplot.png
+│   │   │   └── reference_distributions.png
+│   │   └── tsm-reference-expert_validation_template.csv
+│   ├── UI_REFRESH_BRIEF.md
+│   ├── app.py
+│   ├── db.py
+│   ├── metrics_compute.py
+│   ├── requirements.txt
+│   ├── scripts
+│   │   ├── analysis_summarization.ipynb
+│   │   ├── mism-draft.py
+│   │   └── presentation_analysis.ipynb
+│   ├── src
+│   │   ├── calibrate_reference_distribution.py
+│   │   ├── calibrate_thresholds.py
+│   │   ├── composite_metric.py
+│   │   ├── compute_z_score.py
+│   │   ├── expert_validation.py
+│   │   ├── q_kernel.py
+│   │   ├── report.py
+│   │   └── visual
+│   │       ├── box_plots.py
+│   │       ├── histograms.py
+│   │       ├── scatter_plots.py
+│   │       └── tsm_visualization.py
+│   ├── tsm.py
+│   ├── tsm_config.py
+│   ├── tsm_db.py
+│   ├── tsm_engine.py
+│   └── tsm_nb.ipynb
+├── docker-compose.yaml
+├── portal          # Директория оператора приложения 
+│   ├── .gitignore
+│   ├── Dockerfile
+│   ├── README.md
+│   ├── app
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   ├── main.py
+│   │   ├── routes
+│   │   │   ├── __init__.py
+│   │   │   ├── calibration.py
+│   │   │   ├── history.py
+│   │   │   ├── home.py
+│   │   │   └── tasks.py
+│   │   ├── services
+│   │   │   ├── __init__.py
+│   │   │   ├── db.py
+│   │   │   ├── kgs_client.py
+│   │   │   ├── kwe_client.py
+│   │   │   ├── pipeline.py
+│   │   │   └── tsm_metrics.py
+│   │   ├── static
+│   │   │   └── styles.css
+│   │   └── templates
+│   │       ├── base.html
+│   │       ├── calibration_job.html
+│   │       ├── calibration_list.html
+│   │       ├── calibration_run.html
+│   │       ├── calibration_view.html
+│   │       ├── dashboard.html
+│   │       ├── history.html
+│   │       ├── home.html
+│   │       ├── partials
+│   │       │   ├── calibration_job_status.html
+│   │       │   └── task_status.html
+│   │       ├── prompts.html
+│   │       ├── task_new.html
+│   │       └── task_result.html
+│   ├── errors
+│   │   ├── error1.log
+│   │   ├── error2.log
+│   │   ├── log1.log
+│   │   └── log2.log
+│   └── requirements.txt
+└── structure.txt
+
+3704 directories, 48516 files

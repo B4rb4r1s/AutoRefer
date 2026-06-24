@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""
+smoke_core.py — Сквозной smoke-тест dummy-конвейера AutoRefer (Фаза 0).
+
+Назначение: ЗАФИКСИРОВАТЬ текущее поведение перед любыми рефакторами Глав 2-4.
+Это страховочная сетка: если последующее изменение ломает канонические инварианты
+(Q=1 при z=0, равные веса 0.25, референс-независимость, отображение классов c1..c7,
+контракт dummy-режима KWE/KGS, запись метрик text_vs_machine), тест краснеет.
+
+Особенности окружения (намеренно):
+  * НЕ требует pytest, fastapi, pydantic, torch, bert_score — работает на «голом»
+    Python с numpy + pymorphy3 (venv .auref). Каждый ярус (tier) изолирован
+    в try/except и репортится отдельно; недоступная зависимость → SKIP, не FAIL.
+  * НЕ пишет в реальную БД. Ярус C проверяет ЛОГИКУ персистентности через
+    in-memory подмену app.services.db (никаких сетевых сайд-эффектов на
+    исследовательскую БД 10.36.60.78).
+  * Запуск (из корня репозитория, в WSL):
+        ./.auref/bin/python tests/smoke/smoke_core.py
+    Коды возврата: 0 — все доступные проверки прошли; 1 — есть провал.
+
+Функции названы test_* и собраны в run_all(), поэтому файл совместим с pytest,
+когда тот будет установлен (Фаза 1+).
+"""
+from __future__ import annotations
+
+import math
+import os
+import sys
+import traceback
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+KGS_ROOT = REPO_ROOT / "KGS"
+PORTAL_ROOT = REPO_ROOT / "portal"
+CALIB_FILE = KGS_ROOT / "calibration" / "calib_480_q.json"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Мини-харнесс (без pytest)
+# ─────────────────────────────────────────────────────────────────────────────
+class Report:
+    def __init__(self) -> None:
+        self.passed: list[str] = []
+        self.failed: list[tuple[str, str]] = []
+        self.skipped: list[tuple[str, str]] = []
+
+    def ok(self, name: str) -> None:
+        self.passed.append(name)
+        print(f"  [PASS] {name}")
+
+    def fail(self, name: str, why: str) -> None:
+        self.failed.append((name, why))
+        print(f"  [FAIL] {name}: {why}")
+
+    def skip(self, name: str, why: str) -> None:
+        self.skipped.append((name, why))
+        print(f"  [SKIP] {name}: {why}")
+
+
+def approx(a: float, b: float, eps: float = 1e-9) -> bool:
+    return abs(a - b) <= eps
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ярус A. Каноническое ядро Q + диагностика (KGS/src/diagnostics.py)
+# ─────────────────────────────────────────────────────────────────────────────
+def tier_a_q_core(rep: Report) -> None:
+    print("\n[Ярус A] Каноническое ядро Q + классификация")
+    if str(KGS_ROOT) not in sys.path:
+        sys.path.insert(0, str(KGS_ROOT))
+    try:
+        import inspect
+
+        from src import diagnostics as D  # type: ignore
+    except Exception as e:  # noqa: BLE001
+        rep.skip("tier_a.import", f"{type(e).__name__}: {e}")
+        return
+
+    # A1. Равные веса 0.25 ×4, сумма = 1 (канон диссертации)
+    try:
+        w = (D.Q_ALPHA, D.Q_BETA, D.Q_GAMMA, D.Q_DELTA)
+        assert all(approx(x, 0.25) for x in w), f"веса не 0.25×4: {w}"
+        assert approx(sum(w), 1.0), f"сумма весов != 1: {sum(w)}"
+        rep.ok("A1.equal_weights_0.25x4")
+    except AssertionError as e:
+        rep.fail("A1.equal_weights_0.25x4", str(e))
+
+    # A2. Q=1 в центре эталонного распределения (z=0) — оба режима
+    try:
+        assert approx(D.compute_q_inf(0.0, 0.0, 0.0, mode="asymmetric"), 1.0), "asym Q(0)!=1"
+        assert approx(D.compute_q_inf(0.0, 0.0, 0.0, mode="symmetric"), 1.0), "sym Q(0)!=1"
+        # Любое отклонение строго уменьшает Q
+        assert D.compute_q_inf(1.0, 0.0, 0.0) < 1.0, "Q должен убывать при z!=0"
+        rep.ok("A2.Q_eq_1_at_z0")
+    except AssertionError as e:
+        rep.fail("A2.Q_eq_1_at_z0", str(e))
+
+    # A3. Референс-независимость: сигнатуры compute_q_inf/diagnose НЕ принимают
+    #     авторский реферат — Q зависит только от z-вектора (источник↔реферат).
+    try:
+        sig_q = set(inspect.signature(D.compute_q_inf).parameters)
+        sig_d = set(inspect.signature(D.diagnose).parameters)
+        forbidden = {"reference", "author_summary", "ar", "ref"}
+        assert not (sig_q & forbidden), f"compute_q_inf принимает референс: {sig_q & forbidden}"
+        assert not (sig_d & forbidden), f"diagnose принимает референс: {sig_d & forbidden}"
+        rep.ok("A3.reference_independent")
+    except AssertionError as e:
+        rep.fail("A3.reference_independent", str(e))
+
+    # A4. Реальный калибровочный профиль грузится (fail-fast пройден),
+    #     диагностика «в среднем» (z=0) → класс c1, Q=1.
+    try:
+        if not CALIB_FILE.exists():
+            rep.skip("A4.diagnose_at_means", f"нет файла {CALIB_FILE.name}")
+        else:
+            c = D.CalibrationParams.load(CALIB_FILE)
+            ds = D.diagnose(c.mu_lex, c.mu_sem, c.mu_comp, c)
+            assert ds.diagnostic_class == D.CLASS_BALANCED, f"класс={ds.diagnostic_class}, ждали 1"
+            assert approx(ds.q_inf, 1.0, 1e-6), f"q_inf={ds.q_inf}"
+            assert approx(ds.z_lex, 0.0, 1e-6) and approx(ds.z_sem, 0.0, 1e-6)
+            rep.ok("A4.diagnose_at_means_c1")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("A4.diagnose_at_means_c1", f"{type(e).__name__}: {e}")
+
+    # A5. Каноническое отображение классов c1..c7 (порог-классификатор tau_zscore).
+    #     Строится синтетический профиль с явными границами, чтобы тест не зависел
+    #     от распределения конкретной калибровки. Пиновка таблицы классов Главы 2.
+    try:
+        p = D.CalibrationParams(
+            mu_lex=0.0, sigma_lex=1.0, mu_sem=0.0, sigma_sem=1.0, mu_comp=0.0, sigma_comp=1.0,
+            tau_lex_lo=-1.5, tau_lex_hi=1.5, tau_sem_lo=-1.5, tau_sem_hi=1.5,
+            tau_comp=2.0, tau_comp_lo=-2.0, tau_comp_hi=2.0,
+            lex_mode="rougeL", rouge_measure="p", compression_unit="chars", lemmatize=True,
+            classification_mode="tau_zscore",
+        )
+        cases = {
+            (0.0, 0.0, 0.0): D.CLASS_BALANCED,        # c1 целевая зона
+            (2.0, 0.0, 0.0): D.CLASS_COPYING,         # c2 копирование (z_lex высокий)
+            (-2.0, 0.0, 0.0): D.CLASS_LEX_INCOMPLETE, # c4 лекс. неполнота
+            (0.0, -2.0, 0.0): D.CLASS_SEM_INCOMPLETE, # c3 сем. неполнота
+            (0.0, 2.0, 0.0): D.CLASS_SEM_REDUNDANT,   # c7 сем. выброс (верхний хвост sem)
+            (0.0, 0.0, 3.0): D.CLASS_COMP_REDUNDANT,  # c5 недостаточное сжатие (длинно)
+            (0.0, 0.0, -3.0): D.CLASS_COMP_INCOMPLETE, # c6 избыточное сжатие (коротко)
+        }
+        bad = []
+        for (zl, zs, zc), exp in cases.items():
+            got = D.classify(zl, zs, zc, p)
+            if got != exp:
+                bad.append(f"z=({zl},{zs},{zc}) → {got}, ждали {exp}")
+        assert not bad, "; ".join(bad)
+        rep.ok("A5.class_mapping_c1..c7")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("A5.class_mapping_c1..c7", f"{type(e).__name__}: {e}")
+
+    # A6. Имена/коды классов покрывают ровно 1..7 (без дыр).
+    try:
+        assert set(D.CLASS_NAMES) == set(range(1, 8)), f"CLASS_NAMES={sorted(D.CLASS_NAMES)}"
+        assert set(D.CLASS_CODES) == set(range(1, 8)), f"CLASS_CODES={sorted(D.CLASS_CODES)}"
+        assert D.CLASS_CODES[1].startswith("c1") and D.CLASS_CODES[7].startswith("c7")
+        rep.ok("A6.class_tables_1..7")
+    except AssertionError as e:
+        rep.fail("A6.class_tables_1..7", str(e))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ярус B. Контракт dummy-режима KWE/KGS (portal/app/services/*_client.py)
+# ─────────────────────────────────────────────────────────────────────────────
+def tier_b_dummy_clients(rep: Report) -> None:
+    print("\n[Ярус B] Dummy-контракт KWE→KGS")
+    os.environ["KWE_DUMMY"] = "1"
+    os.environ["KGS_DUMMY"] = "1"
+    # Чтобы загрузка portal не цеплялась к реальным DATA/TSM путям:
+    os.environ.setdefault("DATA_PATH", str(REPO_ROOT / "__no_such_dir__"))
+    os.environ.setdefault("TSM_PATH", str(REPO_ROOT / "__no_such_dir__"))
+    if str(PORTAL_ROOT) not in sys.path:
+        sys.path.insert(0, str(PORTAL_ROOT))
+    try:
+        import asyncio
+
+        from app.services import kgs_client, kwe_client  # type: ignore
+    except Exception as e:  # noqa: BLE001
+        rep.skip("tier_b.import", f"{type(e).__name__}: {e}")
+        return
+
+    text = ("Каталитическая активность наночастиц золота в реакции окисления "
+            "монооксида углерода. Исследована зависимость от размера частиц. "
+            "Предложен механизм процесса.")
+
+    async def run():
+        kwe = await kwe_client.extract(text, 10, {})
+        kgs1 = await kgs_client.summarize(
+            text, [{"word": "катализ", "weight": 1.0}], use_keywords=True,
+        )
+        kgs2 = await kgs_client.iterate(
+            text, [{"word": "катализ", "weight": 1.0}], "dummy_calib.json", t_max=5,
+        )
+        return kwe, kgs1, kgs2
+
+    try:
+        kwe, kgs1, kgs2 = asyncio.run(run())
+    except Exception as e:  # noqa: BLE001
+        rep.fail("tier_b.run", f"{type(e).__name__}: {e}")
+        return
+
+    # B1. KWE отдаёт термины с обязательными полями контракта.
+    try:
+        kws = kwe.get("keywords", [])
+        assert kws, "KWE вернул пустой список ключевых слов"
+        first = kws[0]
+        assert "normalized_surface_form" in first and "score" in first, f"поля контракта: {first.keys()}"
+        rep.ok("B1.kwe_returns_terms")
+    except AssertionError as e:
+        rep.fail("B1.kwe_returns_terms", str(e))
+
+    # B2. KGS /summarize отдаёт реферат + метаданные.
+    try:
+        assert kgs1.get("summary"), "пустой summary"
+        assert "model" in kgs1, "нет поля model"
+        rep.ok("B2.kgs_summarize_contract")
+    except AssertionError as e:
+        rep.fail("B2.kgs_summarize_contract", str(e))
+
+    # B3. KGS /iterate отдаёт реферат + Q + класс + причину останова + траекторию.
+    try:
+        assert kgs2.get("best_summary"), "пустой best_summary"
+        assert isinstance(kgs2.get("best_q_inf"), (int, float)), "нет best_q_inf"
+        cls = kgs2.get("final_diagnostic_class")
+        assert cls in range(1, 8), f"класс вне 1..7: {cls}"
+        assert kgs2.get("stop_reason"), "нет stop_reason"
+        assert isinstance(kgs2.get("trajectory"), list) and kgs2["trajectory"], "пустая траектория"
+        rep.ok("B3.kgs_iterate_contract")
+    except AssertionError as e:
+        rep.fail("B3.kgs_iterate_contract", str(e))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ярус C. Логика записи метрик в БД (portal/app/services/pipeline.py)
+#          без реальной БД — через in-memory подмену db.
+# ─────────────────────────────────────────────────────────────────────────────
+def tier_c_persistence(rep: Report) -> None:
+    print("\n[Ярус C] Логика персистентности метрик (text_vs_machine)")
+    if str(PORTAL_ROOT) not in sys.path:
+        sys.path.insert(0, str(PORTAL_ROOT))
+    try:
+        from app.services import pipeline  # type: ignore
+    except Exception as e:  # noqa: BLE001
+        rep.skip("tier_c.import", f"{type(e).__name__}: {e}")
+        return
+
+    # in-memory рекордер вместо настоящего db
+    recorded: list[dict] = []
+
+    class FakeDB:
+        @staticmethod
+        def add_metric(pub_id, abstract_id, comparison_type, metric_name, metric_value,
+                       compared_with_abstract_id=None):
+            recorded.append({
+                "pub_id": pub_id, "abstract_id": abstract_id,
+                "comparison_type": comparison_type,
+                "metric_name": metric_name, "metric_value": metric_value,
+            })
+            return len(recorded)
+
+    orig_db = pipeline.db
+    pipeline.db = FakeDB  # type: ignore
+    try:
+        task = pipeline.TaskState(id="smoke")
+        task.pub_id = 1
+        task.abstract_id = 2
+        task.metrics = {
+            "available": True,
+            "compression_ratio": 0.21,
+            "ot_sr": {
+                "rouge": {"rouge1": {"p": 0.4, "r": 0.5, "f": 0.44},
+                          "rouge2": {"p": 0.2, "r": 0.25, "f": 0.22},
+                          "rougeL": {"p": 0.35, "r": 0.4, "f": 0.37}},
+                "bleu": 0.18, "chrf": 0.51, "meteor": 0.33,
+            },
+        }
+        pipeline._persist_metrics(task)
+    except Exception as e:  # noqa: BLE001
+        rep.fail("C.run", f"{type(e).__name__}: {e}")
+        pipeline.db = orig_db  # type: ignore
+        return
+    finally:
+        pipeline.db = orig_db  # type: ignore
+
+    # C1. Все записи помечены comparison_type='text_vs_machine' (канон схемы БД).
+    try:
+        assert recorded, "ничего не записано"
+        cts = {r["comparison_type"] for r in recorded}
+        assert cts == {"text_vs_machine"}, f"comparison_type: {cts}"
+        rep.ok("C1.comparison_type_text_vs_machine")
+    except AssertionError as e:
+        rep.fail("C1.comparison_type_text_vs_machine", str(e))
+
+    # C2. Имена метрик уплощены ожидаемо (rougeL_f, bleu, chrf, meteor, compression_ratio).
+    try:
+        names = {r["metric_name"] for r in recorded}
+        expected = {"rouge1_f", "rougeL_f", "bleu", "chrf", "meteor", "compression_ratio"}
+        missing = expected - names
+        assert not missing, f"не записаны метрики: {missing}"
+        rep.ok("C2.metric_names_flattened")
+    except AssertionError as e:
+        rep.fail("C2.metric_names_flattened", str(e))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+def run_all() -> int:
+    print("=" * 70)
+    print("AutoRefer — smoke-тест dummy-конвейера (Фаза 0, страховочная сетка)")
+    print(f"repo: {REPO_ROOT}")
+    print("=" * 70)
+    rep = Report()
+    for tier in (tier_a_q_core, tier_b_dummy_clients, tier_c_persistence):
+        try:
+            tier(rep)
+        except Exception:  # noqa: BLE001
+            print(f"  [ERROR] {tier.__name__} упал с исключением:")
+            traceback.print_exc()
+            rep.failed.append((tier.__name__, "uncaught exception"))
+
+    print("\n" + "=" * 70)
+    print(f"ИТОГО: PASS={len(rep.passed)}  FAIL={len(rep.failed)}  SKIP={len(rep.skipped)}")
+    if rep.skipped:
+        print("Пропущено (недоступные зависимости/файлы):")
+        for n, why in rep.skipped:
+            print(f"   - {n}: {why}")
+    if rep.failed:
+        print("ПРОВАЛЫ:")
+        for n, why in rep.failed:
+            print(f"   - {n}: {why}")
+        return 1
+    print("Все доступные проверки прошли ✓")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_all())

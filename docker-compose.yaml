@@ -1,0 +1,180 @@
+# AutoRefer — общий compose для веб-портала и сопутствующих сервисов.
+#
+# Профили:
+#   default        — поднимает portal + kwe (без kgs/tsm)
+#   --profile kgs  — добавляет kgs-сервис (тяжёлый: torch + LLM)
+#   --profile tsm  — добавляет tsm-Dash на :8050
+#   --profile db   — поднимает локальный postgres (копия БД)
+#
+# Примеры:
+#   # Smoke-тест портала с заглушками KGS:
+#   KGS_DUMMY=1 docker compose up portal kwe
+#
+#   # Полный стек на сервере:
+#   docker compose --profile kgs --profile tsm up
+#
+# Подключение к БД: по умолчанию portal/kgs ждут DSN через переменную DB_DSN.
+# При фолбэке DATA/db.py сам пытается подключиться к remote → local.
+
+services:
+  # ────────────────────────────────────────────────────────────────────
+  # KWE — извлечение ключевых слов (использует существующий образ)
+  # ────────────────────────────────────────────────────────────────────
+  kwe:
+    image: kwe
+    container_name: autorefer-kwe
+    build:
+      context: ./KWE
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8000"
+    volumes:
+      - ./KWE/src:/app/src
+      - ./KWE:/app
+    environment:
+      LOG_LEVEL: INFO
+      MODEL_DIR: /app/models
+    command: ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8008"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8008/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              # device_ids: ['3']
+              count: all
+              capabilities: [gpu]
+    networks: [autorefer-net]
+
+  # ────────────────────────────────────────────────────────────────────
+  # KGS — генерация рефератов локальной LLM
+  # Базовый образ должен содержать torch+transformers+flash-attn.
+  # Передайте его через build-arg BASE_IMAGE (см. KGS/api/Dockerfile).
+  # ────────────────────────────────────────────────────────────────────
+  kgs:
+    profiles: ["kgs"]
+    container_name: autorefer-kgs
+    build:
+      context: .
+      dockerfile: KGS/api/Dockerfile
+      args:
+        BASE_IMAGE: ${KGS_BASE_IMAGE:-python:3.11-slim}
+    ports:
+      - "8010:8010"
+    environment:
+      KGS_CONFIG: /app/KGS/config.yaml
+      KGS_MODEL_NAME: ${KGS_MODEL_NAME:-}
+      KGS_AVAILABLE_MODELS: ${KGS_AVAILABLE_MODELS:-}
+      KGS_LAZY_LOAD: ${KGS_LAZY_LOAD:-false}
+    volumes:
+      - ./KGS:/app/KGS
+      - ./DATA:/app/DATA
+      - ./TSM:/app/TSM
+      - hf-cache:/app/KGS/.hf_cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              # device_ids: ['4,5']
+              count: all
+              capabilities: [gpu]
+    networks: [autorefer-net]
+
+  # ────────────────────────────────────────────────────────────────────
+  # TSM — Dash-приложение
+  # ────────────────────────────────────────────────────────────────────
+  tsm:
+    profiles: ["tsm"]
+    image: autorefer_tsm
+    container_name: autorefer-tsm
+    build:
+      context: .
+      dockerfile: TSM/Dockerfile
+    ports:
+      - "8050:8050"
+    environment:
+      DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
+    volumes:
+      - ./TSM:/app
+      - ./DATA:/app/DATA
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              # device_ids: ['6']
+              count: all
+              capabilities: [gpu]
+    networks: [autorefer-net]
+
+  # ────────────────────────────────────────────────────────────────────
+  # Portal — главный веб-интерфейс (FastAPI + Jinja2 + HTMX)
+  # ────────────────────────────────────────────────────────────────────
+  portal:
+    container_name: autorefer-portal
+    build:
+      context: ./portal
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      KWE_URL: ${KWE_URL:-http://kwe:8008}
+      KGS_URL: ${KGS_URL:-http://kgs:8010}
+      # TSM_URL — внешний адрес для iframe (открывается браузером).
+      # TSM_URL_INTERNAL — внутренний адрес для health-check из контейнера портала.
+      TSM_URL: ${TSM_URL:-http://localhost:8050}
+      TSM_URL_INTERNAL: ${TSM_URL_INTERNAL:-http://tsm:8050}
+      DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
+      KGS_DUMMY: ${KGS_DUMMY:-false}
+      KWE_DUMMY: ${KWE_DUMMY:-false}
+      BERTSCORE_DEVICE: ${BERTSCORE_DEVICE:-cpu}
+      DATA_PATH: /app/DATA
+      TSM_PATH: /app/TSM
+    volumes:
+      - ./portal/app:/app/app:ro
+      - ./DATA:/app/DATA:ro
+      - ./TSM:/app/TSM:ro
+    depends_on:
+      - kwe
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              # device_ids: ['7']
+              count: all
+              capabilities: [gpu]
+    networks: [autorefer-net]
+
+  # ────────────────────────────────────────────────────────────────────
+  # Локальный postgres (копия БД для smoke-тестов).
+  # На сервере не нужен — используется удалённая БД.
+  # ────────────────────────────────────────────────────────────────────
+  db:
+    profiles: ["db"]
+    image: articles-db
+    container_name: autorefer-db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: articles
+    ports:
+      - "5534:5432"
+    volumes:
+      - ./DATA/articles_pgdata:/var/lib/postgresql/data
+    networks: [autorefer-net]
+
+volumes:
+  hf-cache:
+
+networks:
+  autorefer-net:
+    driver: bridge

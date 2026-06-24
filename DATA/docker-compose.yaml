@@ -1,0 +1,13 @@
+# version: "3"
+services:
+  postgre:
+    image: articles-db
+    container_name: articles
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: articles
+    ports:
+      - "0.0.0.0:5534:5432"
+    volumes:
+      - ./articles_pgdata:/var/lib/postgresql/data

@@ -1,0 +1,49 @@
+# ──────────────────────────────────────────────────────────────────────────
+# Корневой репозиторий AutoRefer (scoped).
+#
+# Модули KWE/KGS/TSM/portal/KWE-evaluation имеют СОБСТВЕННЫЕ .git-репозитории
+# и управляются отдельно. Корневой репозиторий их НЕ отслеживает (иначе они
+# попали бы как embedded gitlinks). Здесь версионируется только сквозная
+# обвязка: docs/, tests/, shared/, experiments/, корневой compose, исходники
+# DATA/DepTrees (у них своего git нет).
+# ──────────────────────────────────────────────────────────────────────────
+
+# --- Модули с собственным git (управляются отдельно) ---
+/KWE/
+/KGS/
+/TSM/
+/portal/
+/KWE-evaluation/
+
+# --- Окружения / служебное ---
+.auref/
+.venv/
+venv/
+.obsidian/
+.agents/
+.claude/settings.local.json
+DATA/load_*_progress.json
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+.DS_Store
+
+# --- Тяжёлые данные / модели / кэши (вне VCS) ---
+**/.hf_cache/
+DATA/articles_pgdata/
+DATA/DB_backup/
+DATA/2026-04_PDF/
+DATA/*.db
+DepTrees/models/
+DepTrees/DepTree-figures/
+*.bin
+*.pkl
+*.safetensors
+*.pt
+*.parquet
+
+# --- Логи / временное ---
+*.log
+**/tmp/
+results/**/*.tmp
