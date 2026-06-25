@@ -178,6 +178,31 @@ def tier_a_q_core(rep: Report) -> None:
     except Exception as e:  # noqa: BLE001
         rep.fail("A7.phase2_fixes_qkernel_and_classify", f"{type(e).__name__}: {e}")
 
+    # A8. Ф2.1: единый источник весов Q — diagnostics импортирует их из q_kernel
+    #     (нет третьего/дублирующего набора); legacy composite_metric — @deprecated.
+    try:
+        from TSM.src import q_kernel as QK  # type: ignore
+        dia_w = (D.Q_ALPHA, D.Q_BETA, D.Q_GAMMA, D.Q_DELTA)
+        qk_w = (QK.Q_ALPHA, QK.Q_BETA, QK.Q_GAMMA, QK.Q_DELTA)
+        assert dia_w == qk_w, f"веса diagnostics {dia_w} != q_kernel {qk_w} (дубль вернулся)"
+        import warnings as _w
+        try:
+            import pandas as _pd  # noqa: F401
+            from TSM.src.composite_metric import compute_quality_score  # type: ignore
+            with _w.catch_warnings(record=True) as caught:
+                _w.simplefilter("always")
+                try:
+                    compute_quality_score(_pd.DataFrame(), _pd.DataFrame(), verbose=False)
+                except Exception:  # noqa: BLE001 — важен сам факт DeprecationWarning
+                    pass
+            assert any(issubclass(c.category, DeprecationWarning) for c in caught), \
+                "composite_metric не emit'ит DeprecationWarning"
+        except ImportError:
+            pass  # без pandas проверяем только единый источник весов
+        rep.ok("A8.single_source_Q_and_deprecation")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("A8.single_source_Q_and_deprecation", f"{type(e).__name__}: {e}")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Ярус B. Контракт dummy-режима KWE/KGS (portal/app/services/*_client.py)

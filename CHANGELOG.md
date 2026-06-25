@@ -91,3 +91,21 @@ working-tree изменения в соответствующих **модуль
   внутри `modules/` игнорируются (модели, кэши, .old, фигуры). Smoke 16/16 PASS после переноса.
 - **Pending:** `DATA/`→рабочая `data/` (с наведением порядка) — отдельный шаг; типизация
   клиентов и монтирование `shared/` в контейнеры — вместе с docker-шагом.
+
+### Phase 2.1 — Единый источник истины для Q
+Без поломки контейнеров: Q пока НЕ выносится в `shared/` (контейнеры KGS/TSM его не
+монтируют — это docker-шаг). Единым источником в текущем графе зависимостей назначен
+`modules/TSM/src/q_kernel.py` (он смонтирован в KGS-контейнер как `/app/TSM`).
+
+- **Changed** `modules/KGS/src/diagnostics.py`: веса Q (`Q_ALPHA..Q_DELTA`) больше НЕ
+  определяются локально — импортируются из `q_kernel` (устранено дублирование, исключён
+  рассинхрон трёх наборов весов). `compute_q_inf` остаётся высокоуровневым референс-
+  независимым входом Q, которым пользуются и diagnostics, и TSM-дашборд.
+- **Changed** `modules/TSM/src/composite_metric.py`: помечена `@deprecated` —
+  reference-based (множитель AR-SR), НЕ канон, исключена из путей Главы 4; вызов
+  `compute_quality_score` теперь эмитит `DeprecationWarning`.
+- **Docs** зафиксировано `q_inf == Q` и «единый источник истины» в коде и ADR-0002.
+- **Tests** smoke +A8 (веса diagnostics == веса q_kernel; composite_metric deprecated).
+  **17/17 PASS**.
+- **Deferred:** физический вынос Q-ядра в `shared/quality/` (тонкий shim в `q_kernel.py`
+  для обратной совместимости) — вместе с монтированием `shared/` в контейнеры (docker-шаг).
