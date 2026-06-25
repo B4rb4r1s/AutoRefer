@@ -70,3 +70,24 @@ working-tree изменения в соответствующих **модуль
 - **Deferred (Phase 1, 2/2):** типизация клиентов `kwe_client`/`kgs_client` (модели вместо
   сырых dict) — вместе с переездом `modules/`+docker (иначе портал-контейнер не увидит
   `shared/`). См. shared/README.md.
+
+### Структурная миграция — перенос модулей в modules/ (ADR-0003)
+- **Changed** модули перенесены: `KWE/KGS/TSM/portal/KWE-evaluation` → `modules/*`
+  (имена каталогов сохранены, чтобы не править cross-module импорты `from TSM.*`/`from KGS.*`).
+  Истории прежних вложенных репозиториев сохранены в `../autorefer-legacy-git/*.bundle`
+  (восстановление: `git clone <bundle>`); вложенные `.git` удалены — теперь единый корневой git.
+- **Changed** пути sys.path под новую раскладку:
+  - `modules/KGS/src/_bridge.py` — добавляет и `modules/` (соседние модули), и корень репо
+    (DATA, shared); работает и в контейнере (flat `/app`), и локально;
+  - `modules/TSM/app.py` — bootstrap modules/ + корень + modules/KGS;
+  - `modules/TSM/tsm_db.py` — поиск каталога `DATA` вверх по дереву (обе раскладки).
+- **Changed** `docker-compose.yaml` — контексты/тома/dockerfile на `./modules/*`
+  (`DATA` остаётся в корне); `modules/KGS/api/Dockerfile` — COPY на `modules/KGS`.
+  ⚠️ **Docker НЕ протестирован** (нет локального запуска контейнеров) — автору нужно
+  пересобрать и проверить (`docker compose build`). Полная сборка `docker/` и фикс портов
+  KWE — отдельным шагом.
+- **Added** `scripts/migrate_modules.sh` — идемпотентный скрипт переноса (запись о миграции).
+- **Tooling** корневой `.gitignore` обновлён: модульные исключения сняты, тяжёлые артефакты
+  внутри `modules/` игнорируются (модели, кэши, .old, фигуры). Smoke 16/16 PASS после переноса.
+- **Pending:** `DATA/`→рабочая `data/` (с наведением порядка) — отдельный шаг; типизация
+  клиентов и монтирование `shared/` в контейнеры — вместе с docker-шагом.

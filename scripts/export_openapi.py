@@ -91,7 +91,7 @@ def build_kgs() -> FastAPI:
 
 def try_portal() -> None:
     """Экспорт реального portal-app, если он импортируется в этом окружении."""
-    portal_root = REPO / "portal"
+    portal_root = REPO / "modules" / "portal"
     sys.path.insert(0, str(portal_root))
     try:
         from app.main import app as portal_app  # type: ignore

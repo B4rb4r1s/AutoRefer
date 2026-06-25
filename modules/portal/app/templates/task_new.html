@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}Новая задача · AutoRefer{% endblock %}
+{% block content %}
+<h1>Новая задача реферирования</h1>
+
+<form method="post" action="/task/new" enctype="multipart/form-data" class="task-form">
+
+  <fieldset>
+    <legend>Текст</legend>
+    <label>
+      Заголовок
+      <input type="text" name="title" placeholder="(опционально)">
+    </label>
+    <label>
+      Файл .txt (опционально)
+      <input type="file" name="text_file" accept=".txt,text/plain">
+    </label>
+    <label>
+      Или вставьте текст
+      <textarea name="text" rows="14" placeholder="Текст научной публикации на русском языке..."></textarea>
+    </label>
+    <label class="inline">
+      <input type="checkbox" name="clean_text"> Выполнить базовую очистку текста
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Извлечение ключевых слов (KWE)</legend>
+    <div class="row">
+      <label>
+        Метка метода
+        <input type="text" name="kwe_method_label" value="KWE-default">
+      </label>
+      <label>
+        Top-K
+        <input type="number" name="kwe_top_k" value="30" min="1" max="250">
+      </label>
+      <label>
+        Score threshold
+        <input type="text" name="kwe_score_threshold" value="0.1" placeholder="0.1">
+      </label>
+    </div>
+    <div class="row">
+      <label class="inline"><input type="checkbox" name="use_c_value" checked> C-value</label>
+      <label class="inline"><input type="checkbox" name="use_dependency" checked> Dependency parsing</label>
+      <label class="inline"><input type="checkbox" name="use_textrank" checked> TextRank</label>
+      <label class="inline"><input type="checkbox" name="use_semantic_merging" checked> Semantic merging</label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Реферирование (KGS)</legend>
+
+    <div class="row">
+      <label>Режим генерации
+        <select name="kgs_mode" id="kgs_mode_select">
+          <option value="single" selected>Однопроходный (E2/E3)</option>
+          <option value="iterative">Итеративный (E4 · Алгоритм 2.1)</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="row">
+      <label>
+        Модель
+        <select name="kgs_model">
+          <option value="">— оставить текущую ({{ models.current or 'unknown' }}) —</option>
+          {% for m in models.available or [] %}
+          <option value="{{ m }}">{{ m }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="inline"><input type="checkbox" name="kgs_use_keywords" checked> Использовать ключевые слова</label>
+    </div>
+    <div class="row">
+      <label>Temperature <input type="text" name="kgs_temperature" placeholder="0.3"></label>
+      <label>top_p <input type="text" name="kgs_top_p" placeholder="0.9"></label>
+      <label>max_new_tokens <input type="number" name="kgs_max_new_tokens" placeholder="800"></label>
+      <label>min_new_tokens <input type="number" name="kgs_min_new_tokens" placeholder="50"></label>
+      <label>max_seq_len <input type="number" name="kgs_max_seq_len" placeholder="32768"></label>
+    </div>
+    <p class="meta">
+      <code>max_new_tokens</code> и <code>max_seq_len</code> — главные рычаги ускорения генерации.
+      Большой контекст в config.yaml (32k токенов) при коротком документе работает быстро,
+      но может «развязать руки» модели — рекомендуется ограничивать <code>max_new_tokens</code>
+      ~600–800 для рефератов 150-250 слов.
+    </p>
+    <details>
+      <summary>Системные промпты (расширенно, только однопроходный режим)</summary>
+      <label>
+        Базовый системный промпт
+        <textarea name="kgs_system_prompt_base" rows="4" placeholder="(оставить пустым — взять из config.yaml)"></textarea>
+      </label>
+      <label>
+        Дополнение про ключевые слова
+        <textarea name="kgs_system_prompt_keywords_addendum" rows="3" placeholder="(оставить пустым — взять из config.yaml)"></textarea>
+      </label>
+      <p class="meta">В итеративном режиме промпты выбираются автоматически по диагностическому классу — редактировать их через <a href="/settings/prompts">Настройки → Промпты</a>.</p>
+    </details>
+  </fieldset>
+
+  <fieldset id="iterative_section" style="display:none;">
+    <legend>Итеративная генерация (Алгоритм 2.1)</legend>
+    <div class="row">
+      <label>Калибровка
+        <select name="iter_calibration">
+          <option value="">— выберите файл —</option>
+          {% for c in calibrations or [] %}
+          <option value="{{ c }}">{{ c }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>t_max <input type="number" name="iter_t_max" value="5" min="1" max="20"></label>
+      <label>stagnation_window <input type="number" name="iter_stagnation_window" value="3" min="1" max="10"></label>
+      <label>stagnation_eps <input type="text" name="iter_stagnation_eps" value="0.01"></label>
+    </div>
+    <details>
+      <summary>Начальные параметры θ₀ (опционально)</summary>
+      <div class="row">
+        <label>instruction
+          <select name="iter_theta_instruction">
+            <option value="">— по умолчанию —</option>
+            <option value="INSTR_NEUTRAL">INSTR_NEUTRAL</option>
+            <option value="INSTR_TERMS">INSTR_TERMS</option>
+            <option value="INSTR_PARAPHRASE">INSTR_PARAPHRASE</option>
+            <option value="INSTR_PRESERVE">INSTR_PRESERVE</option>
+            <option value="INSTR_CONCISE">INSTR_CONCISE</option>
+            <option value="INSTR_EXPAND">INSTR_EXPAND</option>
+          </select>
+        </label>
+        <label>format
+          <select name="iter_theta_format">
+            <option value="">— по умолчанию —</option>
+            <option value="FMT_NONE">FMT_NONE</option>
+            <option value="FMT_LIST">FMT_LIST</option>
+            <option value="FMT_INSTRUCTION">FMT_INSTRUCTION</option>
+            <option value="FMT_GLOSSARY">FMT_GLOSSARY</option>
+            <option value="FMT_VERBATIM">FMT_VERBATIM</option>
+            <option value="FMT_WEIGHTED">FMT_WEIGHTED</option>
+          </select>
+        </label>
+        <label>k <input type="number" name="iter_theta_k" placeholder="(default 15)"></label>
+        <label>temperature <input type="text" name="iter_theta_temperature" placeholder="(default 0.3)"></label>
+        <label>target_words <input type="number" name="iter_theta_target_words" placeholder="(зависит от instruction)"></label>
+      </div>
+    </details>
+    {% if not calibrations %}
+    <p class="warn">⚠ Нет доступных калибровок. <a href="/calibration/run">Запустить калибровку</a> или используйте однопроходный режим.</p>
+    {% endif %}
+  </fieldset>
+
+  <script>
+    (function() {
+      const sel = document.getElementById('kgs_mode_select');
+      const sec = document.getElementById('iterative_section');
+      function sync() { sec.style.display = sel.value === 'iterative' ? '' : 'none'; }
+      sel.addEventListener('change', sync); sync();
+    })();
+  </script>
+
+  <fieldset>
+    <legend>Оценка качества (TSM)</legend>
+    <label class="inline"><input type="checkbox" name="compute_metrics" checked> Считать метрики после генерации</label>
+    <label class="inline"><input type="checkbox" name="use_bertscore"> Включить BERTScore</label>
+    <p class="meta">
+      BERTScore — семантическая метрика, требует пакета <code>bert-score</code> в образе портала.
+      По умолчанию он не установлен (тянет torch, ~5 ГБ). Чтобы активировать, пересоберите портал:
+      <code>docker compose build --build-arg WITH_BERTSCORE=1 portal</code> (или поставьте <code>WITH_BERTSCORE=1</code> в <code>.env</code>).
+    </p>
+    <label>
+      Устройство BERTScore
+      <select name="bertscore_device">
+        <option value="cpu" selected>cpu</option>
+        <option value="cuda">cuda</option>
+      </select>
+    </label>
+  </fieldset>
+
+  <button type="submit" class="btn primary">Запустить</button>
+</form>
+{% endblock %}

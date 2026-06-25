@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.hf_cache/
+.*/
+
+docs/
+
+runners/
+
+calibration/
+results*/
+tmp/

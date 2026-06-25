@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Промпты диагнозов · AutoRefer{% endblock %}
+{% block content %}
+<h1>Системные промпты</h1>
+<p class="lead">
+  Эти промпты применяются при итеративной генерации (Алгоритм 2.1) в зависимости
+  от диагностического класса. Можно отредактировать любой текст и/или дефолтную
+  длину реферата (target_words). Изменения сохраняются в override-файл и
+  применяются горячо.
+</p>
+
+{% if request.query_params.get('saved') %}
+<div class="info-box">Сохранено и применено к работающему KGS-сервису.</div>
+{% endif %}
+
+{% if error %}
+<div class="error-box">Ошибка: {{ error }}</div>
+{% endif %}
+
+{% if data and data.instructions %}
+{% set active_instr = data.override_active_instructions or [] %}
+{% set active_tw = data.override_active_target_words or [] %}
+<p class="meta">
+  override-файл: <code>{{ data.override_file }}</code>
+  · активные инструкции: {{ active_instr|join(', ') if active_instr else '(нет)' }}
+  · активные target_words: {{ active_tw|join(', ') if active_tw else '(нет)' }}
+</p>
+
+<form method="post" action="/settings/prompts" class="task-form">
+  {% set descriptions = {
+    'INSTR_NEUTRAL':    'базовый: применяется по умолчанию (класс 0/1, и при первом проходе)',
+    'INSTR_TERMS':      'класс 3 (Семантическая неполнота): использовать ключевые термины',
+    'INSTR_PARAPHRASE': 'класс 2 (Копирование): перефразировать своими словами',
+    'INSTR_PRESERVE':   'класс 4 (Лексическая неполнота): сохранять исходную терминологию',
+    'INSTR_CONCISE':    'класс 5 (Информационная избыточность): сжимать',
+    'INSTR_EXPAND':     'класс 6 (Информационная недостаточность): расширять'
+  } %}
+  {% for key in ['INSTR_NEUTRAL', 'INSTR_PARAPHRASE', 'INSTR_PRESERVE', 'INSTR_TERMS', 'INSTR_CONCISE', 'INSTR_EXPAND'] %}
+    <fieldset>
+      <legend>{{ key }} <small>· {{ descriptions[key] }}</small>
+        {% if key in active_instr %}<span class="badge warn">override(text)</span>{% endif %}
+        {% if key in active_tw %}<span class="badge warn">override(target_words)</span>{% endif %}
+      </legend>
+      <label>Текст инструкции
+        <textarea name="{{ key }}" rows="6">{{ data.instructions.get(key, '') }}</textarea>
+      </label>
+      {% set tw = data.instruction_default_lengths.get(key) %}
+      <label>target_words (дефолтная длина в словах)
+        <input type="number" name="{{ key }}_target_words" value="{{ tw if tw is not none else '' }}" min="50" max="500">
+      </label>
+    </fieldset>
+  {% endfor %}
+
+  <button type="submit" class="btn primary">Сохранить и применить</button>
+  <p class="meta">
+    Пустые поля сбрасывают соответствующий override (берётся встроенное значение).
+    Чтобы убрать <em>все</em> переопределения, очистите все поля и нажмите «Сохранить».
+  </p>
+</form>
+{% endif %}
+{% endblock %}

@@ -24,13 +24,13 @@ services:
     image: kwe
     container_name: autorefer-kwe
     build:
-      context: ./KWE
+      context: ./modules/KWE
       dockerfile: Dockerfile
     ports:
       - "8080:8000"
     volumes:
-      - ./KWE/src:/app/src
-      - ./KWE:/app
+      - ./modules/KWE/src:/app/src
+      - ./modules/KWE:/app
     environment:
       LOG_LEVEL: INFO
       MODEL_DIR: /app/models
@@ -61,7 +61,7 @@ services:
     container_name: autorefer-kgs
     build:
       context: .
-      dockerfile: KGS/api/Dockerfile
+      dockerfile: modules/KGS/api/Dockerfile
       args:
         BASE_IMAGE: ${KGS_BASE_IMAGE:-python:3.11-slim}
     ports:
@@ -72,9 +72,9 @@ services:
       KGS_AVAILABLE_MODELS: ${KGS_AVAILABLE_MODELS:-}
       KGS_LAZY_LOAD: ${KGS_LAZY_LOAD:-false}
     volumes:
-      - ./KGS:/app/KGS
+      - ./modules/KGS:/app/KGS
       - ./DATA:/app/DATA
-      - ./TSM:/app/TSM
+      - ./modules/TSM:/app/TSM
       - hf-cache:/app/KGS/.hf_cache
     deploy:
       resources:
@@ -94,14 +94,14 @@ services:
     image: autorefer_tsm
     container_name: autorefer-tsm
     build:
-      context: .
-      dockerfile: TSM/Dockerfile
+      context: ./modules/TSM
+      dockerfile: Dockerfile
     ports:
       - "8050:8050"
     environment:
       DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
     volumes:
-      - ./TSM:/app
+      - ./modules/TSM:/app
       - ./DATA:/app/DATA
     deploy:
       resources:
@@ -119,7 +119,7 @@ services:
   portal:
     container_name: autorefer-portal
     build:
-      context: ./portal
+      context: ./modules/portal
       dockerfile: Dockerfile
     ports:
       - "8080:8080"
@@ -137,9 +137,9 @@ services:
       DATA_PATH: /app/DATA
       TSM_PATH: /app/TSM
     volumes:
-      - ./portal/app:/app/app:ro
+      - ./modules/portal/app:/app/app:ro
       - ./DATA:/app/DATA:ro
-      - ./TSM:/app/TSM:ro
+      - ./modules/TSM:/app/TSM:ro
     depends_on:
       - kwe
     extra_hosts:

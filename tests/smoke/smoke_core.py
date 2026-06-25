@@ -30,8 +30,9 @@ import traceback
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-KGS_ROOT = REPO_ROOT / "KGS"
-PORTAL_ROOT = REPO_ROOT / "portal"
+# Модули переехали в modules/ (ADR-0003); пути обновлены соответственно.
+KGS_ROOT = REPO_ROOT / "modules" / "KGS"
+PORTAL_ROOT = REPO_ROOT / "modules" / "portal"
 CALIB_FILE = KGS_ROOT / "calibration" / "calib_480_q.json"
 
 

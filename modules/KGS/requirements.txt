@@ -1,0 +1,12 @@
+torch
+transformers
+pyyaml
+psycopg[binary]
+tqdm
+
+# Метрики
+sacrebleu
+nltk
+pymorphy3
+bert-score
+sentence-transformers

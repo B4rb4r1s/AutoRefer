@@ -1,0 +1,46 @@
+# ============================================================
+# KGS - Keyword-Guided Summarization
+# ============================================================
+
+model:
+  name: "Qwen/Qwen2.5-7B-Instruct"
+  max_seq_len: 32768
+  torch_dtype: "bfloat16"
+  cache_dir: ".hf_cache"            # локальный кэш HuggingFace
+
+database:
+  host: "localhost"
+  port: 5534
+  dbname: "articles"
+  user: "user"
+  password: "1234"
+
+keywords:
+  source: "author"                   # "author" или "extracted"
+  extraction_method: null            # имя метода (для source="extracted")
+  max_keywords: 20
+  min_score: 0.3
+
+prompt:
+  system_prompt_base: |
+    Ты - опытный научный редактор. Твоя задача - составить краткий реферат
+    научной статьи на русском языке. Реферат должен:
+    1) передавать цель исследования, методы, результаты и выводы;
+    2) быть написан в безличной научной форме;
+    3) содержать от 150 до 250 слов;
+    4) не содержать ничего кроме самого текста реферата -
+    никаких заголовков, нумерованных пунктов, пояснений.
+  system_prompt_keywords_addendum: |
+    Опирайся на Ключевые слова из запроса пользователя:
+    - вес показывает, насколько слово важно для текста реферата;
+    - допускается использовать НЕ ВСЕ ключевые слова, а только необходимые.
+
+generation:
+  max_new_tokens: 1000
+  min_new_tokens: 50
+  temperature: 0.3
+  top_p: 0.9
+  top_k: 40
+  repetition_penalty: 1.1
+  do_sample: true
+  num_beams: 1

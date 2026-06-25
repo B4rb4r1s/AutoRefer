@@ -1,19 +1,20 @@
 # ──────────────────────────────────────────────────────────────────────────
-# Корневой репозиторий AutoRefer (scoped).
+# Корневой репозиторий AutoRefer (единый, ADR-0003).
 #
-# Модули KWE/KGS/TSM/portal/KWE-evaluation имеют СОБСТВЕННЫЕ .git-репозитории
-# и управляются отдельно. Корневой репозиторий их НЕ отслеживает (иначе они
-# попали бы как embedded gitlinks). Здесь версионируется только сквозная
-# обвязка: docs/, tests/, shared/, experiments/, корневой compose, исходники
-# DATA/DepTrees (у них своего git нет).
+# Модули переехали в modules/{KWE,KGS,TSM,portal,KWE-evaluation}; их прежние
+# вложенные .git удалены (истории сохранены в ../autorefer-legacy-git/*.bundle),
+# исходники теперь версионируются ЗДЕСЬ. Тяжёлые артефакты модулей — ниже.
 # ──────────────────────────────────────────────────────────────────────────
 
-# --- Модули с собственным git (управляются отдельно) ---
-/KWE/
-/KGS/
-/TSM/
-/portal/
-/KWE-evaluation/
+# --- Тяжёлые артефакты внутри модулей (модели, кэши, старые выгрузки) ---
+modules/**/.hf_cache/
+modules/KWE/MODELS/
+modules/TSM/.old/
+modules/TSM/TSM-figures/
+modules/KGS/notebooks/figures/
+modules/KGS/notebooks/cache/
+modules/**/error*.log
+*.xlsx
 
 # --- Окружения / служебное ---
 .auref/

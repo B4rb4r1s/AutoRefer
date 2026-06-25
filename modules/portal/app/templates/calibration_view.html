@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · Калибровка{% endblock %}
+{% block content %}
+<h1>Калибровка <code>{{ name }}</code></h1>
+<p><a href="/calibration">← к списку</a></p>
+
+<table class="data-table compact">
+<tbody>
+  {% for k, v in data.items() %}
+  <tr><th>{{ k }}</th><td>
+    {% if v is mapping or v is sequence and v is not string %}<pre>{{ v|tojson(indent=2) }}</pre>{% else %}{{ v }}{% endif %}
+  </td></tr>
+  {% endfor %}
+</tbody>
+</table>
+{% endblock %}

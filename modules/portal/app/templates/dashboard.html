@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · AutoRefer{% endblock %}
+{% block content %}
+<h1>TSM Dashboard</h1>
+<p class="lead">Встроенный Dash-интерфейс модуля TSM для анализа моделей и сравнения прогонов.</p>
+
+{% if tsm_ok %}
+  <iframe src="{{ tsm_url }}" class="tsm-iframe" title="TSM Dash"></iframe>
+  <p class="meta">URL: <code>{{ tsm_url }}</code> · <a href="{{ tsm_url }}" target="_blank">открыть в новой вкладке</a></p>
+{% else %}
+  <div class="info-box warn">
+    <strong>TSM Dash недоступен по адресу <code>{{ tsm_url }}</code></strong>
+    {% if tsm_error %}<br><small>Причина: {{ tsm_error }}</small>{% endif %}
+  </div>
+
+  <h3>Как поднять TSM</h3>
+  <p>Возможные варианты:</p>
+
+  <h4>1. Через docker-compose (рекомендуется)</h4>
+  <p>Профиль <code>tsm</code> поднимает Dash в общей сети рядом с порталом:</p>
+  <pre>docker compose --profile tsm up tsm</pre>
+
+  <h4>2. Локально на хосте</h4>
+  <p>Из каталога <code>TSM/</code> запустить:</p>
+  <pre>python app.py</pre>
+  <p>Если портал работает в Docker, измените переменную окружения портала:</p>
+  <pre>TSM_URL=http://host.docker.internal:8050</pre>
+
+  <p class="meta">После того как TSM поднимется, обновите эту страницу.</p>
+{% endif %}
+{% endblock %}

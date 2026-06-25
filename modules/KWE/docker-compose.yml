@@ -1,0 +1,54 @@
+version: '3.8'
+
+services:
+  kwe:
+    image: kwe:offline-v2
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
+    container_name: kwe-api
+    ports:
+      - "8000:8000"
+    volumes:
+      # - ./data:/app/data
+      # - ./models:/app/models:ro
+      # - .:/app
+      - ./src:/app/src
+    environment:
+      - LOG_LEVEL=INFO
+      - MODEL_DIR=/app/models
+    # restart: unless-stopped
+
+    # Run API server
+    command: ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8000"]
+
+    # Idle (for development)
+    # command: tail -F anything
+
+    # Sample document
+    # command: ["python","-m","src.cli","extract","-i","sample-taro-cards.txt","-o","results.json"]
+
+    # Multiple documents
+    # command: ["python","-m","src.cli","bulk","-i","./documents/","-o","./results/","--pattern","*.txt"]
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # GUI Service
+  gui:
+    # build:
+    #   context: ./GUI
+    #   dockerfile: Dockerfile
+    image: kwe-gui
+    container_name: kwe-gui
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://kwe:8000
+    depends_on:
+      - kwe
+    restart: unless-stopped

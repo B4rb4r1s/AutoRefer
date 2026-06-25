@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Калибровка · job {{ job_id }}{% endblock %}
+{% block content %}
+<h1>Калибровка · job <code>{{ job_id }}</code></h1>
+
+<div id="cal-status"
+     hx-get="/calibration/job/{{ job_id }}/status"
+     hx-trigger="load, every 2s"
+     hx-swap="outerHTML">
+  Загрузка статуса...
+</div>
+
+<p><a href="/calibration">← к списку калибровок</a></p>
+{% endblock %}

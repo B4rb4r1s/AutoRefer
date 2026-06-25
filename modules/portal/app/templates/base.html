@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AutoRefer{% endblock %}</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="https://unpkg.com/htmx.org@2.0.3" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="brand">AutoRefer</a>
+    <nav>
+      <a href="/">Главная</a>
+      <a href="/task/new">Новая задача</a>
+      <a href="/calibration">Калибровка</a>
+      <a href="/settings/prompts">Промпты</a>
+      <a href="/history">История</a>
+      <a href="/dashboard">Dashboard (TSM)</a>
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer">
+    AutoRefer Portal · KWE · KGS · TSM
+  </footer>
+</body>
+</html>

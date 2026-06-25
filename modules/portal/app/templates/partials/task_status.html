@@ -1,0 +1,170 @@
+{# Partial: показывает прогресс или результат задачи. Сам себя поллит через HTMX. #}
+<div id="task-status"
+     {% if task.status in ('pending', 'running') %}
+       hx-get="/task/{{ task.id }}/status"
+       hx-trigger="every 1s"
+       hx-swap="outerHTML"
+     {% endif %}>
+
+  <div class="status-line {{ task.status }}">
+    <strong>Статус:</strong> {{ task.status }}
+    {% if task.step %}<span class="step">· шаг: {{ task.step }}</span>{% endif %}
+    {% if task.finished_at %}
+      <span class="elapsed">· {{ "%.1f"|format(task.finished_at - task.started_at) }} с</span>
+    {% endif %}
+  </div>
+
+  {% if task.timings %}
+  <div class="meta timings">
+    тайминги (с):
+    {% for k, v in task.timings.items() %}
+      <span class="timing-pill"><b>{{ k }}</b>: {{ "%.2f"|format(v) }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if task.status == 'error' %}
+    <div class="error-box">
+      <strong>Ошибка:</strong>
+      <pre>{{ task.error }}</pre>
+    </div>
+  {% endif %}
+
+  {% if task.pub_id %}
+    <p>Публикация в БД: <code>id={{ task.pub_id }}</code>
+       {% if task.abstract_id %}, реферат <code>abstract_id={{ task.abstract_id }}</code>{% endif %}
+    </p>
+  {% endif %}
+
+  {% if task.keywords %}
+  <details open>
+    <summary>Ключевые слова ({{ task.keywords|length }})</summary>
+    <table class="data-table compact">
+      <thead><tr><th>#</th><th>keyword</th><th>score</th></tr></thead>
+      <tbody>
+        {% for kw in task.keywords[:50] %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ kw.normalized_surface_form }}</td>
+          <td>{{ "%.4f"|format(kw.score or 0) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
+
+  {% if task.summary %}
+  <section>
+    <h2>{% if task.iterative %}Лучший реферат (итерация {{ task.summary_meta.best_iteration }}){% else %}Реферат{% endif %}</h2>
+    <div class="summary-box">{{ task.summary }}</div>
+    <p class="meta">
+      модель: <code>{{ task.summary_meta.model }}</code>
+      {% if task.summary_meta.generated_length %}
+        · длина: {{ task.summary_meta.generated_length }} симв.
+      {% endif %}
+      {% if task.summary_meta.prompt_tokens %}
+        · промпт: {{ task.summary_meta.prompt_tokens }} токенов
+      {% endif %}
+      {% if task.summary_meta.time_ms %}
+        · {{ task.summary_meta.time_ms }} мс
+      {% endif %}
+      {% if task.summary_meta.iterations %}
+        · итераций: {{ task.summary_meta.iterations }}
+      {% endif %}
+      {% if task.summary_meta.calibration %}
+        · калибровка: <code>{{ task.summary_meta.calibration }}</code>
+      {% endif %}
+    </p>
+    {% if task.iterative %}
+      <p class="meta">
+        {% if task.summary_meta.reached_target %}
+          <span class="badge ok">достигнут R*</span>
+        {% else %}
+          <span class="badge warn">остановлен: {{ task.summary_meta.stop_reason }}</span>
+        {% endif %}
+        · best Q_inf: {{ "%.4f"|format(task.summary_meta.best_q_inf or 0) }}
+      </p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if task.iterative and task.iterative.trajectory %}
+  <section>
+    <h2>Траектория итераций</h2>
+    <table class="data-table compact">
+      <thead>
+        <tr>
+          <th>t</th><th>θ (instr · fmt · k · τ · words)</th><th>класс</th>
+          <th>z_lex</th><th>z_sem</th><th>z_comp</th><th>Q_inf</th>
+          <th>действие</th><th>длина</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in task.iterative.trajectory %}
+        <tr {% if it.iteration == task.iterative.best_iteration %}class="best-iter"{% endif %}>
+          <td>{{ it.iteration }}</td>
+          <td>
+            <code>{{ it.theta.instruction }}</code> · <code>{{ it.theta.format }}</code> ·
+            k={{ it.theta.k }} · τ={{ "%.2f"|format(it.theta.temperature) }} ·
+            w={{ it.theta.target_words or '—' }}
+          </td>
+          <td><span class="badge {{ 'ok' if it.diagnostic_class == 1 else 'warn' }}">c{{ it.diagnostic_class }} {{ it.class_name }}</span></td>
+          <td>{{ "%.2f"|format(it.z_lex) }}</td>
+          <td>{{ "%.2f"|format(it.z_sem) }}</td>
+          <td>{{ "%.2f"|format(it.z_comp) }}</td>
+          <td>{{ "%.4f"|format(it.q_inf) }}</td>
+          <td>{{ it.action_applied or '—' }}</td>
+          <td>{{ it.summary_length_words }} сл. / {{ it.summary_chars }} симв.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <details>
+      <summary>Тексты рефератов по итерациям</summary>
+      {% for it in task.iterative.trajectory %}
+      <h4>Итерация {{ it.iteration }} {% if it.iteration == task.iterative.best_iteration %}<span class="badge ok">best</span>{% endif %}</h4>
+      <div class="summary-box" style="margin-bottom:0.5em;">{{ it.summary_text }}</div>
+      {% endfor %}
+    </details>
+  </section>
+  {% endif %}
+
+  {% if task.metrics and task.metrics.get('available') %}
+  <section>
+    <h2>Метрики (text vs summary)</h2>
+    {% if task.metrics.get('notes') %}
+      {% for note in task.metrics.notes %}
+        <div class="info-box warn">⚠ {{ note }}</div>
+      {% endfor %}
+    {% endif %}
+    {% set ot = task.metrics.ot_sr or {} %}
+    <table class="data-table compact">
+      <tbody>
+        <tr><th>compression_ratio</th><td>{{ "%.3f"|format(task.metrics.compression_ratio or 0) }}</td></tr>
+        {% if ot.rouge %}
+          {% for rk in ['rouge1','rouge2','rougeL'] %}
+            {% set sub = ot.rouge.get(rk) %}
+            {% if sub %}
+              <tr><th>{{ rk }} (P/R/F)</th>
+                <td>{{ "%.3f"|format(sub.p) }} / {{ "%.3f"|format(sub.r) }} / {{ "%.3f"|format(sub.f) }}</td>
+              </tr>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {% if ot.bleu is not none %}<tr><th>BLEU</th><td>{{ "%.4f"|format(ot.bleu) }}</td></tr>{% endif %}
+        {% if ot.chrf is not none %}<tr><th>chrF++</th><td>{{ "%.4f"|format(ot.chrf) }}</td></tr>{% endif %}
+        {% if ot.meteor is not none %}<tr><th>METEOR</th><td>{{ "%.4f"|format(ot.meteor) }}</td></tr>{% endif %}
+        {% if ot.bertscore %}
+          <tr><th>BERTScore (P/R/F1)</th>
+            <td>{{ "%.3f"|format(ot.bertscore.precision) }} / {{ "%.3f"|format(ot.bertscore.recall) }} / {{ "%.3f"|format(ot.bertscore.f1) }}</td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </section>
+  {% elif task.metrics and not task.metrics.get('available') %}
+  <p class="warn">TSM-метрики недоступны: {{ task.metrics.get('error', 'причина неизвестна') }}</p>
+  {% endif %}
+</div>

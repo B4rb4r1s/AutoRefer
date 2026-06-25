@@ -1,0 +1,16 @@
+# Базовые HTTP-зависимости. Тяжёлый стек (torch, transformers, ...)
+# уже установлен в окружении, где запускается KGS — добавляйте к
+# `pip install -r KGS/requirements.txt` это файл-надстройку.
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+pydantic==2.9.2
+pydantic-settings==2.1.0
+
+torch
+transformers
+numpy==1.24.3
+scipy==1.11.4
+scikit-learn==1.3.2
+pyyaml==6.0.1
+click==8.1.7
+tqdm==4.66.1
