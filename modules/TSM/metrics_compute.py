@@ -94,19 +94,27 @@ def compute_meteor(reference: str, hypothesis: str) -> Optional[float]:
 # ═══════════════════════════════════════════════════════════════════════
 
 def compute_bertscore(reference: str, hypothesis: str,
-                      device: str = 'cuda') -> Optional[Dict]:
+                      device: str = 'cuda',
+                      encoder: str = 'ai-forever/ruRoberta-large') -> Optional[Dict]:
     """
-    BERTScore — precision, recall, f1.
-    Возвращает None при ошибке.
+    BERTScore — precision, recall, f1. Возвращает None при ошибке.
+
+    encoder (Ф2.3): model_type для bert_score (по умолчанию русскоязычный
+    ai-forever/ruRoberta-large). Если пуст — fallback на lang='ru'. Имя энкодера
+    должно совпадать с записанным в калибровочном профиле (см. diagnostics).
+    Прим.: для нестандартного model_type bert_score может требовать num_layers.
     """
     if not reference.strip() or not hypothesis.strip():
         return {'precision': 0.0, 'recall': 0.0, 'f1': 0.0}
+
+    enc = (encoder or "").strip()
+    score_kwargs = {"model_type": enc} if enc else {"lang": "ru"}
 
     try:
         from bert_score import score as bert_score_fn
         P, R, F1 = bert_score_fn(
             [hypothesis], [reference],
-            lang='ru', device=device, verbose=False,
+            device=device, verbose=False, **score_kwargs,
         )
         return {
             'precision': P[0].item(),
@@ -119,7 +127,7 @@ def compute_bertscore(reference: str, hypothesis: str,
             from bert_score import score as bert_score_fn
             P, R, F1 = bert_score_fn(
                 [hypothesis], [reference],
-                lang='ru', device='cpu', verbose=False,
+                device='cpu', verbose=False, **score_kwargs,
             )
             return {
                 'precision': P[0].item(),

@@ -114,6 +114,12 @@ class CalibrationParams:
     compression_unit: str = ""
     lemmatize: Optional[bool] = None  # None = обязательное поле не задано → fail-fast
 
+    # Энкодер BERTScore, которым считалась семантическая ось (Ф2.3).
+    # None в старых профилях — обратная совместимость (сверка пропускается с
+    # предупреждением). Если задан и не совпадает с энкодером инференса —
+    # fail-fast в load(expected_encoder=...). Канон: ai-forever/ruRoberta-large.
+    encoder: Optional[str] = None
+
     # Режим классификации (Stage B.2):
     #   "tau_zscore" — исходная схема на порогах z-отклонений (baseline)
     #   "kernel"     — новая схема: по-осевые q_lex/q_sem/q_comp < q_thr_i
@@ -172,6 +178,7 @@ class CalibrationParams:
             "n_outliers": self.n_outliers,
             "normality_pvalues": self.normality_pvalues,
             "lex_mode": self.lex_mode,
+            "encoder": self.encoder,
             "rouge_measure": self.rouge_measure,
             "compression_unit": self.compression_unit,
             "lemmatize": self.lemmatize,
@@ -194,12 +201,18 @@ class CalibrationParams:
         logger.info("Параметры калибровки сохранены: %s", path)
 
     @classmethod
-    def load(cls, path: str | Path) -> "CalibrationParams":
+    def load(cls, path: str | Path,
+             expected_encoder: Optional[str] = None) -> "CalibrationParams":
         """Загружает параметры калибровки из JSON.
 
         Fail-fast: если в файле нет полей lex_mode / rouge_measure /
         compression_unit — бросает ValueError. Обратной совместимости нет:
         файлы старого формата нужно перегенерировать через scripts/calibrate.py.
+
+        expected_encoder (Ф2.3): если задан и в профиле тоже записан encoder,
+        они должны совпадать — иначе ValueError (μ/σ семантической оси
+        рассинхронизированы с энкодером инференса). Если в профиле encoder=None
+        (legacy) — сверка пропускается с предупреждением.
         """
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -291,12 +304,27 @@ class CalibrationParams:
                 params.nu_comp_lo, params.nu_comp_hi,
             )
 
+        # Ф2.3: сверка энкодера BERTScore (если задан ожидаемый и записан в профиле).
+        if expected_encoder and params.encoder and params.encoder != expected_encoder:
+            raise ValueError(
+                f"Энкодер калибровки ({params.encoder!r}) не совпадает с энкодером "
+                f"инференса ({expected_encoder!r}): семантическая ось (μ/σ_sem) "
+                f"рассинхронизирована. Используйте совпадающий энкодер или "
+                f"перегенерируйте профиль {path} через scripts/calibrate.py."
+            )
+        if expected_encoder and not params.encoder:
+            logger.warning(
+                "Профиль %s не содержит имени энкодера (legacy) — сверка с %r "
+                "пропущена. Перегенерируйте калибровку для fail-fast гарантии.",
+                path, expected_encoder,
+            )
+
         logger.info(
             "Параметры калибровки загружены: %s (N=%d, lex=%s/%s, comp=%s, "
-            "lemmatize=%s, classification=%s)",
+            "lemmatize=%s, classification=%s, encoder=%s)",
             path, params.corpus_size,
             params.lex_mode, params.rouge_measure, params.compression_unit,
-            params.lemmatize, params.classification_mode,
+            params.lemmatize, params.classification_mode, params.encoder,
         )
         return params
 

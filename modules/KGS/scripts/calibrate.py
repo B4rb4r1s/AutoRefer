@@ -71,20 +71,29 @@ logger = logging.getLogger(__name__)
 # Режим 1: сбор метрик из сырых текстов (legacy)
 # ---------------------------------------------------------------------------
 
-def _compute_bertscore_batch(pairs, batch_size=32):
-    """Вычисляет BERTScore F1 для списка пар (text_a, text_b)."""
+def _compute_bertscore_batch(pairs, batch_size=32,
+                             encoder="ai-forever/ruRoberta-large"):
+    """Вычисляет BERTScore F1 для списка пар (text_a, text_b).
+
+    encoder (Ф2.3): model_type для bert_score; имя записывается в профиль и
+    сверяется на инференсе. Пустая строка → fallback на lang='ru'.
+    """
     from bert_score import score as bert_score_fn
 
     refs = [p[0] for p in pairs]
     hyps = [p[1] for p in pairs]
 
-    logger.info("Вычисление BERTScore для %d пар...", len(pairs))
+    enc = (encoder or "").strip()
+    score_kwargs = {"model_type": enc} if enc else {"lang": "ru"}
+
+    logger.info("Вычисление BERTScore (encoder=%s) для %d пар...",
+                enc or "lang:ru", len(pairs))
     P, R, F1 = bert_score_fn(
         hyps, refs,
-        lang="ru",
         verbose=True,
         device="cuda",
         batch_size=batch_size,
+        **score_kwargs,
     )
     return [f.item() for f in F1]
 
@@ -162,7 +171,9 @@ def _collect_scores_from_texts(cfg, args):
         logger.error("Слишком мало данных для калибровки (%d пар)", len(pairs))
         return [], [], [], []
 
-    sem_scores = _compute_bertscore_batch(pairs, batch_size=args.bertscore_batch)
+    sem_scores = _compute_bertscore_batch(
+        pairs, batch_size=args.bertscore_batch, encoder=args.bertscore_encoder,
+    )
     return lex_scores, sem_scores, comp_ratios, doc_ids
 
 
@@ -300,6 +311,8 @@ def _build_argparser():
     # Legacy BERTScore
     p.add_argument("--bertscore-batch", type=int, default=32,
                    help="Batch size для BERTScore (только в raw-text режиме)")
+    p.add_argument("--bertscore-encoder", default="ai-forever/ruRoberta-large",
+                   help="Энкодер BERTScore (model_type); пишется в профиль (Ф2.3)")
 
     p.add_argument("--set", nargs="*", default=[],
                    help="Override параметров конфига: key=value")
@@ -415,6 +428,8 @@ def main():
     params.normality_pvalues = outlier_info["normality_pvalues"]
     if args.from_db and not params.calibration_method.startswith("kfold"):
         params.calibration_method = "from_db"
+    # Ф2.3: фиксируем энкодер BERTScore в профиле для fail-fast сверки на инференсе.
+    params.encoder = args.bertscore_encoder
 
     params.save(args.output)
 

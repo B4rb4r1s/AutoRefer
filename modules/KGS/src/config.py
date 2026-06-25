@@ -87,12 +87,24 @@ class GenerationConfig:
 
 
 @dataclass
+class MetricsConfig:
+    # Энкодер BERTScore (семантическая ось). Канон Ф2.3 — русскоязычный.
+    # Имя записывается в калибровочный профиль (CalibrationParams.encoder); при
+    # загрузке профиля имя сверяется с этим значением (fail-fast), чтобы μ/σ
+    # семантической оси не рассинхронились с энкодером на инференсе.
+    bertscore_encoder: str = "ai-forever/ruRoberta-large"
+    # Fallback: если bertscore_encoder пуст, BERTScore выбирает дефолт по языку.
+    bertscore_lang: str = "ru"
+
+
+@dataclass
 class Config:
     model: ModelConfig = field(default_factory=ModelConfig)
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
     keywords: KeywordsConfig = field(default_factory=KeywordsConfig)
     prompt: PromptConfig = field(default_factory=PromptConfig)
     generation: GenerationConfig = field(default_factory=GenerationConfig)
+    metrics: MetricsConfig = field(default_factory=MetricsConfig)
 
 
 def _apply_dict(dc: Any, d: Dict[str, Any]) -> None:
@@ -115,7 +127,7 @@ def load_config(
 
     cfg = Config()
 
-    for section_name in ("model", "database", "keywords", "prompt", "generation"):
+    for section_name in ("model", "database", "keywords", "prompt", "generation", "metrics"):
         section_data = raw.get(section_name, {})
         if section_data:
             _apply_dict(getattr(cfg, section_name), section_data)
@@ -127,7 +139,7 @@ def load_config(
                 if hasattr(cfg, section):
                     setattr(getattr(cfg, section), attr, value)
             else:
-                for section_name in ("model", "database", "keywords", "prompt", "generation"):
+                for section_name in ("model", "database", "keywords", "prompt", "generation", "metrics"):
                     sec = getattr(cfg, section_name)
                     if hasattr(sec, key):
                         setattr(sec, key, value)

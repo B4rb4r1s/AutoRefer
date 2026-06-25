@@ -8,13 +8,23 @@ import yaml
 
 
 class WeightsConfig(BaseModel):
-    """Feature weights for scoring"""
+    """Веса признаков ранжирования.
+
+    КАНОН (Ф2.2): четыре признака — TF-IDF, C-value, TextRank, позиционный.
+    `pos_pattern` и `length_penalty` НЕ входят в канонический 4-признаковый
+    конфиг и по умолчанию ОБНУЛЕНЫ (опциональные, off): pos_pattern фактически
+    не вычисляется (даёт константу), а length_penalty искажал ранжирование в
+    пользу коротких фраз. Оставлены полями (а не удалены), чтобы не ломать
+    rule_based.py и дать возможность включить их экспериментально.
+    """
+    # --- 4 канонических признака ---
     tfidf: float = 0.3
     c_value: float = 0.25
     textrank: float = 0.2
     position: float = 0.15
-    pos_pattern: float = 0.05
-    length_penalty: float = 0.05
+    # --- опциональные (deprecated в каноне Главы 4), по умолчанию 0 ---
+    pos_pattern: float = 0.0
+    length_penalty: float = 0.0
 
 
 class ExtractionConfig(BaseModel):
@@ -45,14 +55,19 @@ class ExtractionConfig(BaseModel):
     # C-value
     use_c_value: bool = Field(default=True, description="Compute C-value metric")
     
-    # Phase 3: Advanced features
-    ## Semantic merging
-    use_semantic_merging: bool = Field(default=True, description="Use semantic merging with embeddings")
+    # Phase 3: Advanced features — ОПЦИОНАЛЬНЫЕ надстройки над 4-признаковым ядром.
+    ## Семантическое слияние (fastText): дедупликация близких терминов в postproc.
+    ## Опционально. semantic_merge_threshold — порог косинусной близости: термины
+    ## с cos-sim ≥ threshold считаются дубликатами и сливаются (0.95 — консервативно,
+    ## сливает только почти-идентичные формы; ниже порог — агрессивнее слияние).
+    use_semantic_merging: bool = Field(default=True, description="fastText semantic merge (optional)")
     embedding_model_path: Optional[str] = Field(default='./MODELS/cc.ru.300.bin', description="Path to FastText model")
-    semantic_merge_threshold: float = Field(default=0.95, description="Cosine similarity threshold for merging")
-    ## ML ranker
-    use_ml_ranker: bool = Field(default=True, description="Use ML-based ranking")
-    ml_model_path: Optional[str] = Field(default='./MODELS/ml_ranker.pkl', description="Path to trained ML model")
+    semantic_merge_threshold: float = Field(default=0.95, description="Cosine sim threshold for merging near-duplicate terms")
+    ## ML-ранжировщик: ОПЦИОНАЛЬНАЯ замена rule-based ранжера (LightGBM). По умолчанию
+    ## ВЫКЛ — канон Главы 4 = 4-признаковый rule-based ранжер. Включается явно вместе
+    ## с валидным ml_model_path (иначе сервис всё равно откатывается на rule-based).
+    use_ml_ranker: bool = Field(default=False, description="ML-based ranking (optional, off by default)")
+    ml_model_path: Optional[str] = Field(default='./MODELS/ml_ranker.pkl', description="Path to trained ML model (optional)")
     ## Corpus stats
     corpus_stats_path: Optional[str] = Field(default='./MODELS/corpus_stats.json', description="Path to corpus statistics")
     

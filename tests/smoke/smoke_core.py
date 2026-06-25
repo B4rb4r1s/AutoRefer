@@ -203,6 +203,37 @@ def tier_a_q_core(rep: Report) -> None:
     except Exception as e:  # noqa: BLE001
         rep.fail("A8.single_source_Q_and_deprecation", f"{type(e).__name__}: {e}")
 
+    # A9. Ф2.3: профиль хранит encoder; load(expected_encoder=...) — fail-fast при
+    #     несовпадении, мягко (warning) при legacy encoder=None.
+    try:
+        import os as _os
+        import tempfile
+        p = D.CalibrationParams(
+            mu_lex=0.4, sigma_lex=0.1, mu_sem=0.7, sigma_sem=0.05,
+            mu_comp=0.2, sigma_comp=0.05,
+            lex_mode="rougeL", rouge_measure="p", compression_unit="chars",
+            lemmatize=True, classification_mode="tau_zscore", encoder="model-A",
+        )
+        fd, tmp = tempfile.mkstemp(suffix=".json"); _os.close(fd)
+        try:
+            p.save(tmp)
+            loaded = D.CalibrationParams.load(tmp, expected_encoder="model-A")
+            assert loaded.encoder == "model-A", "encoder не сохранился/прочитался"
+            mism = False
+            try:
+                D.CalibrationParams.load(tmp, expected_encoder="model-B")
+            except ValueError:
+                mism = True
+            assert mism, "load не упал при несовпадении энкодера"
+        finally:
+            _os.unlink(tmp)
+        # legacy-профиль (encoder=None) + expected → НЕ падает (только warning)
+        if CALIB_FILE.exists():
+            D.CalibrationParams.load(CALIB_FILE, expected_encoder="any-encoder")
+        rep.ok("A9.encoder_recorded_and_failfast")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("A9.encoder_recorded_and_failfast", f"{type(e).__name__}: {e}")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Ярус B. Контракт dummy-режима KWE/KGS (portal/app/services/*_client.py)

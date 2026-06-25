@@ -109,3 +109,36 @@ working-tree изменения в соответствующих **модуль
   **17/17 PASS**.
 - **Deferred:** физический вынос Q-ядра в `shared/quality/` (тонкий shim в `q_kernel.py`
   для обратной совместимости) — вместе с монтированием `shared/` в контейнеры (docker-шаг).
+
+### Phase 2.2 — Финализация 4-признакового конфига KWE
+- **Changed** `modules/KWE/src/config.py`: `WeightsConfig` приведён к канону — 4 признака
+  (TF-IDF, C-value, TextRank, позиционный); `pos_pattern` и `length_penalty` ОБНУЛЕНЫ
+  (опциональные, off; поля сохранены для совместимости с `rule_based.py`).
+- **Changed** ML-ранжировщик — `use_ml_ranker` по умолчанию **False** (опционально; канон —
+  4-признаковый rule-based ранжер). fastText-слияние (`use_semantic_merging`) — задокументировано
+  как опциональное; порог `semantic_merge_threshold=0.95` снабжён пояснением.
+- `dep_max_depth` уже подключён из конфига (Ф2, ранее). Конфиг валиден (проверено импортом).
+
+### Phase 2.4 — Промпты: легаси-блок помечен
+- **Changed** `modules/KGS/config.yaml`: блок `prompt:` помечен `[ЛЕГАСИ]` — базовый
+  однопроходный промпт; канон — `KGS/src/prompt_library.py`; в E1–E5 не используется. YAML валиден.
+
+### Phase 2.3 — Конфигурируемый энкодер BERTScore + запись в профиль + fail-fast
+- **Added** `MetricsConfig` в `modules/KGS/src/config.py` + секция `metrics:` в `config.yaml`:
+  `bertscore_encoder` (по умолчанию **ai-forever/ruRoberta-large**), `bertscore_lang` (fallback).
+- **Changed** `modules/KGS/src/diagnostics.py`: `CalibrationParams.encoder` (новое поле) пишется
+  в профиль (`save`); `load(expected_encoder=...)` — **fail-fast** при несовпадении энкодера
+  профиля и инференса; для legacy-профилей (encoder=None) — мягкое предупреждение
+  (существующие `calib_480*` НЕ требуют перегенерации, как и просил автор).
+- **Changed** `modules/KGS/api/server.py` (`_bertscore_f1_pair`, `/iterate`),
+  `modules/TSM/metrics_compute.py` (`compute_bertscore`), `modules/KGS/scripts/calibrate.py`
+  (`--bertscore-encoder`, запись `params.encoder`) — используют конфигурируемый энкодер.
+  ⚠️ Эти места НЕ протестированы локально (нет torch/bert_score); для нестандартного
+  `model_type` bert_score может требовать `num_layers` — проверить при первом прогоне на GPU.
+- **Tests** smoke +A8/A9 (единый источник Q + deprecation; encoder в профиле + fail-fast).
+  **18/18 PASS**. `shared.contracts.calibration.CalibrationProfile` уже содержит поле `encoder`.
+
+### Phase 2.5 — c1..c7 (ОЖИДАЕТ таблицу классов Главы 2)
+- Рудиментарный docstring «≥2 нарушений → c7» уже удалён (Ф2 cheap-fixes); опечатка
+  `избыт. сжатие` исправлена. Финальная сверка имён/порядка c1..c7 с таблицей диссертации —
+  **нужна сама таблица от автора** (текущее: c1=целевая зона … c7=сем. выброс).

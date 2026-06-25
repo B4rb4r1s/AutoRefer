@@ -571,9 +571,17 @@ def _bertscore_f1_pair(text_a: str, text_b: str) -> float:
     import torch
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    # Ф2.3: энкодер берём из конфига (по умолчанию ai-forever/ruRoberta-large).
+    # Если задан конкретный model_type — используем его; иначе fallback по языку.
+    encoder = ""
+    lang = "ru"
+    if STATE.cfg is not None and getattr(STATE.cfg, "metrics", None) is not None:
+        encoder = (STATE.cfg.metrics.bertscore_encoder or "").strip()
+        lang = STATE.cfg.metrics.bertscore_lang or "ru"
+    score_kwargs = {"model_type": encoder} if encoder else {"lang": lang}
     P, R, F1 = bert_score_fn(
         [text_b], [text_a],
-        lang="ru", device=device, verbose=False,
+        device=device, verbose=False, **score_kwargs,
     )
     return float(F1[0].item())
 
@@ -591,8 +599,12 @@ async def iterate(req: IterateRequest):
     from src.iterative_summarizer import iterative_generate, trajectory_to_dict
     from src.prompt_library import Theta
 
+    _expected_encoder = None
+    if STATE.cfg is not None and getattr(STATE.cfg, "metrics", None) is not None:
+        _expected_encoder = (STATE.cfg.metrics.bertscore_encoder or "").strip() or None
     try:
-        calib = CalibrationParams.load(calib_path)
+        # Ф2.3: fail-fast при несовпадении энкодера профиля и инференса.
+        calib = CalibrationParams.load(calib_path, expected_encoder=_expected_encoder)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, f"Невалидная калибровка: {e}")
 
