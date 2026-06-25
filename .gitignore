@@ -48,3 +48,8 @@ DepTrees/DepTree-figures/
 *.log
 **/tmp/
 results/**/*.tmp
+
+# --- Выгрузки экспериментов (генерируются раннером; не версионируем) ---
+results/runs/
+results/figures/
+results/tables/

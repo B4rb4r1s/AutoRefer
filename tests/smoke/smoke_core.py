@@ -153,15 +153,20 @@ def tier_a_q_core(rep: Report) -> None:
     except Exception as e:  # noqa: BLE001
         rep.fail("A5.class_mapping_c1..c7", f"{type(e).__name__}: {e}")
 
-    # A6. Имена/коды классов покрывают ровно 1..7 (без дыр) + опечатка исправлена.
+    # A6. Каноническая таблица классов c1..c7 (подтверждена автором, Глава 2) —
+    #     пиновка точных имён/кодов, чтобы они не «уплыли» при рефакторах.
     try:
-        assert set(D.CLASS_NAMES) == set(range(1, 8)), f"CLASS_NAMES={sorted(D.CLASS_NAMES)}"
+        expected_names = {
+            1: "целевая зона", 2: "копирование", 3: "сем. неполнота",
+            4: "лекс. неполнота", 5: "недост. сжатие", 6: "избыт. сжатие",
+            7: "сем. выброс",
+        }
+        assert D.CLASS_NAMES == expected_names, f"CLASS_NAMES != канон: {D.CLASS_NAMES}"
         assert set(D.CLASS_CODES) == set(range(1, 8)), f"CLASS_CODES={sorted(D.CLASS_CODES)}"
         assert D.CLASS_CODES[1].startswith("c1") and D.CLASS_CODES[7].startswith("c7")
-        assert D.CLASS_NAMES[6] == "избыт. сжатие", f"опечатка не исправлена: {D.CLASS_NAMES[6]!r}"
-        rep.ok("A6.class_tables_1..7")
+        rep.ok("A6.class_tables_canonical_c1..c7")
     except AssertionError as e:
-        rep.fail("A6.class_tables_1..7", str(e))
+        rep.fail("A6.class_tables_canonical_c1..c7", str(e))
 
     # A7. Ф2-фиксы: дефолты q_kernel == 0.25×4; classify_kernel возвращает int
     #     (регресс-страж против бага `return violations[:-1]`, вернувшего бы list).
@@ -446,13 +451,84 @@ def tier_d_contracts(rep: Report) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Ярус E. Движок экспериментов (Фаза 3): E1–E5 на dummy + идемпотентность + провенанс.
+# ─────────────────────────────────────────────────────────────────────────────
+def tier_e_runner(rep: Report) -> None:
+    print("\n[Ярус E] Движок экспериментов E1–E5 (dummy)")
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    try:
+        from shared.contracts.experiment import ExperimentManifest  # type: ignore
+        from experiments.runner.orchestrator import run_experiment  # type: ignore
+    except Exception as e:  # noqa: BLE001
+        rep.skip("tier_e.import", f"{type(e).__name__}: {e}")
+        return
+
+    import json as _json
+    import tempfile
+
+    manifest = ExperimentManifest(
+        name="smoke_e1_e5",
+        modes=["E1", "E2", "E3", "E4", "E5"],
+        models=["dummy/echo"],
+        keyword_sources=["kwe"],
+        dummy=True,
+    )
+    tmp = tempfile.mkdtemp(prefix="smoke_exp_")
+
+    # E1. Свежий прогон → 5 прогонов E1–E5, по 2 документа.
+    try:
+        s1 = run_experiment(manifest, results_dir=tmp, limit_docs=2)
+        assert s1["n_runs"] == 5, f"ожидали 5 прогонов, got {s1['n_runs']}"
+        assert s1["modes"] == ["E1", "E2", "E3", "E4", "E5"], f"режимы: {s1['modes']}"
+        assert s1["n_results_written"] == 10, f"записано {s1['n_results_written']} (ждали 10)"
+        rep.ok("E1.runner_expands_E1..E5")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("E1.runner_expands_E1..E5", f"{type(e).__name__}: {e}")
+        return
+
+    # E2. Идемпотентность: повторный запуск пропускает всё.
+    try:
+        s2 = run_experiment(manifest, results_dir=tmp, limit_docs=2)
+        assert s2["n_results_written"] == 0, f"переписал {s2['n_results_written']}"
+        assert s2["n_skipped"] == 10, f"пропущено {s2['n_skipped']} (ждали 10)"
+        rep.ok("E2.idempotent_rerun")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("E2.idempotent_rerun", f"{type(e).__name__}: {e}")
+
+    # E3. Провенанс на прогон (spec + окружение) + ОС-режимы дают траекторию >1 итерации.
+    try:
+        runs_dir = Path(tmp) / "runs"
+        metas = list(runs_dir.glob("*/meta.json"))
+        assert len(metas) == 5, f"meta.json: {len(metas)}"
+        any_prov = _json.loads(metas[0].read_text(encoding="utf-8"))
+        assert "provenance" in any_prov and "packages" in any_prov["provenance"]
+        assert "spec" in any_prov and "run_hash" in any_prov
+        # хотя бы один прогон с feedback (E3/E4/E5) даёт итеративную траекторию
+        feedback_iter = False
+        for res_file in runs_dir.glob("*/results.jsonl"):
+            for line in res_file.read_text(encoding="utf-8").splitlines():
+                r = _json.loads(line)
+                if r["n_iterations"] > 1 and r["trajectory"]:
+                    feedback_iter = True
+                    break
+            if feedback_iter:
+                break
+        assert feedback_iter, "ни один ОС-прогон не дал итеративную траекторию"
+        rep.ok("E3.provenance_and_trajectory")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("E3.provenance_and_trajectory", f"{type(e).__name__}: {e}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 def run_all() -> int:
     print("=" * 70)
     print("AutoRefer — smoke-тест dummy-конвейера (Фаза 0, страховочная сетка)")
     print(f"repo: {REPO_ROOT}")
     print("=" * 70)
     rep = Report()
-    for tier in (tier_a_q_core, tier_b_dummy_clients, tier_c_persistence, tier_d_contracts):
+    for tier in (tier_a_q_core, tier_b_dummy_clients, tier_c_persistence,
+                 tier_d_contracts, tier_e_runner):
         try:
             tier(rep)
         except Exception:  # noqa: BLE001

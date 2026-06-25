@@ -53,10 +53,14 @@ class ExperimentManifest(BaseModel):
 
     name: str = Field(..., description="Человекочитаемое имя набора прогонов.")
     mode: Optional[ExperimentMode] = Field(
-        None, description="Пресет E1–E5; если задан — задаёт feedback/revision/КС по умолчанию.",
+        None, description="Один пресет E1–E5 (удобный shortcut). Для нескольких — `modes`.",
     )
 
     # ── Факторы (уровни) ──────────────────────────────────────────────
+    # `modes` — главный фактор Главы 4: список пресетов E1–E5. Раннер для каждого
+    # берёт (use_keywords, feedback, revision) из PRESET_DEFAULTS. Если пусто —
+    # используется `mode` (один) либо явные feedback/revision как фактор-уровни.
+    modes: list[ExperimentMode] = Field(default_factory=list)
     models: list[str] = Field(default_factory=list, description="LLM ≤11B: Qwen2.5/Qwen3/GigaChat3/YandexGPT.")
     keyword_sources: list[KeywordSource] = Field(default_factory=list)
     feedback: list[bool] = Field(default_factory=lambda: [False])
