@@ -88,6 +88,34 @@ def _available_models() -> list[str]:
     return list(DEFAULT_AVAILABLE_MODELS)
 
 
+def _cached_models() -> list[str]:
+    """Модели, уже скачанные в HF-кэш (загружаются быстро, без докачки).
+
+    Сканирует каталоги вида `models--{org}--{name}`. Источники: cfg.model.cache_dir
+    (относительно KGS_ROOT), HF_HOME/hub, ~/.cache/huggingface/hub.
+    """
+    dirs: list[Path] = []
+    if STATE.cfg is not None:
+        cd = getattr(STATE.cfg.model, "cache_dir", None)
+        if cd:
+            p = Path(cd)
+            dirs.append(p if p.is_absolute() else KGS_ROOT / cd)
+    hf_home = os.getenv("HF_HOME")
+    if hf_home:
+        dirs.append(Path(hf_home) / "hub")
+    dirs.append(Path.home() / ".cache" / "huggingface" / "hub")
+
+    out: set[str] = set()
+    for d in dirs:
+        try:
+            if d and d.exists():
+                for child in d.glob("models--*"):
+                    out.add("/".join(child.name[len("models--"):].split("--")))
+        except Exception:  # noqa: BLE001 — скан кэша не должен ронять эндпоинт
+            continue
+    return sorted(out)
+
+
 def _config_path() -> Path:
     p = os.getenv("KGS_CONFIG", str(KGS_ROOT / "config.yaml"))
     return Path(p)
@@ -287,6 +315,7 @@ async def models():
     return {
         "current": STATE.cfg.model.name if STATE.cfg else None,
         "available": _available_models(),
+        "cached": _cached_models(),
         "loaded": STATE.model is not None,
     }
 
@@ -559,31 +588,53 @@ async def calibration_job_status(job_id: str, tail: int = 100):
 # ─────────────────────────────────────────────────────────────────────
 # Итеративная генерация (Этап 2)
 # ─────────────────────────────────────────────────────────────────────
-def _bertscore_f1_pair(text_a: str, text_b: str) -> float:
-    """BERTScore F1 для пары — callback для iterative_generate."""
-    try:
-        from bert_score import score as bert_score_fn
-    except ImportError:
-        # Без bert_score итеративный алгоритм не работает корректно —
-        # семантическая компонента будет нулевой. Логируем и возвращаем 0.
-        logger.warning("bert_score не установлен — sem_score=0")
-        return 0.0
-    import torch
+# Кэш персистентных BERTScorer'ов: энкодер грузится ОДИН раз на процесс KGS.
+# Без кэша /iterate перезагружал бы энкодер на КАЖДОЙ итерации — это была главная
+# причина ~10x-замедления API против CLI (CLI кэширует scorer, см. scripts/generate.py).
+# Ключ — (encoder|lang, device, num_layers).
+_BERTSCORER_CACHE: dict = {}
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    # Ф2.3: энкодер берём из конфига (по умолчанию ai-forever/ruRoberta-large).
-    # Если задан конкретный model_type — используем его; иначе fallback по языку.
-    encoder = ""
-    lang = "ru"
-    if STATE.cfg is not None and getattr(STATE.cfg, "metrics", None) is not None:
-        encoder = (STATE.cfg.metrics.bertscore_encoder or "").strip()
-        lang = STATE.cfg.metrics.bertscore_lang or "ru"
-    score_kwargs = {"model_type": encoder} if encoder else {"lang": lang}
-    P, R, F1 = bert_score_fn(
-        [text_b], [text_a],
-        device=device, verbose=False, **score_kwargs,
-    )
-    return float(F1[0].item())
+
+def _get_bertscorer(encoder: str, device: str, num_layers):
+    key = (encoder or "lang:ru", device, num_layers)
+    scorer = _BERTSCORER_CACHE.get(key)
+    if scorer is None:
+        try:
+            from bert_score import BERTScorer
+        except ImportError:
+            logger.warning("bert_score не установлен — sem_score=0")
+            return None
+        if encoder:
+            scorer = BERTScorer(model_type=encoder, num_layers=num_layers, device=device)
+        else:
+            scorer = BERTScorer(lang="ru", device=device)
+        _BERTSCORER_CACHE[key] = scorer
+        logger.info("BERTScorer создан и закэширован (encoder=%s, device=%s)",
+                    encoder or "lang:ru", device)
+    return scorer
+
+
+def _make_bertscore_fn(encoder: str, num_layers=None):
+    """Callback (text_a, text_b) -> F1 с ПЕРЕИСПОЛЬЗОВАНИЕМ BERTScorer.
+
+    encoder берётся из калибровочного профиля (calib.encoder), чтобы семантическая
+    ось инференса совпадала с тем, как считалась калибровка. Пустой encoder →
+    lang='ru' (как считались legacy-профили calib_480*).
+    """
+    try:
+        import torch
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    except Exception:  # noqa: BLE001
+        device = "cpu"
+
+    def _fn(text_a: str, text_b: str) -> float:
+        scorer = _get_bertscorer(encoder, device, num_layers)
+        if scorer is None:
+            return 0.0
+        _P, _R, F1 = scorer.score([text_b], [text_a])
+        return float(F1[0].item())
+
+    return _fn
 
 
 @app.post("/iterate")
@@ -625,6 +676,14 @@ async def iterate(req: IterateRequest):
 
     cfg = STATE.cfg
 
+    # BERTScore: энкодер из ПРОФИЛЯ калибровки (z_sem согласован с μ/σ);
+    # legacy-профиль (encoder=None) → lang='ru'. Scorer кэшируется (один раз).
+    _enc = (calib.encoder or "").strip()
+    _num_layers = None
+    if getattr(cfg, "metrics", None) is not None:
+        _num_layers = getattr(cfg.metrics, "bertscore_num_layers", None)
+    _bertscore_fn = _make_bertscore_fn(_enc, _num_layers)
+
     def _generate_fn(document_text, keywords, theta):
         return generate_summary_from_theta(
             STATE.model, STATE.tokenizer,
@@ -639,7 +698,7 @@ async def iterate(req: IterateRequest):
     try:
         result = iterative_generate(
             generate_fn=_generate_fn,
-            compute_bertscore_fn=_bertscore_f1_pair,
+            compute_bertscore_fn=_bertscore_fn,
             document_text=req.text,
             keywords_ranked=keywords_ranked,
             calib_params=calib,

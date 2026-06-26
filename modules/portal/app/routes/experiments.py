@@ -9,9 +9,24 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.services import experiments as exp
+from app.services import kgs_client
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
+
+
+async def _model_options() -> tuple[list[dict], str | None]:
+    """Список моделей для выпадашки: available (whitelist) с пометкой «в кэше»."""
+    try:
+        info = await kgs_client.list_models()
+    except Exception:  # noqa: BLE001
+        return [], None
+    cached = set(info.get("cached") or [])
+    available = info.get("available") or []
+    # current и кэш могут содержать модели вне whitelist — добавим их тоже.
+    extra = [m for m in ([info.get("current")] + list(cached)) if m and m not in available]
+    options = [{"name": m, "cached": m in cached} for m in available + extra]
+    return options, info.get("current")
 
 
 def _split(raw: str) -> list[str]:
@@ -27,6 +42,7 @@ def _split(raw: str) -> list[str]:
 @router.get("/experiments", response_class=HTMLResponse)
 async def experiments_page(request: Request):
     ok, err = exp.runner_available()
+    model_options, current_model = await _model_options()
     return templates.TemplateResponse(
         "experiments.html",
         {
@@ -34,6 +50,8 @@ async def experiments_page(request: Request):
             "runner_ok": ok,
             "runner_err": err,
             "modes": exp.available_modes(),
+            "model_options": model_options,
+            "current_model": current_model,
             "jobs": exp.list_jobs(),
             "history": exp.list_history(),
             "results_dir": str(exp.RESULTS_DIR),
@@ -46,7 +64,8 @@ async def experiments_run(
     request: Request,
     name: str = Form("experiment"),
     modes: list[str] = Form(default=[]),
-    models: str = Form(""),
+    models: list[str] = Form(default=[]),
+    models_custom: str = Form(""),
     keyword_sources: str = Form(""),
     corpus_limit: str = Form(""),
     t_max: int = Form(5),
@@ -61,7 +80,9 @@ async def experiments_run(
     if not modes:
         raise HTTPException(400, "Выберите хотя бы один режим E1–E5")
 
-    models_list = _split(models) or ["dummy/echo"]
+    models_list = [m.strip() for m in models if m.strip()] + _split(models_custom)
+    if not models_list:
+        models_list = ["dummy/echo"]
     ks_list = _split(keyword_sources) or ["kwe"]
     try:
         limit = int(corpus_limit) if corpus_limit.strip() else None

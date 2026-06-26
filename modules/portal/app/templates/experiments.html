@@ -28,9 +28,25 @@
       <p class="hint">E1 без КС/ОС · E2 КС · E3 ОС · E4 КС+ОС · E5 КС+ОС+ревизия</p>
     </fieldset>
 
-    <label>Модели (через запятую/перенос строки)
-      <textarea name="models" rows="2" placeholder="dummy/echo, Qwen/Qwen2.5-7B-Instruct">dummy/echo</textarea>
-    </label>
+    <fieldset>
+      <legend>Модели</legend>
+      {% if model_options %}
+        <select name="models" multiple size="6" style="min-width:340px;">
+          {% for m in model_options %}
+            <option value="{{ m.name }}" {% if m.name == current_model %}selected{% endif %}>
+              {{ m.name }}{% if m.cached %} — в кэше{% else %} — докачка из HF{% endif %}{% if m.name == current_model %} (загружена){% endif %}
+            </option>
+          {% endfor %}
+        </select>
+        <p class="hint">Ctrl/Cmd — выбрать несколько. «в кэше» — загрузится быстро; иначе
+          модель докачается из HF при первом прогоне (может занять время).</p>
+      {% else %}
+        <p class="warn">Список моделей из KGS недоступен — укажите модель ниже вручную.</p>
+      {% endif %}
+      <label>Добавить свою HF-модель (id через запятую)
+        <input type="text" name="models_custom" placeholder="org/model-id, ..." />
+      </label>
+    </fieldset>
 
     <label>Источники ключевых слов
       <input type="text" name="keyword_sources" value="kwe"

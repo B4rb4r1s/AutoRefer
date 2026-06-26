@@ -29,7 +29,7 @@ async def health() -> dict:
 
 async def list_models() -> dict:
     if settings.kgs_dummy:
-        return {"current": "dummy/echo", "available": ["dummy/echo"]}
+        return {"current": "dummy/echo", "available": ["dummy/echo"], "cached": ["dummy/echo"]}
     async with httpx.AsyncClient(timeout=10.0) as client:
         r = await client.get(f"{settings.kgs_url}/models")
         r.raise_for_status()

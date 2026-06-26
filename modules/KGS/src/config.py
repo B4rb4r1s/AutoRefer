@@ -95,6 +95,9 @@ class MetricsConfig:
     bertscore_encoder: str = "ai-forever/ruRoberta-large"
     # Fallback: если bertscore_encoder пуст, BERTScore выбирает дефолт по языку.
     bertscore_lang: str = "ru"
+    # num_layers для нестандартного model_type (ruRoberta-large нет в дефолтной
+    # карте bert_score). None → bert_score выберет сам (для известных моделей).
+    bertscore_num_layers: Optional[int] = None
 
 
 @dataclass

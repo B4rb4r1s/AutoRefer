@@ -115,6 +115,7 @@ class HealthResponse(BaseModel):
 class ModelsResponse(BaseModel):
     current: Optional[str] = None
     available: list[str] = Field(default_factory=list)
+    cached: list[str] = Field(default_factory=list)  # модели в HF-кэше (быстрая загрузка)
     loaded: bool = False
 
 

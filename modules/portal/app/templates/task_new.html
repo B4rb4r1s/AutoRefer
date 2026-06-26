@@ -65,8 +65,9 @@
         Модель
         <select name="kgs_model">
           <option value="">— оставить текущую ({{ models.current or 'unknown' }}) —</option>
+          {% set cached = models.cached or [] %}
           {% for m in models.available or [] %}
-          <option value="{{ m }}">{{ m }}</option>
+          <option value="{{ m }}">{{ m }}{% if m in cached %} — в кэше{% else %} — докачка из HF{% endif %}</option>
           {% endfor %}
         </select>
       </label>
