@@ -63,7 +63,7 @@ from TSM.src.compute_z_score import compute_z_scores  # noqa: E402
 from TSM.src.calibrate_thresholds import diagnose_all_summaries  # noqa: E402
 from TSM.src.composite_metric import compute_quality_score  # noqa: E402
 
-from DATA.db import Database as TSMDatabase  # noqa: E402
+from data.db import Database as TSMDatabase  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,

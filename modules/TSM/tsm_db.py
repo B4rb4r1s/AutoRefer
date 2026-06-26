@@ -37,14 +37,14 @@ from typing import List, Optional
 
 import pandas as pd
 
-# Подключаем модуль БД DATA/db.py. Ищем каталог DATA вверх по дереву, чтобы
+# Подключаем модуль БД data/db.py. Ищем каталог data вверх по дереву, чтобы
 # работать в обеих раскладках:
-#   * локально: .../AutoRefer/modules/TSM/ + .../AutoRefer/DATA
-#   * в контейнере (flat): /app/ (TSM) + /app/DATA
+#   * локально: .../AutoRefer/modules/TSM/ + .../AutoRefer/data
+#   * в контейнере (flat): /app/ (TSM) + /app/data
 _HERE = Path(__file__).resolve()
 _DATA_DIR = next(
-    (p / "DATA" for p in _HERE.parents if (p / "DATA" / "db.py").exists()),
-    _HERE.parents[2] / "DATA",  # fallback на корень репозитория
+    (p / "data" for p in _HERE.parents if (p / "data" / "db.py").exists()),
+    _HERE.parents[2] / "data",  # fallback на корень репозитория
 )
 if str(_DATA_DIR) not in sys.path:
     sys.path.insert(0, str(_DATA_DIR))

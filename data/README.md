@@ -1,3 +1,20 @@
+# data/ — слой данных и БД
+
+Рабочий каталог данных и доступа к PostgreSQL (переименован из `DATA/`, ADR-0003).
+
+Структура:
+- **Схема и доступ:** `db.py` (класс `Database`), `schema.sql`, `articles.sql`,
+  `migrations/` (DDL-миграции), `check_db.sql`, `fix_keywords_case.sql`.
+- **Загрузчики/препроцессинг:** `load_*.py`, `clean_texts.py`, `preprocessing.py`, `init_db.sh`.
+- **Контейнеризация:** `Dockerfile`, `docker-compose.yaml` (локальный postgres для smoke).
+- **Runtime-данные (вне VCS, см. корневой `.gitignore`):** `articles_pgdata/` (том PG),
+  `DB_backup/`, `2026-04_PDF/`, `*.db`, `load_*_progress.json`.
+
+Импорт из модулей: `data/db.py` подключается поиском каталога `data/` вверх по дереву
+(`modules/TSM/tsm_db.py`, `modules/KGS/src/db_reader.py`) или как пакет `from data.db import …`.
+
+---
+
 Модуль для работы с БД автоматического реферирования.
 
 Примеры использования:

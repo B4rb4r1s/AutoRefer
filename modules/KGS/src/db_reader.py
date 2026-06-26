@@ -1,18 +1,24 @@
 """
-db_reader.py — Обёртка над DATA/db.py для нужд KGS.
+db_reader.py — Обёртка над data/db.py для нужд KGS.
 
 Читает публикации и ключевые слова, записывает сгенерированные рефераты.
 """
 
 from __future__ import annotations
 
-import sys
-import os
 import logging
+import os
+import sys
+from pathlib import Path
 from typing import Optional
 
-# Пытаемся импортировать Database из DATA/db.py
-_data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "DATA"))
+# Ищем каталог data вверх по дереву — устойчиво к раскладкам (локальная
+# modules/KGS/... + корень repo/data; контейнерная flat /app + /app/data).
+_here = Path(__file__).resolve()
+_data_dir = next(
+    (str(p / "data") for p in _here.parents if (p / "data" / "db.py").exists()),
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "data")),
+)
 if _data_dir not in sys.path:
     sys.path.insert(0, _data_dir)
 

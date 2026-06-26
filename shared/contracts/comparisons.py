@@ -1,7 +1,7 @@
 """Единый словарь типов сравнений (устраняет дубль из docs/plan.md §3.4).
 
 Две исторические номенклатуры для одних и тех же трёх сравнений:
-  * БД-канон (similarity_metrics.comparison_type, CHECK в DATA/schema.sql):
+  * БД-канон (similarity_metrics.comparison_type, CHECK в data/schema.sql):
       text_vs_author | text_vs_machine | author_vs_machine
   * TSM-датафреймы (tsm_engine/app/composite_metric):
       OT-AR | OT-SR | AR-SR

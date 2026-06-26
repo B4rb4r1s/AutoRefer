@@ -18,8 +18,11 @@ from typing import Dict, List, Optional, Tuple
 
 from tqdm import tqdm
 
-# ---- path к модулю БД ----
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "DATA"))
+# ---- path к модулю БД (ищем data/ вверх по дереву) ----
+_here = Path(__file__).resolve()
+_data_dir = next((p / "data" for p in _here.parents if (p / "data" / "db.py").exists()),
+                 _here.parents[2] / "data")
+sys.path.insert(0, str(_data_dir))
 from db import Database
 
 logging.basicConfig(

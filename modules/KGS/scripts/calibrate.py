@@ -184,7 +184,7 @@ def _collect_scores_from_texts(cfg, args):
 def _collect_scores_from_db_metrics(args):
     """Загружает OT-AR (lex, sem, comp) из similarity_metrics через TSM.tsm_db."""
     from TSM.tsm_db import prepare_dataframe_from_db
-    from DATA.db import Database as TSMDatabase
+    from data.db import Database as TSMDatabase
 
     logger.info(
         "Загрузка предвычисленных метрик из БД (source=%s, lex=%s/%s, sem=%s/%s, comp=%s)",

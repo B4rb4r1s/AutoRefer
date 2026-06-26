@@ -14,7 +14,7 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 @dataclass(frozen=True)
 class Settings:
-    kwe_url: str = os.getenv("KWE_URL", "http://kwe:8000")
+    kwe_url: str = os.getenv("KWE_URL", "http://kwe:8008")
     kgs_url: str = os.getenv("KGS_URL", "http://kgs:8010")
 
     # Внешний адрес автономного KWE-GUI (iframe на странице /kwe), по аналогии с TSM.

@@ -41,8 +41,8 @@ RUN pip install fasttext --no-build-isolation
 #     chown -R keuser:keuser /app
 # USER keuser
 
-# Expose API port
-EXPOSE 8000
+# Expose API port (канон KWE — 8008; команда задаётся в docker-compose)
+EXPOSE 8008
 
 # Default command: run API server
-# CMD ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# CMD ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8008"]

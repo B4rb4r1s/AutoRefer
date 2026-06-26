@@ -29,8 +29,11 @@ import time
 from pathlib import Path
 from typing import Optional
 
-# --- Путь к модулю Database -------------------------------------------------
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "DATA"))
+# --- Путь к модулю Database (ищем data/ вверх по дереву) --------------------
+_here = Path(__file__).resolve()
+_data_dir = next((p / "data" for p in _here.parents if (p / "data" / "db.py").exists()),
+                 _here.parents[3] / "data")
+sys.path.insert(0, str(_data_dir))
 from db import Database  # noqa: E402
 
 from src.service import KeywordExtractionService  # noqa: E402

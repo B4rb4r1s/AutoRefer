@@ -3,10 +3,10 @@ _bridge.py — Подключение соседних модулей (TSM) и �
 как namespace-пакетов.
 
 KGS и TSM — две части одной диссертационной методики. После переезда (ADR-0003)
-модули лежат в `AutoRefer/modules/{KGS,TSM,...}`, а DATA/shared — в корне репо.
+модули лежат в `AutoRefer/modules/{KGS,TSM,...}`, а data/shared — в корне репо.
 Этот модуль добавляет в `sys.path` ОБА уровня:
   * каталог modules/  — чтобы резолвились соседние модули (`from TSM.src...`);
-  * корень репозитория — чтобы резолвились `DATA` и `shared`.
+  * корень репозитория — чтобы резолвились `data` и `shared`.
 
 Usage:
     from src import _bridge  # noqa: F401 — side-effect

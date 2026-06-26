@@ -26,8 +26,10 @@ services:
     build:
       context: ./modules/KWE
       dockerfile: Dockerfile
+    # KWE на собственном порту 8008 (канон): совпадает с command/healthcheck и
+    # KWE_URL=http://kwe:8008; больше не конфликтует с порталом (8080).
     ports:
-      - "8080:8000"
+      - "8008:8008"
     volumes:
       - ./modules/KWE/src:/app/src
       - ./modules/KWE:/app
@@ -73,7 +75,7 @@ services:
       KGS_LAZY_LOAD: ${KGS_LAZY_LOAD:-false}
     volumes:
       - ./modules/KGS:/app/KGS
-      - ./DATA:/app/DATA
+      - ./data:/app/data
       - ./modules/TSM:/app/TSM
       - hf-cache:/app/KGS/.hf_cache
     deploy:
@@ -102,7 +104,7 @@ services:
       DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
     volumes:
       - ./modules/TSM:/app
-      - ./DATA:/app/DATA
+      - ./data:/app/data
     deploy:
       resources:
         reservations:
@@ -134,14 +136,14 @@ services:
       KGS_DUMMY: ${KGS_DUMMY:-false}
       KWE_DUMMY: ${KWE_DUMMY:-false}
       BERTSCORE_DEVICE: ${BERTSCORE_DEVICE:-cpu}
-      DATA_PATH: /app/DATA
+      DATA_PATH: /app/data
       TSM_PATH: /app/TSM
       # Автономный KWE-GUI для iframe на странице /kwe (опц., по аналогии с TSM).
       KWE_GUI_URL: ${KWE_GUI_URL:-}
       EXPERIMENTS_RESULTS_DIR: /app/results
     volumes:
       - ./modules/portal/app:/app/app:ro
-      - ./DATA:/app/DATA:ro
+      - ./data:/app/data:ro
       - ./modules/TSM:/app/TSM:ro
       # Раздел «Эксперименты» (Ф4): движок и контракты из корня репозитория + выгрузки.
       - ./shared:/app/shared:ro
@@ -176,7 +178,7 @@ services:
     ports:
       - "5534:5432"
     volumes:
-      - ./DATA/articles_pgdata:/var/lib/postgresql/data
+      - ./data/articles_pgdata:/var/lib/postgresql/data
     networks: [autorefer-net]
 
 volumes:

@@ -198,3 +198,20 @@ working-tree изменения в соответствующих **модуль
 - **Deferred (Ф4.2):** запись расчётов в БД и чтение истории из БД — отдельный шаг
   (нужна новая таблица experiment_runs + миграция; живую исследовательскую БД не трогаем).
   Сейчас результаты — в файлы (`results/runs/`), история — из файлов.
+
+### Структурное завершение — DATA/→data/ + docker + порты KWE ✅
+- **Changed** каталог `DATA/` → `data/` (git rename, история сохранена). Обновлены ссылки:
+  - пакетные импорты `from DATA.db` → `from data.db` (`calibrate.py`, `tsm_analyze.py`);
+  - поиск каталога БД сделан устойчивым (вверх по дереву до `data/db.py`) в
+    `modules/TSM/tsm_db.py`, `modules/KGS/src/db_reader.py`, `modules/KWE/scripts/batch_extract.py`,
+    `modules/KWE-evaluation/extract_keywords.py` — попутно исправлены ДВА пути, которые
+    тихо сломались при переезде в `modules/` (указывали на `modules/KGS/DATA` и т.п.);
+  - `docker-compose.yaml`: тома/пути `./DATA→./data`, `DATA_PATH=/app/data`, том БД;
+  - `.gitignore`, `data/README.md` (структура каталога), комментарии.
+- **Changed** порт KWE приведён к канону **8008** (свой порт, как у TSM:8050): compose
+  `kwe.ports 8080:8000 → 8008:8008` (устранена коллизия host-порта 8080 с порталом);
+  `Dockerfile EXPOSE 8008`; `KWE config.api_port=8008`; `KWE_URL` дефолты → `http://kwe:8008`
+  (portal config + `.env.example`).
+- **Verified** `docker compose config` — резолвится без ошибок (пути `modules/*`, `data/`,
+  порты, контексты валидны). Полный `docker compose build` (тяжёлые GPU/torch базовые
+  образы) — за автором на сервере. Smoke 25/25 PASS.

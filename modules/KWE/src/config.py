@@ -103,7 +103,7 @@ class Settings(BaseSettings):
     model_dir: str = "./MODELS"
     log_level: str = "INFO"
     api_host: str = "0.0.0.0"
-    api_port: int = 8000
+    api_port: int = 8008  # канон KWE (см. docker-compose, KWE_URL=http://kwe:8008)
     
     # Phase 3 paths
     embedding_model_path: Optional[str] = None
