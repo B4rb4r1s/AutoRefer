@@ -109,8 +109,13 @@ def list_jobs() -> list[ExperimentJob]:
     return sorted(JOBS.values(), key=lambda j: -j.started_at)
 
 
-async def run_job(job_id: str, limit_docs: int | None = None) -> None:
-    """Фоновое исполнение: раннер в пуле потоков, прогресс через callback."""
+async def run_job(job_id: str, limit_docs: int | None = None,
+                  force: bool = False) -> None:
+    """Фоновое исполнение: раннер в пуле потоков, прогресс через callback.
+
+    force=True → уже посчитанные прогоны пересчитываются (а не пропускаются).
+    Исполнитель выбирается по manifest.dummy (synthetic vs реальные KWE/KGS).
+    """
     job = JOBS[job_id]
     if not _RUNNER_OK:
         job.status = "error"
@@ -127,7 +132,7 @@ async def run_job(job_id: str, limit_docs: int | None = None) -> None:
         manifest = ExperimentManifest(**job.manifest)
         return run_experiment(
             manifest, results_dir=RESULTS_DIR,
-            limit_docs=limit_docs, progress_cb=_progress,
+            limit_docs=limit_docs, progress_cb=_progress, force=force,
         )
 
     try:

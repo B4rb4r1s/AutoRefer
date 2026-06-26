@@ -231,3 +231,21 @@ requirements без конфликтов версий и командой/пор
   (postgres) не трогались.
 - Итог: было 6 Dockerfile'ов с дублированием → portal+TSM собираются из одного образа.
   `docker compose config` валиден; полный build — за автором.
+
+### Эксперименты — реальный исполнитель (KWE/KGS) + force + ясный UI
+По обратной связи: вкладка «Эксперименты» всегда запускала dummy, реальная модель не
+генерировала; «док. записано» 0/N у E1/E3 пугало (на деле — идемпотентность).
+- **Added** `HttpExecutor` (`experiments/runner/executor.py`): реальные вызовы KWE `/extract`
+  и KGS `/iterate` (для ВСЕХ режимов: без ОС → t_max=1, с ОС → t_max из манифеста);
+  маппинг ответа в `RunResult` (summary, z, класс c1..c7, Q, траектория, причина останова).
+- **Added** `load_corpus_from_db` (`corpus.py`): чтение корпуса из БД по `source='480'`
+  (только чтение, через `data/db.py`). `corpus.load_corpus(dummy=False)` → корпус из БД.
+- **Changed** `orchestrator.run_experiment`: исполнитель выбирается по `manifest.dummy`
+  (Dummy synthetic ↔ Http реальный, `KWE_URL`/`KGS_URL` из env); добавлен `force` —
+  пересчёт уже посчитанных прогонов (`FileStore.clear_run`).
+- **Changed** UI портала: чекбокс `dummy` теперь явно «синтетика», снятие → реальная
+  генерация (KWE/KGS + БД-корпус 480); добавлены поле «Профиль калибровки», чекбокс
+  `force` и пояснение, что `0/N` у E1/E3 — идемпотентность (не ошибка).
+- **Tests** smoke +E4 (HttpExecutor маппит /iterate, КС из KWE, t_max по ОС) и +E5 (force
+  пересчитывает). **27/27 PASS**. Реальные KWE/KGS-вызовы локально не тестируются
+  (нет сервисов/torch) — проверены через мок; на сервере с GPU работают по контракту.

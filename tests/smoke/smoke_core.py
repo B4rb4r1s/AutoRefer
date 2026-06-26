@@ -519,6 +519,71 @@ def tier_e_runner(rep: Report) -> None:
     except Exception as e:  # noqa: BLE001
         rep.fail("E3.provenance_and_trajectory", f"{type(e).__name__}: {e}")
 
+    # E4. HttpExecutor (реальный режим) корректно маппит ответ KGS /iterate (мок httpx):
+    #     извлекает КС через KWE, шлёт t_max из spec для ОС, читает класс/Q/траекторию.
+    try:
+        import httpx as _httpx
+        from experiments.runner.corpus import CorpusDoc  # type: ignore
+        from experiments.runner.executor import HttpExecutor  # type: ignore
+        from experiments.runner.grid import RunSpec  # type: ignore
+
+        class _Resp:
+            def __init__(self, data): self._d = data
+            def raise_for_status(self): pass
+            def json(self): return self._d
+
+        captured: dict = {}
+
+        def _fake_post(url, json=None, timeout=None):
+            if url.endswith("/extract"):
+                return _Resp({"keywords": [{"normalized_surface_form": "термин", "score": 0.9}]})
+            if url.endswith("/iterate"):
+                captured["payload"] = json
+                return _Resp({
+                    "best_summary": "реферат", "best_q_inf": 0.82, "total_iterations": 3,
+                    "reached_target": True, "stop_reason": "reached_R_star",
+                    "final_diagnostic_class": 1, "final_class_code": "c1_balanced",
+                    "final_z": {"lex": 0.1, "sem": 0.2, "comp": -0.1},
+                    "trajectory": [
+                        {"iteration": 2, "q_inf": 0.82, "z_lex": 0.1, "z_sem": 0.2,
+                         "z_comp": -0.1, "diagnostic_class": 1, "class_code": "c1_balanced",
+                         "lex_score": 0.45, "sem_score": 0.7, "comp_ratio": 0.21},
+                    ],
+                    "model": "Qwen/Qwen2.5-7B-Instruct",
+                })
+            return _Resp({})
+
+        _orig_post = _httpx.post
+        _httpx.post = _fake_post
+        try:
+            ex = HttpExecutor("http://kwe", "http://kgs", "calib_480_q.json")
+            spec = RunSpec(mode="E4", model="Qwen/Qwen2.5-7B-Instruct", keyword_source="kwe",
+                           use_keywords=True, feedback=True, revision=False, t_max=5)
+            res = ex.run(spec, CorpusDoc(doc_id="d1", text="научный текст"))
+            assert res.executor == "http" and res.summary == "реферат"
+            assert res.q_inf == 0.82 and res.diagnostic_class == 1 and res.n_iterations == 3
+            assert captured["payload"]["t_max"] == 5, "ОС-режим должен слать t_max из spec"
+            assert len(captured["payload"]["keywords"]) == 1, "КС из KWE не переданы в /iterate"
+        finally:
+            _httpx.post = _orig_post
+        rep.ok("E4.http_executor_maps_iterate")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("E4.http_executor_maps_iterate", f"{type(e).__name__}: {e}")
+
+    # E5. force пересчитывает уже посчитанные прогоны (а не пропускает их).
+    try:
+        m2 = ExperimentManifest(name="smoke_force", modes=["E1"], models=["dummy/echo"],
+                                keyword_sources=["kwe"], dummy=True)
+        t2 = tempfile.mkdtemp(prefix="smoke_force_")
+        run_experiment(m2, results_dir=t2, limit_docs=2)
+        s_skip = run_experiment(m2, results_dir=t2, limit_docs=2)
+        s_force = run_experiment(m2, results_dir=t2, limit_docs=2, force=True)
+        assert s_skip["n_results_written"] == 0, "повтор без force должен пропускать"
+        assert s_force["n_results_written"] == 2, f"force не пересчитал: {s_force['n_results_written']}"
+        rep.ok("E5.force_recompute")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("E5.force_recompute", f"{type(e).__name__}: {e}")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Ярус F. Регенерация Главы 4 (Фаза 5): агрегации + таблицы + рисунки.

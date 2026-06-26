@@ -51,7 +51,9 @@ async def experiments_run(
     corpus_limit: str = Form(""),
     t_max: int = Form(5),
     seed: int = Form(42),
-    dummy: str | None = Form("on"),
+    calibration_profile_id: str = Form("calib_480_q.json"),
+    dummy: str | None = Form(None),
+    force: str | None = Form(None),
 ):
     ok, err = exp.runner_available()
     if not ok:
@@ -73,11 +75,14 @@ async def experiments_run(
         "keyword_sources": ks_list,
         "t_max": int(t_max),
         "seed": int(seed),
+        "calibration_profile_id": calibration_profile_id.strip() or None,
         "dummy": dummy in ("on", "true", "1", "yes"),
     }
 
     job = exp.create_job(manifest_data)
-    asyncio.create_task(exp.run_job(job.id, limit_docs=limit))
+    asyncio.create_task(exp.run_job(
+        job.id, limit_docs=limit, force=force in ("on", "true", "1", "yes"),
+    ))
     return RedirectResponse(url=f"/experiments/{job.id}", status_code=303)
 
 

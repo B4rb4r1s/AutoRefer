@@ -43,7 +43,32 @@
       </label>
       <label>T_max <input type="number" name="t_max" value="5" min="1" /></label>
       <label>seed <input type="number" name="seed" value="42" /></label>
-      <label class="inline"><input type="checkbox" name="dummy" checked /> dummy (CPU, без GPU/БД)</label>
+      <label>Профиль калибровки
+        <input type="text" name="calibration_profile_id" value="calib_480_q.json" />
+      </label>
+    </div>
+
+    <div class="row">
+      <label class="inline">
+        <input type="checkbox" name="dummy" checked />
+        dummy-исполнитель (синтетика, CPU)
+      </label>
+      <label class="inline">
+        <input type="checkbox" name="force" />
+        force — пересчитать уже посчитанные прогоны
+      </label>
+    </div>
+
+    <div class="info-box">
+      <strong>dummy vs реальный режим.</strong>
+      С галочкой <code>dummy</code> — синтетический исполнитель (без моделей/БД, для проверки
+      движка): имя модели игнорируется. <b>Снимите галочку</b> для реальной генерации —
+      тогда вызываются сервисы KWE (<code>{{ '/extract' }}</code>) и KGS
+      (<code>{{ '/iterate' }}</code>) по <code>KWE_URL</code>/<code>KGS_URL</code>, а корпус
+      берётся из БД по тэгу <code>480</code> (нужны запущенные KGS/KWE и доступная БД; иначе
+      прогон завершится ошибкой соединения).
+      <br>«Док. записано» <code>0/N</code> у E1/E3 — это идемпотентность: прогон уже посчитан
+      (E1/E3 не зависят от источника КС). Поставьте <code>force</code>, чтобы пересчитать.
     </div>
 
     <button type="submit" {% if not runner_ok %}disabled{% endif %}>Запустить</button>

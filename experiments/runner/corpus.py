@@ -36,19 +36,54 @@ _DUMMY_DOCS = [
 ]
 
 
+def load_corpus_from_db(source: str = "480", limit: int | None = None,
+                        subset: list[int] | None = None) -> list[CorpusDoc]:
+    """Читает корпус из БД (data/db.py) по полю source (официальный набор '480').
+
+    Использует Database.iter_publications_with_abstracts(source, only_dirty=False):
+    публикации + авторские рефераты. Только чтение (без записи). DSN — из env
+    DB_DSN либо дефолт Database() (remote→local fallback).
+    """
+    import os
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve()
+    data_dir = next((p / "data" for p in here.parents if (p / "data" / "db.py").exists()), None)
+    if data_dir is None:
+        raise RuntimeError("Не найден data/db.py — невозможно прочитать корпус из БД.")
+    if str(data_dir) not in sys.path:
+        sys.path.insert(0, str(data_dir))
+    from db import Database  # type: ignore
+
+    dsn = os.getenv("DB_DSN")
+    db = Database(dsn) if dsn else Database()
+    subset_set = set(subset) if subset else None
+
+    docs: list[CorpusDoc] = []
+    for row in db.iter_publications_with_abstracts(source=source, only_dirty=False):
+        pid = row["id"]
+        if subset_set is not None and pid not in subset_set:
+            continue
+        text = (row.get("full_text") or "").strip()
+        if not text:
+            continue
+        docs.append(CorpusDoc(doc_id=str(pid), text=text,
+                              author_abstract=row.get("author_abstract")))
+        if limit and len(docs) >= limit:
+            break
+    return docs
+
+
 def load_corpus(dummy: bool, limit: int | None = None,
                 corpus_tag: str = "480",
                 subset: list[int] | None = None) -> list[CorpusDoc]:
     """Возвращает список документов корпуса.
 
-    dummy=True → встроенный синтетический корпус. dummy=False → попытка чтения из
-    БД (не реализовано локально: требует DATA/db.py и живую БД — за автором).
+    dummy=True → встроенный синтетический корпус (2 документа, для CPU-валидации).
+    dummy=False → реальный корпус из БД по source=corpus_tag (нужна живая БД).
     """
     if dummy:
         docs = list(_DUMMY_DOCS)
         return docs[:limit] if limit else docs
-
-    raise NotImplementedError(
-        "Реальная выборка корпуса из БД (тэг '%s') выполняется на сервере с БД. "
-        "Для локальной валидации используйте dummy=True." % corpus_tag
-    )
+    return load_corpus_from_db(source=corpus_tag, limit=limit, subset=subset)

@@ -141,3 +141,81 @@ class DummyExecutor:
         if z_lex > 1.2:
             return 2
         return 1 if q >= 0.7 else 3
+
+
+class HttpExecutor:
+    """Реальный исполнитель: вызывает сервисы KWE (/extract) и KGS (/iterate).
+
+    Использует /iterate для ВСЕХ режимов: без ОС (E1/E2) — это t_max=1 (один
+    проход + диагностика), с ОС (E3/E4/E5) — t_max из манифеста. Ключевые слова
+    извлекаются через KWE, если режим их использует.
+
+    Требует запущенных сервисов KWE_URL/KGS_URL и калибровочного профиля
+    (calibration_name). Локально без сервисов вызовы упадут с сетевой ошибкой —
+    это корректная обратная связь (прогон помечается error).
+    """
+
+    name = "http"
+
+    def __init__(self, kwe_url: str, kgs_url: str, calibration_name: str | None,
+                 top_k: int = 30, timeout: float = 600.0):
+        self.kwe_url = (kwe_url or "").rstrip("/")
+        self.kgs_url = (kgs_url or "").rstrip("/")
+        self.calibration_name = calibration_name
+        self.top_k = top_k
+        self.timeout = timeout
+
+    def _extract_keywords(self, text: str) -> list[dict[str, Any]]:
+        import httpx
+        r = httpx.post(f"{self.kwe_url}/extract",
+                       json={"text": text, "config_overrides": {"top_k": self.top_k}},
+                       timeout=self.timeout)
+        r.raise_for_status()
+        kws = r.json().get("keywords", [])
+        return [
+            {"word": k.get("normalized_surface_form", ""), "weight": k.get("score", 0.0)}
+            for k in kws if k.get("normalized_surface_form")
+        ]
+
+    def run(self, spec: RunSpec, doc: CorpusDoc) -> RunResult:
+        import time
+
+        import httpx
+        t0 = time.time()
+        if not self.calibration_name:
+            raise ValueError(
+                "HttpExecutor требует calibration_profile_id в манифесте (для /iterate)."
+            )
+        keywords = self._extract_keywords(doc.text) if spec.use_keywords else []
+        t_max = spec.t_max if spec.feedback else 1
+        payload = {
+            "text": doc.text, "keywords": keywords,
+            "calibration_name": self.calibration_name,
+            "t_max": t_max, "stagnation_window": 3, "stagnation_eps": 0.01,
+        }
+        r = httpx.post(f"{self.kgs_url}/iterate", json=payload, timeout=self.timeout)
+        r.raise_for_status()
+        resp = r.json()
+        traj = resp.get("trajectory", []) or []
+        final = traj[-1] if traj else {}
+        fz = resp.get("final_z", {}) or {}
+        return RunResult(
+            run_hash=spec.run_hash, mode=spec.mode,
+            model=resp.get("model", spec.model), keyword_source=spec.keyword_source,
+            doc_id=doc.doc_id, summary=resp.get("best_summary", ""),
+            lex_score=float(final.get("lex_score", 0.0)),
+            sem_score=float(final.get("sem_score", 0.0)),
+            comp_ratio=float(final.get("comp_ratio", 0.0)),
+            z_lex=float(fz.get("lex", final.get("z_lex", 0.0))),
+            z_sem=float(fz.get("sem", final.get("z_sem", 0.0))),
+            z_comp=float(fz.get("comp", final.get("z_comp", 0.0))),
+            diagnostic_class=int(resp.get("final_diagnostic_class",
+                                          final.get("diagnostic_class", 1))),
+            class_code=resp.get("final_class_code", final.get("class_code", "")),
+            q_inf=float(resp.get("best_q_inf", final.get("q_inf", 0.0))),
+            n_iterations=int(resp.get("total_iterations", len(traj))),
+            reached_target=bool(resp.get("reached_target", False)),
+            stop_reason=resp.get("stop_reason", ""),
+            total_time_s=round(time.time() - t0, 4),
+            trajectory=traj, executor=self.name, created_at=int(time.time()),
+        )

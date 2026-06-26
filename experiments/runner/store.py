@@ -66,6 +66,12 @@ class FileStore:
     def has_doc(self, run_hash: str, doc_id: str) -> bool:
         return doc_id in self.existing_doc_ids(run_hash)
 
+    def clear_run(self, run_hash: str) -> None:
+        """Удаляет results.jsonl прогона (для принудительного перезапуска, force)."""
+        p = self._results_path(run_hash)
+        if p.exists():
+            p.unlink()
+
     def append_result(self, run_hash: str, result: dict[str, Any]) -> None:
         d = self.run_dir(run_hash)
         d.mkdir(parents=True, exist_ok=True)
