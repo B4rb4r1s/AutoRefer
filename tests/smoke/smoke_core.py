@@ -573,6 +573,71 @@ def tier_f_chapter4(rep: Report) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Ярус G. Портал: раздел «Эксперименты» + автономная страница KWE (Фаза 4).
+#          Требует fastapi; рендер шаблонов — относительный путь, поэтому cwd
+#          временно переводится в modules/portal.
+# ─────────────────────────────────────────────────────────────────────────────
+def tier_g_portal_ui(rep: Report) -> None:
+    print("\n[Ярус G] Портал: Эксперименты + KWE (Фаза 4)")
+    import os as _os
+    import tempfile
+
+    _os.environ["KWE_DUMMY"] = "1"
+    _os.environ["KGS_DUMMY"] = "1"
+    _os.environ["EXPERIMENTS_RESULTS_DIR"] = tempfile.mkdtemp(prefix="smoke_portal_")
+    portal_dir = REPO_ROOT / "modules" / "portal"
+    old_cwd = _os.getcwd()
+    if str(portal_dir) not in sys.path:
+        sys.path.insert(0, str(portal_dir))
+    try:
+        _os.chdir(portal_dir)
+        from fastapi.testclient import TestClient  # type: ignore
+        from app.main import app  # type: ignore
+        from app.services import experiments as _exp  # type: ignore
+    except Exception as e:  # noqa: BLE001
+        rep.skip("tier_g.import", f"{type(e).__name__}: {e}")
+        _os.chdir(old_cwd)
+        return
+
+    try:
+        c = TestClient(app)
+        # G1. Страницы раздела отвечают 200, запуск даёт redirect 303.
+        try:
+            assert c.get("/experiments").status_code == 200, "/experiments != 200"
+            assert c.get("/kwe").status_code == 200, "/kwe != 200"
+            kwe = c.post("/kwe", data={"text": "Каталитическая активность наночастиц.", "top_k": 5})
+            assert kwe.status_code == 200 and "Термины" in kwe.text, "KWE-страница без терминов"
+            r = c.post("/experiments/run", data={
+                "name": "smoke", "modes": ["E1", "E2"], "models": "dummy/echo",
+                "keyword_sources": "kwe", "corpus_limit": "2", "dummy": "on",
+            }, follow_redirects=False)
+            assert r.status_code == 303, f"/experiments/run = {r.status_code}"
+            jid = r.headers.get("location", "/").rsplit("/", 1)[-1]
+            assert c.get(f"/experiments/{jid}").status_code == 200
+            assert c.get(f"/experiments/{jid}/status").status_code == 200
+            rep.ok("G1.portal_pages_and_launch")
+        except Exception as e:  # noqa: BLE001
+            rep.fail("G1.portal_pages_and_launch", f"{type(e).__name__}: {e}")
+
+        # G2. Сервис экспериментов исполняет прогон до конца (5 режимов).
+        try:
+            import asyncio as _aio
+            job = _exp.create_job({
+                "name": "smoke_svc", "modes": ["E1", "E2", "E3", "E4", "E5"],
+                "models": ["dummy/echo"], "keyword_sources": ["kwe"], "dummy": True,
+            })
+            _aio.new_event_loop().run_until_complete(_exp.run_job(job.id, limit_docs=2))
+            assert job.status == "done", f"статус {job.status}: {job.error}"
+            assert job.summary.get("n_runs") == 5, f"runs={job.summary.get('n_runs')}"
+            assert len(_exp.list_history()) >= 5, "история пуста"
+            rep.ok("G2.experiments_service_runs")
+        except Exception as e:  # noqa: BLE001
+            rep.fail("G2.experiments_service_runs", f"{type(e).__name__}: {e}")
+    finally:
+        _os.chdir(old_cwd)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 def run_all() -> int:
     print("=" * 70)
     print("AutoRefer — smoke-тест dummy-конвейера (Фаза 0, страховочная сетка)")
@@ -580,7 +645,7 @@ def run_all() -> int:
     print("=" * 70)
     rep = Report()
     for tier in (tier_a_q_core, tier_b_dummy_clients, tier_c_persistence,
-                 tier_d_contracts, tier_e_runner, tier_f_chapter4):
+                 tier_d_contracts, tier_e_runner, tier_f_chapter4, tier_g_portal_ui):
         try:
             tier(rep)
         except Exception:  # noqa: BLE001

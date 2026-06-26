@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.routes import calibration, history, home, tasks
+from app.routes import calibration, experiments, history, home, kwe_page, tasks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -29,6 +29,8 @@ app.include_router(home.router)
 app.include_router(tasks.router)
 app.include_router(history.router)
 app.include_router(calibration.router)
+app.include_router(experiments.router)
+app.include_router(kwe_page.router)
 
 
 @app.get("/api/health")

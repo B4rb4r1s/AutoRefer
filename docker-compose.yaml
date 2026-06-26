@@ -136,10 +136,17 @@ services:
       BERTSCORE_DEVICE: ${BERTSCORE_DEVICE:-cpu}
       DATA_PATH: /app/DATA
       TSM_PATH: /app/TSM
+      # Автономный KWE-GUI для iframe на странице /kwe (опц., по аналогии с TSM).
+      KWE_GUI_URL: ${KWE_GUI_URL:-}
+      EXPERIMENTS_RESULTS_DIR: /app/results
     volumes:
       - ./modules/portal/app:/app/app:ro
       - ./DATA:/app/DATA:ro
       - ./modules/TSM:/app/TSM:ro
+      # Раздел «Эксперименты» (Ф4): движок и контракты из корня репозитория + выгрузки.
+      - ./shared:/app/shared:ro
+      - ./experiments:/app/experiments:ro
+      - ./results:/app/results
     depends_on:
       - kwe
     extra_hosts:

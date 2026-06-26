@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}KWE · AutoRefer{% endblock %}
+{% block content %}
+<h1>KWE — извлечение ключевых терминов (автономно)</h1>
+<p class="meta">
+  сервис KWE:
+  {% if kwe_healthy %}<span class="badge ok">доступен</span>{% else %}<span class="badge warn">недоступен</span>{% endif %}
+</p>
+
+<section>
+  <form method="post" action="/kwe" class="form-grid">
+    <label>Текст
+      <textarea name="text" rows="8" placeholder="Научный текст на русском…">{{ text }}</textarea>
+    </label>
+    <div class="row">
+      <label>top_k <input type="number" name="top_k" value="{{ top_k }}" min="1" /></label>
+      <button type="submit">Извлечь термины</button>
+    </div>
+  </form>
+</section>
+
+{% if error %}
+  <div class="error-box"><strong>Ошибка:</strong> <pre>{{ error }}</pre></div>
+{% endif %}
+
+{% if result %}
+<section>
+  <h2>Термины ({{ result.keywords|length }})</h2>
+  <p class="meta">
+    кандидатов: {{ result.processing_meta.get('total_candidates', '—') }}
+    {% if result.processing_meta.get('time_seconds') is not none %}
+      · {{ "%.3f"|format(result.processing_meta.time_seconds) }} с
+    {% endif %}
+  </p>
+  <table class="data-table compact">
+    <thead><tr><th>#</th><th>термин</th><th>score</th><th>признаки</th></tr></thead>
+    <tbody>
+      {% for kw in result.keywords %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ kw.normalized_surface_form }}</td>
+        <td>{{ "%.4f"|format(kw.score or 0) }}</td>
+        <td class="meta">
+          {% for fk, fv in (kw.features or {}).items() %}<code>{{ fk }}={{ "%.2f"|format(fv) }}</code> {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if kwe_gui_url %}
+<section>
+  <h2>KWE-GUI (отдельный порт)</h2>
+  <iframe src="{{ kwe_gui_url }}" style="width:100%;height:640px;border:1px solid #ccc;border-radius:6px;"></iframe>
+</section>
+{% endif %}
+{% endblock %}

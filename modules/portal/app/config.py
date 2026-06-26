@@ -17,6 +17,10 @@ class Settings:
     kwe_url: str = os.getenv("KWE_URL", "http://kwe:8000")
     kgs_url: str = os.getenv("KGS_URL", "http://kgs:8010")
 
+    # Внешний адрес автономного KWE-GUI (iframe на странице /kwe), по аналогии с TSM.
+    # Пусто → iframe не показывается, остаётся форма прямого вызова KWE /extract.
+    kwe_gui_url: str = os.getenv("KWE_GUI_URL", "")
+
     # TSM_URL — внешний адрес для iframe, открывается браузером пользователя
     # (по умолчанию localhost:8050).
     # TSM_URL_INTERNAL — внутренний адрес для health-check из контейнера портала

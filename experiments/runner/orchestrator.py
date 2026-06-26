@@ -26,8 +26,13 @@ def run_experiment(
     results_dir: str | Path,
     executor: Any | None = None,
     limit_docs: int | None = None,
+    progress_cb: Any | None = None,
 ) -> dict[str, Any]:
-    """Исполняет все прогоны манифеста. Возвращает сводку."""
+    """Исполняет все прогоны манифеста. Возвращает сводку.
+
+    progress_cb (опц.): вызывается после каждого прогона как
+    progress_cb(done:int, total:int, run_summary:dict) — для мониторинга из UI.
+    """
     executor = executor or DummyExecutor()
     store = FileStore(results_dir)
     specs = expand_manifest(manifest)
@@ -61,11 +66,17 @@ def run_experiment(
             store.append_result(rh, result.to_dict())
             n_written += 1
             written_here += 1
-        run_summaries.append({
+        rs = {
             "run_hash": rh, "mode": spec.mode, "model": spec.model,
             "keyword_source": spec.keyword_source,
             "docs_total": len(corpus), "docs_written": written_here,
-        })
+        }
+        run_summaries.append(rs)
+        if progress_cb is not None:
+            try:
+                progress_cb(len(run_summaries), len(specs), rs)
+            except Exception:  # noqa: BLE001 — мониторинг не должен ронять прогон
+                pass
 
     return {
         "manifest": manifest.name,

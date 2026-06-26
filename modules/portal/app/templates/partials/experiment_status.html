@@ -1,0 +1,53 @@
+{# Partial: прогресс прогона эксперимента. Самополлинг через HTMX, пока идёт. #}
+<div id="exp-status"
+     {% if job.status in ('pending', 'running') %}
+       hx-get="/experiments/{{ job.id }}/status"
+       hx-trigger="every 1s"
+       hx-swap="outerHTML"
+     {% endif %}>
+
+  <div class="status-line {{ job.status }}">
+    <strong>Статус:</strong> {{ job.status }}
+    {% if job.finished_at %}
+      <span class="elapsed">· {{ "%.1f"|format(job.finished_at - job.started_at) }} с</span>
+    {% endif %}
+  </div>
+
+  <div class="progress" style="background:#eee;border-radius:6px;height:18px;overflow:hidden;max-width:480px;">
+    <div style="height:100%;width:{{ job.progress_pct }}%;background:#4C78A8;transition:width .3s;"></div>
+  </div>
+  <p class="meta">прогонов: {{ job.done_runs }}/{{ job.total_runs }} ({{ job.progress_pct }}%)</p>
+
+  {% if job.status == 'error' %}
+    <div class="error-box"><strong>Ошибка:</strong> <pre>{{ job.error }}</pre></div>
+  {% endif %}
+
+  {% if job.status == 'done' %}
+    <div class="info-box">
+      <strong>Готово.</strong>
+      записано записей: {{ job.n_written }} · пропущено (идемпотентность): {{ job.n_skipped }} ·
+      режимы: {{ job.modes|join(', ') }}
+      <p class="meta">результаты: <code>{{ job.results_dir }}/runs/</code></p>
+      <p class="hint">Сводки и рисунки Главы 4:
+        <code>python experiments/regenerate_chapter4.py --results-dir {{ job.results_dir }}</code></p>
+    </div>
+
+    {% if job.summary and job.summary.get('runs') %}
+    <details open>
+      <summary>Прогоны ({{ job.summary['runs']|length }})</summary>
+      <table class="data-table compact">
+        <thead><tr><th>run_hash</th><th>режим</th><th>модель</th><th>КС</th><th>док. записано</th></tr></thead>
+        <tbody>
+          {% for r in job.summary['runs'] %}
+          <tr>
+            <td><code>{{ r.run_hash }}</code></td>
+            <td>{{ r.mode }}</td><td>{{ r.model }}</td>
+            <td>{{ r.keyword_source }}</td><td>{{ r.docs_written }}/{{ r.docs_total }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% endif %}
+  {% endif %}
+</div>

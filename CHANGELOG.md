@@ -179,3 +179,22 @@ working-tree изменения в соответствующих **модуль
   (0.46→0.71), E5 достигает целевой зоны — данные дифференцированы по факторам.
 - **Deferred:** метрики KWE F1@k/MAP/Coverage (§4.2) — это стенд оценки KWE (Фаза 6),
   не из раннера; reference-based стенды — отдельно.
+
+### Phase 4 — Раздел «Эксперименты» в UI + автономный KWE ✅
+- **Added** `modules/portal/app/services/experiments.py` — фоновый запуск факторного
+  раннера (поток + `progress_cb`), in-memory job-трекинг, история из файлового хранилища.
+  Путь к корню (shared/experiments) ищется вверх по дереву (устойчиво к раскладкам).
+- **Added** роуты `routes/experiments.py` (GET `/experiments` форма+история, POST
+  `/experiments/run` запуск, GET `/experiments/{id}` + `/status` HTMX-прогресс) и
+  `routes/kwe_page.py` (GET/POST `/kwe` — автономное извлечение терминов + опц. iframe
+  на KWE-GUI). Шаблоны `experiments.html`, `experiment_job.html`,
+  `partials/experiment_status.html`, `kwe.html`; навигация и `kwe_gui_url` в конфиге.
+- **Added** в `orchestrator.run_experiment` параметр `progress_cb` (мониторинг из UI).
+- **Changed** `docker-compose.yaml`: портал монтирует `./shared`, `./experiments`,
+  `./results` (+ `KWE_GUI_URL`, `EXPERIMENTS_RESULTS_DIR`). ⚠️ Docker не тестировался.
+- **Tests** smoke **Ярус G** (25/25 PASS): страницы `/experiments` и `/kwe` отвечают 200,
+  запуск даёт redirect 303, сервис исполняет 5 прогонов E1–E5, история читается.
+  Проверено через `fastapi.testclient` (portal импортируется локально).
+- **Deferred (Ф4.2):** запись расчётов в БД и чтение истории из БД — отдельный шаг
+  (нужна новая таблица experiment_runs + миграция; живую исследовательскую БД не трогаем).
+  Сейчас результаты — в файлы (`results/runs/`), история — из файлов.
