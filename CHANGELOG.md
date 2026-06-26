@@ -162,3 +162,20 @@ working-tree изменения в соответствующих **модуль
 - **Tooling** `.gitignore`: `results/runs|figures|tables/` (выгрузки раннера не версионируются).
 - **Deferred (real-режим):** HTTP-исполнитель (вызовы KWE/KGS), кэш базовых метрик,
   запись провенанса в БД, выборка корпуса из БД по тэгу «480».
+
+### Phase 5 — Сводки, таблицы и рисунки Главы 4 (одной командой) ✅
+- **Added** `experiments/analysis/`:
+  - `aggregate.py` — `load_run_results` (читает `runs/*/results.jsonl` в tidy-DataFrame),
+    `aggregate_by_model_mode` (средняя Q, доля целевой зоны c1, средние z по осям,
+    среднее число итераций, доля досрочной остановки), `trajectory_long`, `class_distribution`;
+  - `tables.py` — экспорт таблиц в **CSV + LaTeX**;
+  - `figures.py` — рисунки в едином стиле (PNG, Agg): распределение Q по режимам,
+    динамика Q_t по итерациям, диагностическая диаграмма рассеяния, ablation вклада KWE.
+- **Added** `experiments/regenerate_chapter4.py` — **одна команда** регенерирует все
+  сводные таблицы (`results/tables/`) и рисунки (`results/figures/`) из хранилища результатов.
+- **Tooling** в venv добавлен `matplotlib` (для рисунков, как fastapi/pydantic ранее).
+- **Tests** smoke **Ярус F** (23/23 PASS): агрегация model×mode (5 строк, нужные колонки) +
+  регенерация таблиц (CSV+LaTeX) и ≥4 рисунков. На dummy-прогонах Q растёт E1→E5
+  (0.46→0.71), E5 достигает целевой зоны — данные дифференцированы по факторам.
+- **Deferred:** метрики KWE F1@k/MAP/Coverage (§4.2) — это стенд оценки KWE (Фаза 6),
+  не из раннера; reference-based стенды — отдельно.

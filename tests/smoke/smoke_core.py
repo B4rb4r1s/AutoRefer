@@ -521,6 +521,58 @@ def tier_e_runner(rep: Report) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Ярус F. Регенерация Главы 4 (Фаза 5): агрегации + таблицы + рисунки.
+# ─────────────────────────────────────────────────────────────────────────────
+def tier_f_chapter4(rep: Report) -> None:
+    print("\n[Ярус F] Регенерация Главы 4 (агрегации/таблицы/рисунки)")
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    try:
+        from shared.contracts.experiment import ExperimentManifest  # type: ignore
+        from experiments.analysis import (  # type: ignore
+            aggregate_by_model_mode, load_run_results,
+        )
+        from experiments.runner.orchestrator import run_experiment  # type: ignore
+    except Exception as e:  # noqa: BLE001
+        rep.skip("tier_f.import", f"{type(e).__name__}: {e}")
+        return
+
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="smoke_ch4_")
+    manifest = ExperimentManifest(
+        name="smoke_ch4", modes=["E1", "E2", "E3", "E4", "E5"],
+        models=["dummy/echo"], keyword_sources=["kwe"], dummy=True,
+    )
+    run_experiment(manifest, results_dir=tmp, limit_docs=2)
+
+    # F1. Агрегация model × mode даёт строку на режим с нужными колонками.
+    try:
+        df = load_run_results(tmp)
+        agg = aggregate_by_model_mode(df)
+        assert len(agg) == 5, f"строк агрегации {len(agg)} (ждали 5)"
+        need = {"q_mean", "target_zone_share", "z_sem_mean", "iters_mean", "early_stop_share"}
+        assert need.issubset(set(agg.columns)), f"нет колонок: {need - set(agg.columns)}"
+        rep.ok("F1.aggregation_by_model_mode")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("F1.aggregation_by_model_mode", f"{type(e).__name__}: {e}")
+
+    # F2. Одна команда регенерирует таблицы (CSV+LaTeX) и рисунки (PNG). Нужен matplotlib.
+    try:
+        from experiments.regenerate_chapter4 import regenerate  # type: ignore
+        regenerate(tmp, tmp)
+        tdir, fdir = Path(tmp) / "tables", Path(tmp) / "figures"
+        assert (tdir / "summary_by_model_mode.csv").exists(), "нет summary CSV"
+        assert (tdir / "summary_by_model_mode.tex").exists(), "нет summary LaTeX"
+        pngs = list(fdir.glob("*.png"))
+        assert len(pngs) >= 4, f"рисунков {len(pngs)} (ждали ≥4)"
+        rep.ok("F2.tables_and_figures_regenerated")
+    except ImportError as e:
+        rep.skip("F2.tables_and_figures_regenerated", f"нет matplotlib: {e}")
+    except Exception as e:  # noqa: BLE001
+        rep.fail("F2.tables_and_figures_regenerated", f"{type(e).__name__}: {e}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 def run_all() -> int:
     print("=" * 70)
     print("AutoRefer — smoke-тест dummy-конвейера (Фаза 0, страховочная сетка)")
@@ -528,7 +580,7 @@ def run_all() -> int:
     print("=" * 70)
     rep = Report()
     for tier in (tier_a_q_core, tier_b_dummy_clients, tier_c_persistence,
-                 tier_d_contracts, tier_e_runner):
+                 tier_d_contracts, tier_e_runner, tier_f_chapter4):
         try:
             tier(rep)
         except Exception:  # noqa: BLE001

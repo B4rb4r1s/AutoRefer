@@ -12,5 +12,20 @@ results/
   tables/       # таблицы в csv и LaTeX для вставки в диссертацию
 ```
 
-Крупные бинарные выгрузки — вне VCS (см. корневой `.gitignore`: `*.parquet`, `*.tmp`).
-Per-document расчёты (z, класс, Q, тайминги, траектории) — в БД; файлы здесь — сводки.
+Фактическая раскладка (создаётся раннером и регенерацией):
+```
+results/
+  runs/<run_hash>/meta.json      # провенанс (spec + окружение + git-commit)
+  runs/<run_hash>/results.jsonl  # по строке на документ (z, класс, Q, траектория)
+  runs/index.jsonl
+  tables/  summary_by_model_mode.{csv,tex}, class_distribution_by_mode.{csv,tex}
+  figures/ q_by_mode.png, qt_dynamics.png, diagnostic_scatter.png, kwe_ablation.png
+```
+
+Регенерация одной командой:
+```
+python experiments/regenerate_chapter4.py --results-dir results --out-dir results
+```
+
+`runs/`, `figures/`, `tables/` — в `.gitignore` (генерируются, не версионируются).
+Per-document расчёты в файлах; запись в БД (провенанс/результаты) — отдельный шаг (real-режим).
