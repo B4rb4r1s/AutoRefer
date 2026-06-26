@@ -93,15 +93,19 @@ services:
   # ────────────────────────────────────────────────────────────────────
   tsm:
     profiles: ["tsm"]
-    image: autorefer_tsm
+    # Общий лёгкий образ autorefer-app (portal+TSM). Команда — Dash-приложение.
+    image: autorefer-app
     container_name: autorefer-tsm
     build:
-      context: ./modules/TSM
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: docker/app.Dockerfile
+    command: ["python", "app.py"]
     ports:
       - "8050:8050"
     environment:
       DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
+      HOST: 0.0.0.0
+      PORT: "8050"
     volumes:
       - ./modules/TSM:/app
       - ./data:/app/data
@@ -119,10 +123,13 @@ services:
   # Portal — главный веб-интерфейс (FastAPI + Jinja2 + HTMX)
   # ────────────────────────────────────────────────────────────────────
   portal:
+    # Общий лёгкий образ autorefer-app (portal+TSM). Команда — FastAPI/uvicorn.
+    image: autorefer-app
     container_name: autorefer-portal
     build:
-      context: ./modules/portal
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: docker/app.Dockerfile
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
     ports:
       - "8080:8080"
     environment:

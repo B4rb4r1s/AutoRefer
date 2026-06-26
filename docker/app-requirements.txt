@@ -1,0 +1,23 @@
+# Общий лёгкий web-образ AutoRefer (portal + TSM). CPU, без torch
+# (кроме опционального bert-score через build-arg WITH_BERTSCORE).
+# Версии общих пакетов совпадают с прежними portal/TSM requirements — конфликтов нет.
+
+# ── Web: FastAPI (portal) + Dash (TSM) ──
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+jinja2==3.1.4
+python-multipart==0.0.12
+httpx==0.27.2
+dash==2.18.1
+plotly==5.24.1
+
+# ── Данные / БД ──
+pandas==2.2.3
+numpy==1.26.4
+psycopg[binary]==3.2.3
+pyyaml==6.0.2
+
+# ── Лёгкие метрики (TSM-ядро, портал) ──
+rouge==1.0.1
+sacrebleu==2.4.3
+nltk==3.9.1

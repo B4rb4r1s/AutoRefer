@@ -215,3 +215,19 @@ working-tree изменения в соответствующих **модуль
 - **Verified** `docker compose config` — резолвится без ошибок (пути `modules/*`, `data/`,
   порты, контексты валидны). Полный `docker compose build` (тяжёлые GPU/torch базовые
   образы) — за автором на сервере. Smoke 25/25 PASS.
+
+### Docker — упрощение образов (portal + TSM → один образ)
+Ревью всех Dockerfile'ов: `portal` и `TSM` были почти идентичны (одна база python:3.11-slim,
+одинаковые `ENV`, байт-в-байт `nltk.download` и `WITH_BERTSCORE`; различались лишь
+requirements без конфликтов версий и командой/портом). `KWE` (torch+stanza+fasttext),
+`KGS` (GPU-база) и `data` (postgres) — принципиально разные, остаются отдельными.
+- **Added** `docker/app.Dockerfile` + `docker/app-requirements.txt` — ОДИН лёгкий образ
+  `autorefer-app` (объединённые CPU-зависимости portal+TSM, без torch кроме опц. bert-score).
+  Код в образ НЕ копируется — подаётся томами; команда задаётся per-сервис.
+- **Changed** `docker-compose.yaml`: и `portal`, и `tsm` используют общий `image: autorefer-app`
+  (build `docker/app.Dockerfile`, контекст — корень) с разными `command:`/портами/томами.
+- **Removed** `modules/portal/Dockerfile`, `modules/TSM/Dockerfile` (стали избыточны;
+  восстановимы из git-истории). KWE/GUI (Streamlit, вне корневого compose) и `data/Dockerfile`
+  (postgres) не трогались.
+- Итог: было 6 Dockerfile'ов с дублированием → portal+TSM собираются из одного образа.
+  `docker compose config` валиден; полный build — за автором.
