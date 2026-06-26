@@ -535,6 +535,9 @@ def tier_e_runner(rep: Report) -> None:
         captured: dict = {}
 
         def _fake_post(url, json=None, timeout=None):
+            if url.endswith("/load_model"):
+                captured["loaded_model"] = json.get("model_name")
+                return _Resp({"status": "ok", "model": json.get("model_name")})
             if url.endswith("/extract"):
                 return _Resp({"keywords": [{"normalized_surface_form": "термин", "score": 0.9}]})
             if url.endswith("/iterate"):
@@ -564,6 +567,8 @@ def tier_e_runner(rep: Report) -> None:
             assert res.q_inf == 0.82 and res.diagnostic_class == 1 and res.n_iterations == 3
             assert captured["payload"]["t_max"] == 5, "ОС-режим должен слать t_max из spec"
             assert len(captured["payload"]["keywords"]) == 1, "КС из KWE не переданы в /iterate"
+            assert captured.get("loaded_model") == "Qwen/Qwen2.5-7B-Instruct", \
+                "модель не загружена в KGS (/load_model)"
         finally:
             _httpx.post = _orig_post
         rep.ok("E4.http_executor_maps_iterate")

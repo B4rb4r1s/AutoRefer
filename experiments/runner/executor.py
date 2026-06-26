@@ -164,6 +164,21 @@ class HttpExecutor:
         self.calibration_name = calibration_name
         self.top_k = top_k
         self.timeout = timeout
+        self._loaded_model: str | None = None  # кэш загруженной в KGS модели
+
+    def _ensure_model(self, model: str) -> None:
+        """Загружает модель в KGS при смене (KGS держит одну модель глобально).
+
+        /iterate использует ТЕКУЩУЮ загруженную модель — без этого имя модели в
+        манифесте не влияло бы на генерацию. Кэшируем, чтобы не перезагружать зря.
+        """
+        if not model or model in ("dummy/echo", self._loaded_model):
+            return
+        import httpx
+        r = httpx.post(f"{self.kgs_url}/load_model",
+                       json={"model_name": model}, timeout=self.timeout)
+        r.raise_for_status()
+        self._loaded_model = model
 
     def _extract_keywords(self, text: str) -> list[dict[str, Any]]:
         import httpx
@@ -186,6 +201,7 @@ class HttpExecutor:
             raise ValueError(
                 "HttpExecutor требует calibration_profile_id в манифесте (для /iterate)."
             )
+        self._ensure_model(spec.model)
         keywords = self._extract_keywords(doc.text) if spec.use_keywords else []
         t_max = spec.t_max if spec.feedback else 1
         payload = {

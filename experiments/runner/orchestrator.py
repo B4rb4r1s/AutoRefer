@@ -51,7 +51,9 @@ def run_experiment(
     """
     executor = executor or _default_executor(manifest)
     store = FileStore(results_dir)
-    specs = expand_manifest(manifest)
+    # Группируем прогоны по модели: реальный исполнитель грузит модель в KGS один
+    # раз на модель (а не на каждый прогон) — порядок (model, mode) это обеспечивает.
+    specs = sorted(expand_manifest(manifest), key=lambda s: (s.model, s.mode))
 
     corpus = load_corpus(
         dummy=manifest.dummy, limit=limit_docs,

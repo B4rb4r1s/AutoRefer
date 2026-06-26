@@ -238,6 +238,9 @@ requirements без конфликтов версий и командой/пор
 - **Added** `HttpExecutor` (`experiments/runner/executor.py`): реальные вызовы KWE `/extract`
   и KGS `/iterate` (для ВСЕХ режимов: без ОС → t_max=1, с ОС → t_max из манифеста);
   маппинг ответа в `RunResult` (summary, z, класс c1..c7, Q, траектория, причина останова).
+  Перед генерацией грузит нужную модель в KGS (`/load_model`) при её смене (KGS держит
+  одну модель глобально) — иначе имя модели не влияло бы. Прогоны группируются по модели
+  (один `/load_model` на модель).
 - **Added** `load_corpus_from_db` (`corpus.py`): чтение корпуса из БД по `source='480'`
   (только чтение, через `data/db.py`). `corpus.load_corpus(dummy=False)` → корпус из БД.
 - **Changed** `orchestrator.run_experiment`: исполнитель выбирается по `manifest.dummy`
