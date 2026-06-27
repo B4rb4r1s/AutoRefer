@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -44,17 +45,50 @@ def main(argv: list[str] | None = None) -> int:
                    help="Реальная генерация (KWE/KGS + корпус из БД); переопределяет dummy")
     p.add_argument("--force", action="store_true",
                    help="Пересчитать уже посчитанные прогоны (а не пропускать)")
+    p.add_argument("--kgs-url", default=None,
+                   help="URL сервиса KGS (иначе env KGS_URL или http://kgs:8010). "
+                        "С хоста обычно http://localhost:8010")
+    p.add_argument("--kwe-url", default=None,
+                   help="URL сервиса KWE (иначе env KWE_URL или http://kwe:8008). "
+                        "С хоста обычно http://localhost:8008")
     args = p.parse_args(argv)
 
     manifest = load_manifest(args.manifest)
     if args.real:
         manifest.dummy = False
+    # Адреса сервисов: флаг > env > дефолт. Дефолт (kgs/kwe) — docker-внутренний,
+    # с хоста НЕ резолвится (Temporary failure in name resolution).
+    if args.kgs_url:
+        os.environ["KGS_URL"] = args.kgs_url
+    if args.kwe_url:
+        os.environ["KWE_URL"] = args.kwe_url
     results_dir = Path(args.results_dir).resolve()
 
-    summary = run_experiment(
-        manifest, results_dir=results_dir,
-        limit_docs=args.limit_docs, force=args.force,
-    )
+    if not manifest.dummy:
+        kgs = os.getenv("KGS_URL", "http://kgs:8010")
+        kwe = os.getenv("KWE_URL", "http://kwe:8008")
+        print(f"Реальный режим — KGS={kgs}  KWE={kwe}")
+        if "//kgs:" in kgs or "//kwe:" in kwe:
+            print("⚠  Адреса по умолчанию (kgs/kwe) работают только ВНУТРИ docker-сети. "
+                  "С хоста задайте --kgs-url/--kwe-url (обычно http://localhost:8010 и "
+                  "http://localhost:8008) или env KGS_URL/KWE_URL.")
+
+    try:
+        summary = run_experiment(
+            manifest, results_dir=results_dir,
+            limit_docs=args.limit_docs, force=args.force,
+        )
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)
+        print(f"\n✖ Прогон прерван: {type(e).__name__}: {msg}", file=sys.stderr)
+        low = msg.lower()
+        if any(s in low for s in ("name resolution", "connect", "refused", "timed out")):
+            print("  KGS/KWE недоступны по указанным URL. Проверьте, что сервисы запущены, "
+                  "и задайте --kgs-url/--kwe-url (с хоста обычно http://localhost:8010 и "
+                  "http://localhost:8008).", file=sys.stderr)
+        print("  Уже посчитанные документы сохранены — повторный запуск продолжит с места обрыва.",
+              file=sys.stderr)
+        return 1
 
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     mode = "dummy (синтетика, без генерации)" if manifest.dummy else "real (KWE/KGS + БД)"
