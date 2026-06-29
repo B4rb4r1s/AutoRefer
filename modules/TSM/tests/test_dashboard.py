@@ -77,11 +77,50 @@ def test_figures_build():
     oa = df_z[df_z["comparison"] == "OT-AR"]
     sub = df_z[(df_z["comparison"] == "OT-SR") & (df_z["model"] == "modelA::v1")]
     assert isinstance(figures.density_grid_figure(sub, oa, profile), go.Figure)
-    assert isinstance(figures.scatter_3d(sub), go.Figure)
     q_thr = {"lex": profile.thresholds.lex, "sem": profile.thresholds.sem,
              "comp": profile.thresholds.comp}
     assert isinstance(figures.kernel_shapes(1.0, 2.0, 1.5, 2.0, q_thr), go.Figure)
     assert isinstance(figures.probe_bar(0.9, 0.8, 0.7, q_thr), go.Figure)
+    # #5/#6 reference distribution (+ опц. точка) и #7 3D по моделям.
+    assert isinstance(figures.reference_distribution(oa, profile), go.Figure)
+    pt = figures.reference_distribution(oa, profile, point=(0.5, -0.5))
+    assert isinstance(pt, go.Figure)
+    sr_all = df_z[df_z["comparison"] == "OT-SR"]
+    fig3d = figures.scatter_3d(sr_all, color_by="model")
+    names = {t.name for t in fig3d.data}
+    assert names == {styling.model_short_label("modelA::v1"),
+                     styling.model_short_label("modelB::v2")}
+
+
+def test_calibrate_h_lex_configurable():
+    df = _synthetic_df()
+    profile = data.calibrate(df, h_lex=1.4, h_sem=2.0, h_comp=1.5, beta=2.0, alpha=20.0,
+                             lex_mode="rougeL", rouge_measure="p", comp_unit="chars")
+    assert profile.hyperparams.h_lex == 1.4
+    # h_lex≠1 → лексическая ось становится асимметричной: ν_lo ≠ ν_hi.
+    assert abs(profile.nu["lex"].lo - profile.nu["lex"].hi) > 1e-6
+
+
+def test_axis_thresholds_recompute():
+    df = _synthetic_df()
+    profile = data.calibrate(df, h_sem=2.0, h_comp=1.5, beta=2.0, alpha=20.0,
+                             lex_mode="rougeL", rouge_measure="p", comp_unit="chars")
+    oa = df[df["comparison"] == "OT-AR"]
+    q_thr, nu = data.axis_thresholds(oa, profile.mu, profile.sigma,
+                                     1.0, 2.0, 1.5, 2.0, 20.0)
+    assert set(q_thr) == {"lex", "sem", "comp"}
+    for ax in ("lex", "sem", "comp"):
+        assert 0.0 < q_thr[ax] < 1.0
+        assert nu[ax]["lo"] > 0 and nu[ax]["hi"] > 0
+    # Меняем α → пороги меняются.
+    q_thr2, _ = data.axis_thresholds(oa, profile.mu, profile.sigma,
+                                     1.0, 2.0, 1.5, 2.0, 40.0)
+    assert q_thr2["sem"] != q_thr["sem"]
+
+
+def test_model_group():
+    assert styling.model_group("Qwen2.5-7B::yake") == "yake"
+    assert styling.model_group("plainname") == "—"
 
 
 def main() -> int:

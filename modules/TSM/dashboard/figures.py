@@ -136,20 +136,75 @@ def density_grid_figure(df_model, df_oa, profile, selected_doc=None) -> go.Figur
     return fig
 
 
-def scatter_3d(df, selected_doc=None) -> go.Figure:
-    """3D-облако z_lex × z_sem × z_comp, цвет по классам."""
+def reference_distribution(df_oa, profile, point=None,
+                           point_label="реферат") -> go.Figure:
+    """Эталонное распределение ОТ–АР в (z_lex, z_sem): плотность + точки + ν-линии.
+
+    point=(z_lex, z_sem) — опционально нанести обработанный реферат (для «Ручного
+    анализа»). df_oa должен содержать z_lex/z_sem (после classify_df).
+    """
     fig = go.Figure()
-    for cls in sorted(CLASS_COLORS):
-        d = df[df["diag_class"] == cls]
-        if len(d) == 0:
-            continue
-        fig.add_trace(go.Scatter3d(
-            x=d["z_lex"], y=d["z_sem"], z=d["z_comp"], mode="markers",
-            marker=dict(size=3, color=CLASS_COLORS[cls], opacity=0.7),
-            name=f"{cls}: {CLASS_NAMES.get(cls, '')}",
-            customdata=d[["doc_id", "q_inf"]].values,
-            hovertemplate=("doc=%{customdata[0]}<br>z=(%{x:.2f},%{y:.2f},%{z:.2f})"
-                           "<br>Q=%{customdata[1]:.3f}<extra></extra>")))
+    if df_oa is not None and len(df_oa) > 0:
+        fig.add_trace(go.Histogram2dContour(
+            x=df_oa["z_lex"], y=df_oa["z_sem"], colorscale="Blues",
+            showscale=False, opacity=0.5, ncontours=10, hoverinfo="skip"))
+        cd = df_oa[["doc_id"]].values if "doc_id" in df_oa.columns else None
+        fig.add_trace(go.Scatter(
+            x=df_oa["z_lex"], y=df_oa["z_sem"], mode="markers",
+            marker=dict(color="#e3c000", size=5, opacity=0.6,
+                        line=dict(width=0.5, color="#7a6a00")),
+            name="ОТ–АР (эталон)", customdata=cd,
+            hovertemplate="ОТ–АР<br>z=(%{x:.2f}, %{y:.2f})<extra></extra>"))
+    if profile is not None and profile.nu:
+        ls = dict(color="#2ca02c", width=1.2, dash="dash")
+        fig.add_vline(x=-profile.nu["lex"].lo, line=ls)
+        fig.add_vline(x=profile.nu["lex"].hi, line=ls)
+        fig.add_hline(y=-profile.nu["sem"].lo, line=ls)
+        fig.add_hline(y=profile.nu["sem"].hi,
+                      line=dict(color="#2ca02c", width=1.2, dash="dot"))
+    if point is not None:
+        fig.add_trace(go.Scatter(
+            x=[point[0]], y=[point[1]], mode="markers+text",
+            marker=dict(color="red", size=16, symbol="x",
+                        line=dict(width=2, color="black")),
+            text=[point_label], textposition="top center", name=point_label,
+            hovertemplate=point_label + "<br>z=(%{x:.2f}, %{y:.2f})<extra></extra>"))
+    fig.update_layout(
+        title=dict(text="Эталонное распределение ОТ–АР (z_lex, z_sem)",
+                   font=dict(size=13)),
+        xaxis_title="z_lex", yaxis_title="z_sem",
+        plot_bgcolor="white", paper_bgcolor="white",
+        margin=dict(l=40, r=10, t=40, b=35), height=440,
+        legend=dict(font=dict(size=10)))
+    fig.update_xaxes(gridcolor="#eee", zeroline=True, zerolinewidth=0.5)
+    fig.update_yaxes(gridcolor="#eee", zeroline=True, zerolinewidth=0.5)
+    return fig
+
+
+def scatter_3d(df, selected_doc=None, color_by="model") -> go.Figure:
+    """3D-облако z_lex × z_sem × z_comp. По умолчанию цвет по МОДЕЛЯМ (color_by)."""
+    fig = go.Figure()
+    if color_by == "model":
+        for m in sorted(df["model"].unique()):
+            d = df[df["model"] == m]
+            fig.add_trace(go.Scatter3d(
+                x=d["z_lex"], y=d["z_sem"], z=d["z_comp"], mode="markers",
+                marker=dict(size=3, opacity=0.7), name=model_short_label(m),
+                customdata=d[["doc_id", "q_inf", "diag_class"]].values,
+                hovertemplate=("doc=%{customdata[0]}<br>z=(%{x:.2f},%{y:.2f},%{z:.2f})"
+                               "<br>Q=%{customdata[1]:.3f} %{customdata[2]}<extra></extra>")))
+    else:
+        for cls in sorted(CLASS_COLORS):
+            d = df[df["diag_class"] == cls]
+            if len(d) == 0:
+                continue
+            fig.add_trace(go.Scatter3d(
+                x=d["z_lex"], y=d["z_sem"], z=d["z_comp"], mode="markers",
+                marker=dict(size=3, color=CLASS_COLORS[cls], opacity=0.7),
+                name=f"{cls}: {CLASS_NAMES.get(cls, '')}",
+                customdata=d[["doc_id", "q_inf"]].values,
+                hovertemplate=("doc=%{customdata[0]}<br>z=(%{x:.2f},%{y:.2f},%{z:.2f})"
+                               "<br>Q=%{customdata[1]:.3f}<extra></extra>")))
     if selected_doc is not None:
         sel = df[df["doc_id"] == selected_doc]
         if len(sel) > 0:

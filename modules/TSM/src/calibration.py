@@ -124,6 +124,7 @@ def build_profile(
     kfold: int,
     bootstrap: int,
     encoder: str,
+    h_lex: float = 1.0,
     label: Optional[str] = None,
     lemmatization: bool = True,
     rouge: str = "rougeL",
@@ -145,7 +146,7 @@ def build_profile(
     mu, sigma, method = _estimate_mu_sigma(Xc, kfold)
     boot = _bootstrap_ci(Xc, bootstrap)
 
-    h = {"lex": 1.0, "sem": h_sem, "comp": h_comp}
+    h = {"lex": h_lex, "sem": h_sem, "comp": h_comp}
     thr: dict[str, float] = {}
     nu: dict[str, NuBounds] = {}
     for i, ax in enumerate(AXES):
@@ -167,7 +168,7 @@ def build_profile(
             compression_unit=compression_unit,
             lemmatization=lemmatization, encoder=encoder,
         ),
-        hyperparams=Hyperparams(h_lex=1.0, h_sem=h_sem, h_comp=h_comp,
+        hyperparams=Hyperparams(h_lex=h_lex, h_sem=h_sem, h_comp=h_comp,
                                 beta=beta, alpha=alpha),
         mu=AxisStats(lex=float(mu[0]), sem=float(mu[1]), comp=float(mu[2])),
         sigma=AxisStats(lex=float(sigma[0]), sem=float(sigma[1]), comp=float(sigma[2])),
@@ -222,7 +223,8 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
     profile_id = _slug(req.label or f"calib_{req.source}_{date.today().isoformat()}")
     profile = build_profile(
         profile_id, samples,
-        h_sem=req.h_sem, h_comp=req.h_comp, beta=req.beta, alpha=req.alpha,
+        h_lex=req.h_lex, h_sem=req.h_sem, h_comp=req.h_comp,
+        beta=req.beta, alpha=req.alpha,
         kfold=req.kfold, bootstrap=req.bootstrap,
         encoder=encoder, label=req.label, lemmatization=settings.lemmatize,
         sample_ids=ids,

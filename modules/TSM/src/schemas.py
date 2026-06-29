@@ -72,6 +72,7 @@ class CalibrateRequest(BaseModel):
     """
     source: str = "480"
     tag: Optional[str] = None
+    h_lex: float = 1.0     # лексическая ось симметрична; настраиваемо на всякий случай
     h_sem: float = 2.0
     h_comp: float = 1.5
     beta: float = 2.0

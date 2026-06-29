@@ -19,7 +19,32 @@ AXES = ("lex", "sem", "comp")
 _MEASURE_WORD = {"p": "precision", "r": "recall", "f": "f1"}
 
 
-def _classify_df(df, profile: CalibrationProfile):
+def axis_thresholds(oa_df, mu, sigma, h_lex: float, h_sem: float, h_comp: float,
+                    beta: float, alpha: float):
+    """Пересчитать q_thr и ν по осям из OT-AR выборки (для интерактива «Ядро и проба»).
+
+    mu/sigma — из профиля (AxisStats); h_*/β/α — текущие значения. Возвращает
+    (q_thr: dict, nu: dict[str,{lo,hi}]).
+    """
+    import numpy as np
+    h = {"lex": h_lex, "sem": h_sem, "comp": h_comp}
+    cols = {"lex": "lexical", "sem": "semantic", "comp": "compression_ratio"}
+    mus = {"lex": mu.lex, "sem": mu.sem, "comp": mu.comp}
+    sgs = {"lex": sigma.lex, "sem": sigma.sem, "comp": sigma.comp}
+    q_thr, nu = {}, {}
+    for ax in AXES:
+        if sgs[ax] == 0:
+            continue
+        z = (oa_df[cols[ax]].to_numpy() - mus[ax]) / sgs[ax]
+        qv = np.array([qk.phi(float(zz), h[ax], beta) for zz in z])
+        qt = float(np.percentile(qv, alpha))
+        q_thr[ax] = qt
+        lo, hi = qk.solve_nu_bounds(h[ax], beta, qt)
+        nu[ax] = {"lo": lo, "hi": hi}
+    return q_thr, nu
+
+
+def classify_df(df, profile: CalibrationProfile):
     """Добавить к копии df столбцы z_lex/z_sem/z_comp/diag_class/q_inf."""
     mu, sg, hp = profile.mu, profile.sigma, profile.hyperparams
     nu = {ax: {"lo": profile.nu[ax].lo, "hi": profile.nu[ax].hi} for ax in AXES}
@@ -38,29 +63,34 @@ def _classify_df(df, profile: CalibrationProfile):
     return df
 
 
-def calibrate_and_classify(
-    df, *, h_sem: float, h_comp: float, beta: float, alpha: float,
+def calibrate(
+    df, *, h_lex: float = 1.0, h_sem: float, h_comp: float, beta: float, alpha: float,
     lex_mode: str, rouge_measure: str, comp_unit: str,
     encoder: Optional[str] = None, label: Optional[str] = None,
-) -> tuple[CalibrationProfile, "object"]:
-    """df из db.read_metrics_dataframe → (профиль живой калибровки, df со z/классами).
+) -> CalibrationProfile:
+    """df из db.read_metrics_dataframe → профиль живой калибровки (на OT-AR).
 
-    Калибровка на OT-AR (3σ + перцентильные пороги, без k-fold/бутстрэпа для скорости).
+    Без k-fold/бутстрэпа для скорости. Классификацию делать отдельно (classify_df).
     """
     oa = df[df["comparison"] == "OT-AR"]
     if len(oa) < 2:
         raise ValueError("недостаточно пар ОТ–АР для калибровки")
     samples = oa[["lexical", "semantic", "compression_ratio"]].to_numpy()
-    profile = build_profile(
+    return build_profile(
         label or "dashboard_live", samples,
-        h_sem=h_sem, h_comp=h_comp, beta=beta, alpha=alpha,
+        h_lex=h_lex, h_sem=h_sem, h_comp=h_comp, beta=beta, alpha=alpha,
         kfold=0, bootstrap=0,
         encoder=encoder or settings.encoder, label=label,
         lemmatization=settings.lemmatize,
         rouge=lex_mode, rouge_measure=_MEASURE_WORD.get(rouge_measure, rouge_measure),
         compression_unit=comp_unit,
     )
-    return profile, _classify_df(df, profile)
+
+
+def calibrate_and_classify(df, **kw) -> tuple[CalibrationProfile, "object"]:
+    """Совместимость/удобство: профиль + классифицированный df одним вызовом."""
+    profile = calibrate(df, **kw)
+    return profile, classify_df(df, profile)
 
 
 def recompute_overwrite(

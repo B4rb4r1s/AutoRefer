@@ -65,3 +65,13 @@ def model_short_label(label: str) -> str:
     short = name.split("/")[-1]
     ver = label.split("::", 1)[1] if "::" in label else ""
     return f"{short} ({ver})" if ver else short
+
+
+def model_group(label: str) -> str:
+    """Группа модели для чекбоксов. По версии (в проекте версия ≈ конфиг/метод KWE).
+
+    Если group-ключ хранится иначе (напр. в abstracts.keywords_config) — поправить здесь.
+    """
+    if "::" in label:
+        return label.split("::", 1)[1] or "—"
+    return "—"
