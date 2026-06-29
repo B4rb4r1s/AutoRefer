@@ -1,5 +1,8 @@
 # Зависимости дашборда (Dash + Plotly). Ставятся отдельно от базового образа
 # (см. Dockerfile: ARG WITH_DASHBOARD=1). pandas нужен для чтения метрик в DataFrame.
-dash>=2.17
-plotly>=5.22
+#
+# ВАЖНО: dash<3. Начиная с dash 4.x он ЖЁСТКО зависит от `mcp` → `sse-starlette` →
+# starlette 1.x, что ломает fastapi 0.115 (Router(on_startup=)). dash 2.x этого не тянет.
+dash>=2.17,<3
+plotly>=5.22,<6
 pandas>=2.0

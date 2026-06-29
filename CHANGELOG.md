@@ -16,11 +16,14 @@
   `list_models`, `read_text_pairs` — строго по `DB_DSN`.
 - **`requirements-dashboard.txt`**; Dockerfile `ARG WITH_DASHBOARD` + `EXPOSE 8050`;
   compose-сервис `tsm-dashboard` (тот же образ `tsm-app`).
-- **Фикс сборки образа:** `fastapi==0.115.0` + `starlette==0.38.6` (точные версии).
-  Floating `fastapi 0.115.x` уплывал на патч с другим диапазоном starlette, а новый
-  starlette (1.x) убрал `Router(on_startup=...)` → `TypeError` при старте `tsm-app`.
-  Проверено: `dash`/`plotly`/`bert-score` starlette не тянут — в образе его требует
-  только fastapi. В `.auref` поставлены dash/plotly.
+- **Фикс сборки образа (root cause):** `tsm-app` падал на старте
+  (`TypeError: Router.__init__() got an unexpected keyword argument 'on_startup'`).
+  Цепочка: `dash` 4.x ЖЁСТКО зависит от `mcp` → `sse-starlette` → `starlette` 1.x,
+  что перебивало пин и ломало `fastapi 0.115` (новый starlette убрал `on_startup`).
+  Фикс: `dash>=2.17,<3` (+`plotly<6`) в `requirements-dashboard.txt` (убирает
+  mcp/sse-starlette) и точные `fastapi==0.115.0`+`starlette==0.38.6` в `requirements.txt`.
+  **Проверено реальной сборкой полного образа:** starlette 0.38.6 (Required-by: fastapi),
+  dash 2.18.2, `import src.api; import dashboard.app` — OK.
 - **`tests/test_dashboard.py`** (4/4): layout, живая калибровка+классы c1…c7,
   plotly-фигуры, разрешение имён метрик. Регрессия **42/42**.
 

@@ -14,9 +14,10 @@
 - `db.py`: `read_metrics_dataframe`, `list_metric_names`, `list_models`,
   `read_text_pairs` (DSN-strict).
 - `requirements-dashboard.txt`; Dockerfile `ARG WITH_DASHBOARD` + `EXPOSE 8050`;
-  compose-сервис `tsm-dashboard`. Точный пин `fastapi==0.115.0`+`starlette==0.38.6`
-  в `requirements.txt` (иначе падал старт `tsm-app`: новый starlette убрал
-  `Router(on_startup=)`; dash/plotly/bert-score starlette не тянут).
+  compose-сервис `tsm-dashboard`. Фикс сборки образа: `dash>=2.17,<3`+`plotly<6` в
+  `requirements-dashboard.txt` (dash 4.x тянет `mcp`→`sse-starlette`→starlette 1.x,
+  ломая fastapi 0.115) и точные `fastapi==0.115.0`+`starlette==0.38.6` в
+  `requirements.txt`. Проверено реальной сборкой полного образа (import OK).
 - `tests/test_dashboard.py` — 4/4 (без БД/браузера). Регрессия всех суит 42/42.
 
 ## [0.4.0-phase4] — 2026-06-29 — Ф4: API целиком
