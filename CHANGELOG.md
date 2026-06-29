@@ -5,6 +5,21 @@
 
 ## 2026-06-29
 
+### TSM · Ф3 — калибровка
+- **Реализован** `modules/TSM/src/calibration.py` (бриф §4): чистая
+  `build_profile` (итеративное 3σ → нормальность по Шапиро/Д’Агостино → (μ,σ) с
+  **опциональным** k-fold → **опциональный** бутстрэп-CI → пороги q_thr
+  α-перцентиль и границы ν через `q_kernel.solve_nu_bounds`) + серверный
+  оркестратор `calibrate` (чтение ОТ–АР из БД, метрики, запись `text_vs_author`,
+  сохранение профиля).
+- **`db.read_calibration_pairs`** — чтение пар ОТ–АР строго по `DB_DSN`.
+- **Контракт `/calibrate`:** убран неиспользуемый `models`; добавлены `kfold`
+  (по умолчанию 5; <2 → обычные mean/std) и `bootstrap` (0 → без CI); в ответе —
+  `method`. OpenAPI переэкспортирован.
+- **Создан** `modules/TSM/tests/test_calibration.py` — **8/8 PASS** на синтетике:
+  восстановление μ/σ, k-fold вкл/выкл, бутстрэп вкл/выкл, отсев 3σ, валидность
+  порогов/ν, нормальность, round-trip профиля с fail-fast.
+
 ### TSM · Ф2 — базовые метрики
 - **Реализован** `modules/TSM/src/metrics.py` (по брифу §3): `rouge_l_precision`
   (ROUGE-L precision по леммам pymorphy3, LCS в лоб, без `rouge_score`),

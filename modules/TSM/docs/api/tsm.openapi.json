@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "TSM - диагностическая оценка качества рефератов",
-    "description": "Владелец контракта /diagnose. Считает базовые метрики (ROUGE-L, BERTScore, сжатие), нормализует по калибровочному профилю, классифицирует (c1…c7) и считает метрику Q. Реализована Ф0 (каркас): /health и /profiles рабочие; /diagnose, /diagnose/from-metrics, /calibrate вернут 501 до Ф1-Ф3.",
+    "title": "TSM — диагностическая оценка качества рефератов",
+    "description": "Владелец контракта /diagnose. Считает базовые метрики (ROUGE-L, BERTScore, сжатие), нормализует по калибровочному профилю, классифицирует (c1…c7) и считает метрику Q. Реализована Ф0 (каркас): /health и /profiles рабочие; /diagnose, /diagnose/from-metrics, /calibrate вернут 501 до Ф1–Ф3.",
     "version": "0.1.0-phase0"
   },
   "paths": {
@@ -236,20 +236,6 @@
             ],
             "title": "Tag"
           },
-          "models": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Models"
-          },
           "h_sem": {
             "type": "number",
             "title": "H Sem",
@@ -269,6 +255,16 @@
             "type": "number",
             "title": "Alpha",
             "default": 20.0
+          },
+          "kfold": {
+            "type": "integer",
+            "title": "Kfold",
+            "default": 5
+          },
+          "bootstrap": {
+            "type": "integer",
+            "title": "Bootstrap",
+            "default": 0
           },
           "encoder": {
             "anyOf": [
@@ -295,7 +291,7 @@
         },
         "type": "object",
         "title": "CalibrateRequest",
-        "description": "Запуск калибровки на парах ОТ–АР, выбранных из БД (бриф §4)."
+        "description": "Запуск калибровки на парах ОТ–АР, выбранных из БД (бриф §4).\n\nФильтр корпуса — `source` (в БД «480» лежит в колонке publications.source) +\nопциональный `tag`. k-fold и бутстрэп — опциональны: `kfold` < 2 → обычные\nmean/std; `bootstrap` == 0 → без доверительных интервалов."
       },
       "CalibrateResponse": {
         "properties": {
@@ -311,6 +307,10 @@
             "type": "integer",
             "title": "Outliers Removed"
           },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
           "normality_p": {
             "additionalProperties": {
               "type": "number"
@@ -324,6 +324,7 @@
           "profile_id",
           "corpus_size",
           "outliers_removed",
+          "method",
           "normality_p"
         ],
         "title": "CalibrateResponse"

@@ -100,3 +100,35 @@ def get_writer() -> Optional[MetricsWriter]:
     if not settings.db_dsn:
         return None
     return MetricsWriter(settings.db_dsn)
+
+
+def read_calibration_pairs(dsn: str, source: str, tag: Optional[str] = None) -> list[dict]:
+    """Прочитать пары ОТ–АР (оригинал + авторский реферат) для калибровки.
+
+    Строго по DSN (без remote-first). Возвращает список словарей с ключами
+    publication_id, abstract_id, original_text (clean_text|full_text), summary_text.
+    """
+    if not dsn:
+        raise ValueError("DB_DSN не задан — чтение калибровочной выборки невозможно")
+    where = ["p.source = %s", "a.abstract_type = 'author'"]
+    params: list = [source]
+    if tag:
+        where.append("p.tag = %s")
+        params.append(tag)
+    sql = f"""
+        SELECT p.id AS publication_id,
+               a.id AS abstract_id,
+               COALESCE(p.clean_text, p.full_text) AS original_text,
+               a.text AS summary_text
+        FROM publications p
+        JOIN abstracts a ON a.publication_id = p.id
+        WHERE {' AND '.join(where)}
+        ORDER BY p.id
+    """
+    conn = psycopg.connect(dsn, row_factory=dict_row)
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        return cur.fetchall()
+    finally:
+        conn.close()

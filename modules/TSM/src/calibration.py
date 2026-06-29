@@ -1,31 +1,231 @@
 """calibration.py — построение калибровочного профиля (бриф §4).
 
-СКЕЛЕТ Ф0: сигнатуры зафиксированы, тела — в Ф3.
+Разделено на:
+  * `build_profile(...)` — ЧИСТАЯ математика (numpy/scipy), тестируется локально:
+    итеративное 3σ → нормальность → (μ,σ) с ОПЦИОНАЛЬНЫМ k-fold → ОПЦИОНАЛЬНЫЙ
+    бутстрэп-CI → пороги q_thr (α-перцентиль) и границы ν (q_kernel.solve_nu_bounds).
+  * `calibrate(req)` — оркестратор (СЕРВЕР): читает пары ОТ–АР из БД по DB_DSN,
+    считает базовые метрики (BERTScore → torch), пишет их в БД (ОТ–АР), строит
+    профиль и сохраняет JSON.
 
-Калибровка строит референсное распределение по парам ОТ–АР
-(оригинал–авторский реферат):
-
-    1. Вычислить базовые метрики по калибровочной выборке.
-    2. Отсечь аномалии итеративным правилом 3σ до сходимости; сохранить
-       число и идентификаторы отсеянных.
-    3. Проверить нормальность по осям, сохранить p-значения (для отчётности;
-       на метод не влияет — пороги перцентильные).
-    4. Вычислить (μ_x, σ_x) методом k-fold с усреднением по фолдам; плюс
-       бутстрэп-доверительные интервалы.
-    5. Вычислить пороги q_thr,x (α-перцентиль) и границы ν_x,lo / ν_x,hi
-       (через q_kernel.solve_nu_bounds).
-
-Результат — CalibrationProfile (profile.py), сохраняется как JSON-файл.
+k-fold и бутстрэп опциональны: `kfold < 2` → обычные mean/std; `bootstrap == 0` →
+без доверительных интервалов (бриф §4: бутстрэп — «дополнительно»).
 """
 
 from __future__ import annotations
 
-from .profile import CalibrationProfile
-from .schemas import CalibrateRequest
+import re
+from datetime import date
+from typing import Optional, Sequence
 
-_TODO = "Реализуется в Ф3 (калибровка)."
+import numpy as np
+from scipy import stats
+
+from . import db
+from . import q_kernel as qk
+from .config import settings
+from .metrics import bertscore_f1, compression_ratio_chars, rouge_l_precision
+from .profile import (
+    AxisStats,
+    CalibrationProfile,
+    Hyperparams,
+    MetricConvention,
+    NuBounds,
+    ProfileMeta,
+    save_profile,
+)
+from .schemas import CalibrateRequest, RawMetrics
+
+AXES = ("lex", "sem", "comp")
+
+
+# ── Шаги калибровки (чистая математика) ──────────────────────────────────
+
+def iterative_3sigma(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Итеративное правило 3σ по всем осям до сходимости.
+
+    Возвращает (keep_mask, removed_indices). Документ отсеивается, если хотя бы
+    по одной оси выходит за ±3σ текущей (по оставшимся) выборки.
+    """
+    n = len(X)
+    keep = np.ones(n, dtype=bool)
+    while True:
+        sub = X[keep]
+        mu = sub.mean(axis=0)
+        sd = sub.std(axis=0, ddof=1)
+        sd_safe = np.where(sd > 0, sd, np.inf)  # вырожденная ось → не отсекаем
+        within = np.all(np.abs(X - mu) <= 3.0 * sd_safe, axis=1)
+        new_keep = keep & within
+        if new_keep.sum() == keep.sum():
+            break
+        keep = new_keep
+    return keep, np.where(~keep)[0]
+
+
+def _normality(X: np.ndarray) -> dict[str, float]:
+    """p-значения нормальности по осям (для отчётности; на метод не влияют)."""
+    out: dict[str, float] = {}
+    for i, ax in enumerate(AXES):
+        col = X[:, i]
+        n = len(col)
+        try:
+            if 3 <= n <= 5000:
+                p = float(stats.shapiro(col).pvalue)
+            elif n > 5000:
+                p = float(stats.normaltest(col).pvalue)
+            else:
+                p = float("nan")
+        except Exception:
+            p = float("nan")
+        out[ax] = p
+    return out
+
+
+def _estimate_mu_sigma(X: np.ndarray, kfold: int) -> tuple[np.ndarray, np.ndarray, str]:
+    """(μ,σ) по осям. k-fold с усреднением по фолдам, если kfold>=2 и хватает данных."""
+    if kfold and kfold >= 2 and len(X) >= kfold:
+        idx = np.arange(len(X))
+        np.random.default_rng(0).shuffle(idx)
+        mus, sds = [], []
+        for fold in np.array_split(idx, kfold):
+            sub = X[fold]
+            mus.append(sub.mean(axis=0))
+            sds.append(sub.std(axis=0, ddof=1))
+        return np.mean(mus, axis=0), np.mean(sds, axis=0), "kfold_avg"
+    return X.mean(axis=0), X.std(axis=0, ddof=1), "plain"
+
+
+def _bootstrap_ci(X: np.ndarray, n_resamples: int, ci: float = 95.0) -> dict:
+    """Бутстрэп-CI для μ по осям. Пусто, если n_resamples<=0."""
+    if not n_resamples or n_resamples <= 0:
+        return {}
+    rng = np.random.default_rng(0)
+    n = len(X)
+    means = np.empty((n_resamples, 3))
+    for b in range(n_resamples):
+        means[b] = X[rng.integers(0, n, n)].mean(axis=0)
+    lo = np.percentile(means, (100 - ci) / 2, axis=0)
+    hi = np.percentile(means, 100 - (100 - ci) / 2, axis=0)
+    return {
+        "ci": ci,
+        "mu_lo": {ax: float(lo[i]) for i, ax in enumerate(AXES)},
+        "mu_hi": {ax: float(hi[i]) for i, ax in enumerate(AXES)},
+    }
+
+
+def build_profile(
+    profile_id: str,
+    samples: Sequence[Sequence[float]],
+    *,
+    h_sem: float,
+    h_comp: float,
+    beta: float,
+    alpha: float,
+    kfold: int,
+    bootstrap: int,
+    encoder: str,
+    label: Optional[str] = None,
+    lemmatization: bool = True,
+    rouge: str = "rougeL",
+    rouge_measure: str = "precision",
+    compression_unit: str = "chars",
+    sample_ids: Optional[Sequence] = None,
+) -> CalibrationProfile:
+    """Собрать калибровочный профиль из выборки троек (s_lex, s_sem, s_comp)."""
+    X = np.asarray(samples, dtype=float).reshape(-1, 3)
+    if len(X) == 0:
+        raise ValueError("пустая калибровочная выборка")
+    ids = list(sample_ids) if sample_ids is not None else list(range(len(X)))
+
+    keep, removed_idx = iterative_3sigma(X)
+    Xc = X[keep]
+    removed_ids = [ids[i] for i in removed_idx.tolist()]
+
+    normp = _normality(Xc)
+    mu, sigma, method = _estimate_mu_sigma(Xc, kfold)
+    boot = _bootstrap_ci(Xc, bootstrap)
+
+    h = {"lex": 1.0, "sem": h_sem, "comp": h_comp}
+    thr: dict[str, float] = {}
+    nu: dict[str, NuBounds] = {}
+    for i, ax in enumerate(AXES):
+        if sigma[i] == 0:
+            raise ValueError(f"σ_{ax}=0 — вырожденная ось, калибровка невозможна")
+        z = (Xc[:, i] - mu[i]) / sigma[i]
+        q = np.array([qk.phi(float(zz), h[ax], beta) for zz in z])
+        q_thr = float(np.percentile(q, alpha))
+        thr[ax] = q_thr
+        lo, hi = qk.solve_nu_bounds(h[ax], beta, q_thr)
+        nu[ax] = NuBounds(lo=lo, hi=hi)
+
+    return CalibrationProfile(
+        profile_id=profile_id,
+        label=label,
+        created_at=date.today().isoformat(),
+        metric_convention=MetricConvention(
+            rouge=rouge, rouge_measure=rouge_measure,
+            compression_unit=compression_unit,
+            lemmatization=lemmatization, encoder=encoder,
+        ),
+        hyperparams=Hyperparams(h_lex=1.0, h_sem=h_sem, h_comp=h_comp,
+                                beta=beta, alpha=alpha),
+        mu=AxisStats(lex=float(mu[0]), sem=float(mu[1]), comp=float(mu[2])),
+        sigma=AxisStats(lex=float(sigma[0]), sem=float(sigma[1]), comp=float(sigma[2])),
+        thresholds=AxisStats(lex=thr["lex"], sem=thr["sem"], comp=thr["comp"]),
+        nu=nu,
+        meta=ProfileMeta(
+            corpus_size=len(Xc),
+            method=method,
+            normality_p=normp,
+            outliers={"count": len(removed_ids), "ids": removed_ids},
+            bootstrap_ci=boot,
+        ),
+    )
+
+
+# ── Оркестратор (сервер: БД + метрики) ───────────────────────────────────
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^0-9A-Za-zА-Яа-яЁё_.-]+", "_", text).strip("_") or "calib"
 
 
 def calibrate(req: CalibrateRequest) -> CalibrationProfile:
-    """Запустить калибровку по селектору пар ОТ–АР из БД и собрать профиль."""
-    raise NotImplementedError(_TODO)
+    """Прочитать пары ОТ–АР из БД, посчитать метрики, построить и сохранить профиль."""
+    if not settings.db_dsn:
+        raise ValueError("DB_DSN не задан — калибровка требует доступ к БД")
+
+    pairs = db.read_calibration_pairs(settings.db_dsn, req.source, req.tag)
+    if not pairs:
+        raise ValueError(
+            f"нет пар ОТ–АР для source={req.source!r}"
+            + (f", tag={req.tag!r}" if req.tag else "")
+        )
+
+    encoder = req.encoder or settings.encoder
+    writer = db.get_writer()
+    samples: list[tuple[float, float, float]] = []
+    ids: list = []
+    for row in pairs:
+        orig, summ = row["original_text"] or "", row["summary_text"] or ""
+        s_lex = rouge_l_precision(orig, summ, settings.lemmatize)
+        s_sem = bertscore_f1(orig, summ, encoder=encoder)
+        s_comp = compression_ratio_chars(orig, summ)
+        samples.append((s_lex, s_sem, s_comp))
+        ids.append(row["publication_id"])
+        if writer is not None:
+            writer.write_base_metrics(
+                row["publication_id"], row["abstract_id"],
+                RawMetrics(lex=s_lex, sem=s_sem, comp=s_comp),
+                comparison_type=db.COMPARISON_CALIBRATION,
+            )
+
+    profile_id = _slug(req.label or f"calib_{req.source}_{date.today().isoformat()}")
+    profile = build_profile(
+        profile_id, samples,
+        h_sem=req.h_sem, h_comp=req.h_comp, beta=req.beta, alpha=req.alpha,
+        kfold=req.kfold, bootstrap=req.bootstrap,
+        encoder=encoder, label=req.label, lemmatization=settings.lemmatize,
+        sample_ids=ids,
+    )
+    save_profile(profile, settings.profiles_dir)
+    return profile

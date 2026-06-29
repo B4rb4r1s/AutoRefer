@@ -64,14 +64,20 @@ class DiagnoseFromMetricsRequest(BaseModel):
 
 # ── /calibrate ──────────────────────────────────────────────────────────
 class CalibrateRequest(BaseModel):
-    """Запуск калибровки на парах ОТ–АР, выбранных из БД (бриф §4)."""
+    """Запуск калибровки на парах ОТ–АР, выбранных из БД (бриф §4).
+
+    Фильтр корпуса — `source` (в БД «480» лежит в колонке publications.source) +
+    опциональный `tag`. k-fold и бутстрэп — опциональны: `kfold` < 2 → обычные
+    mean/std; `bootstrap` == 0 → без доверительных интервалов.
+    """
     source: str = "480"
     tag: Optional[str] = None
-    models: Optional[list[str]] = None
     h_sem: float = 2.0
     h_comp: float = 1.5
     beta: float = 2.0
     alpha: float = 20.0
+    kfold: int = 5         # < 2 → обычная оценка mean/std (без фолдов)
+    bootstrap: int = 0     # 0 → без бутстрэп-CI; >0 — число ресэмплов
     encoder: Optional[str] = None
     label: Optional[str] = None
 
@@ -80,6 +86,7 @@ class CalibrateResponse(BaseModel):
     profile_id: str
     corpus_size: int
     outliers_removed: int
+    method: str  # "kfold_avg" | "plain"
     normality_p: dict[str, float]
 
 
