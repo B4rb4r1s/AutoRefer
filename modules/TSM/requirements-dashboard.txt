@@ -1,0 +1,5 @@
+# Зависимости дашборда (Dash + Plotly). Ставятся отдельно от базового образа
+# (см. Dockerfile: ARG WITH_DASHBOARD=1). pandas нужен для чтения метрик в DataFrame.
+dash>=2.17
+plotly>=5.22
+pandas>=2.0

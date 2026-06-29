@@ -1,0 +1,59 @@
+"""styling.py — палитра классов, имена метрик в БД, метки моделей.
+
+Цвета классов c1…c7 — из UI_REFRESH_BRIEF §2.3. Имена классов берём из
+единого источника q_kernel.CLASS_LABELS (не дублируем).
+"""
+
+from __future__ import annotations
+
+from src.q_kernel import CLASS_LABELS  # единый источник имён классов
+
+# Цвета классов c1…c7 (ключи — строки, как возвращает q_kernel.classify).
+CLASS_COLORS = {
+    "c1": "#2ca02c",  # целевая зона — зелёный
+    "c2": "#d62728",  # избыточное копирование — красный
+    "c3": "#1f77b4",  # семантическая неполнота — синий
+    "c4": "#9467bd",  # лексическая неполнота — фиолетовый
+    "c5": "#ff7f0e",  # информац. избыточность — оранжевый
+    "c6": "#17becf",  # информац. недостаточность — голубой
+    "c7": "#8c564b",  # семантический выброс — коричневый
+}
+
+CLASS_NAMES = dict(CLASS_LABELS)  # {"c1": "целевая зона", ...}
+
+# ── Имена метрик в similarity_metrics ────────────────────────────────────
+_MEASURE = {"p": "P", "r": "R", "f": "F1"}
+
+_LEX_NAME = {
+    "rouge1": lambda m: f"ROUGE-1-{_MEASURE[m]}",
+    "rouge2": lambda m: f"ROUGE-2-{_MEASURE[m]}",
+    "rougeL": lambda m: f"ROUGE-L-{_MEASURE[m]}",
+}
+_SEM_NAME = {"bertscore": lambda m: f"BERTScore-{_MEASURE[m]}"}
+_COMP_NAME = {"chars": "compression_ratio_chars", "words": "compression_ratio_words"}
+
+
+def resolve_metric_names(lex_mode: str, rouge_measure: str,
+                         sem_mode: str, bert_measure: str,
+                         comp_unit: str) -> tuple[str, str, str]:
+    """(lex_mode, мера, sem_mode, мера, единица сжатия) → имена метрик в БД."""
+    return (
+        _LEX_NAME[lex_mode](rouge_measure),
+        _SEM_NAME[sem_mode](bert_measure),
+        _COMP_NAME[comp_unit],
+    )
+
+
+LEX_MODES = list(_LEX_NAME)        # для выпадающего списка
+SEM_MODES = list(_SEM_NAME)
+COMP_UNITS = list(_COMP_NAME)
+
+
+def model_short_label(label: str) -> str:
+    """'org/Name::version' → компактная метка для подписи карточки."""
+    if label == "reference":
+        return "АР (эталон)"
+    name = label.split("::", 1)[0]
+    short = name.split("/")[-1]
+    ver = label.split("::", 1)[1] if "::" in label else ""
+    return f"{short} ({ver})" if ver else short

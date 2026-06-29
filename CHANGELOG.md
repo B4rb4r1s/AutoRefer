@@ -5,6 +5,25 @@
 
 ## 2026-06-29
 
+### TSM · Ф5 — дашборд (Dash + Plotly)
+- **Создан** `modules/TSM/dashboard/` (часть TSM, порт 8050): `app.py` (3 вкладки —
+  «Анализ моделей» / «Ядро и проба» / «Ручной анализ»), `figures.py` (density-сетка
+  по моделям, формы ядра, интерактивная проба, 3D — всё через наш `q_kernel`),
+  `data.py` (живая калибровка через `build_profile` + классификация; пересчёт и
+  перезапись метрик в БД), `styling.py` (палитра c1…c7, имена метрик, переключение
+  символы↔слова), `__main__.py`.
+- **`db.py`:** `read_metrics_dataframe` (OT-AR/OT-SR), `list_metric_names`,
+  `list_models`, `read_text_pairs` — строго по `DB_DSN`.
+- **`requirements-dashboard.txt`**; Dockerfile `ARG WITH_DASHBOARD` + `EXPOSE 8050`;
+  compose-сервис `tsm-dashboard` (тот же образ `tsm-app`).
+- **Фикс сборки образа:** `fastapi==0.115.0` + `starlette==0.38.6` (точные версии).
+  Floating `fastapi 0.115.x` уплывал на патч с другим диапазоном starlette, а новый
+  starlette (1.x) убрал `Router(on_startup=...)` → `TypeError` при старте `tsm-app`.
+  Проверено: `dash`/`plotly`/`bert-score` starlette не тянут — в образе его требует
+  только fastapi. В `.auref` поставлены dash/plotly.
+- **`tests/test_dashboard.py`** (4/4): layout, живая калибровка+классы c1…c7,
+  plotly-фигуры, разрешение имён метрик. Регрессия **42/42**.
+
 ### TSM · Ф4 — API целиком (живые эндпоинты)
 - **Создан** `modules/TSM/src/service.py` — композиция диагностики: нормализация
   z по профилю + `q_kernel.quality`/`classify`. Метрики считаются **конвенцией

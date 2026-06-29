@@ -3,6 +3,22 @@
 Формат: краткие записи по фазам (бриф §8). TSM пишется заново, чисто;
 старый код — только справка (`.old/TSM/`).
 
+## [0.5.0-phase5] — 2026-06-29 — Ф5: дашборд (Dash + Plotly)
+
+Дашборд как часть TSM, отдельный порт 8050; переиспользует ядро, не дублируя математику.
+
+### Добавлено / изменено
+- `dashboard/` — `app.py` (3 вкладки), `figures.py` (density-сетка/формы ядра/проба/3D
+  через `q_kernel`), `data.py` (живая калибровка `build_profile`+classify; пересчёт и
+  перезапись метрик), `styling.py` (c1…c7, имена метрик, chars↔words), `__main__.py`.
+- `db.py`: `read_metrics_dataframe`, `list_metric_names`, `list_models`,
+  `read_text_pairs` (DSN-strict).
+- `requirements-dashboard.txt`; Dockerfile `ARG WITH_DASHBOARD` + `EXPOSE 8050`;
+  compose-сервис `tsm-dashboard`. Точный пин `fastapi==0.115.0`+`starlette==0.38.6`
+  в `requirements.txt` (иначе падал старт `tsm-app`: новый starlette убрал
+  `Router(on_startup=)`; dash/plotly/bert-score starlette не тянут).
+- `tests/test_dashboard.py` — 4/4 (без БД/браузера). Регрессия всех суит 42/42.
+
 ## [0.4.0-phase4] — 2026-06-29 — Ф4: API целиком
 
 Эндпоинты диагностики/калибровки связаны с ядром, метриками и профилями.

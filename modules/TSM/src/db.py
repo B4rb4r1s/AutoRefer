@@ -132,3 +132,179 @@ def read_calibration_pairs(dsn: str, source: str, tag: Optional[str] = None) -> 
         return cur.fetchall()
     finally:
         conn.close()
+
+
+# ── Чтение готовых метрик для дашборда (DSN-strict) ───────────────────────
+
+def list_metric_names(dsn: str, source: str, tag: Optional[str] = None) -> set[str]:
+    """Имена метрик, посчитанные для выборки (для меню переключения в UI)."""
+    where = ["p.source = %s"]
+    params: list = [source]
+    if tag:
+        where.append("p.tag = %s")
+        params.append(tag)
+    sql = f"""
+        SELECT DISTINCT sm.metric_name
+        FROM similarity_metrics sm
+        JOIN publications p ON p.id = sm.publication_id
+        WHERE {' AND '.join(where)}
+    """
+    conn = psycopg.connect(dsn, row_factory=dict_row)
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        return {r["metric_name"] for r in cur.fetchall()}
+    finally:
+        conn.close()
+
+
+def list_models(dsn: str, source: str, tag: Optional[str] = None) -> list[dict]:
+    """Модели с машинными рефератами в выборке: {name, version, label}."""
+    where = ["p.source = %s", "a.abstract_type = 'machine'"]
+    params: list = [source]
+    if tag:
+        where.append("p.tag = %s")
+        params.append(tag)
+    sql = f"""
+        SELECT DISTINCT m.name, m.version
+        FROM abstracts a
+        JOIN publications p ON p.id = a.publication_id
+        JOIN models m ON m.id = a.model_id
+        WHERE {' AND '.join(where)}
+        ORDER BY m.name, m.version
+    """
+    conn = psycopg.connect(dsn, row_factory=dict_row)
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+    finally:
+        conn.close()
+    out = []
+    for r in rows:
+        ver = r["version"] or ""
+        label = f"{r['name']}::{ver}" if ver else r["name"]
+        out.append({"name": r["name"], "version": ver, "label": label})
+    return out
+
+
+def read_metrics_dataframe(
+    dsn: str, source: str, lex_name: str, sem_name: str, comp_name: str,
+    tag: Optional[str] = None, models: Optional[list[str]] = None,
+):
+    """Готовые метрики из БД → DataFrame для дашборда.
+
+    Колонки: doc_id, model, comparison ∈ {OT-AR, OT-SR}, lexical, semantic,
+    compression_ratio. OT-AR — авторские рефераты (model='reference'),
+    OT-SR — машинные по моделям. Строго по DSN.
+    """
+    import pandas as pd  # локальный импорт: тяжёлая зависимость только для дашборда
+
+    names = [lex_name, sem_name, comp_name]
+    key = {lex_name: "lexical", sem_name: "semantic", comp_name: "compression_ratio"}
+    triple = ["lexical", "semantic", "compression_ratio"]
+
+    where = ["p.source = %s"]
+    params: list = [source]
+    if tag:
+        where.append("p.tag = %s")
+        params.append(tag)
+    cond = " AND ".join(where)
+
+    sql_oa = f"""
+        SELECT p.id AS publication_id, sm.metric_name, sm.metric_value
+        FROM publications p
+        JOIN abstracts a ON a.publication_id = p.id AND a.abstract_type = 'author'
+        JOIN similarity_metrics sm ON sm.abstract_id = a.id
+             AND sm.comparison_type = 'text_vs_author'
+        WHERE {cond} AND sm.metric_name = ANY(%s)
+    """
+    sql_sr = f"""
+        SELECT p.id AS publication_id, m.name AS model_name, m.version AS model_version,
+               sm.metric_name, sm.metric_value
+        FROM publications p
+        JOIN abstracts a ON a.publication_id = p.id AND a.abstract_type = 'machine'
+        JOIN similarity_metrics sm ON sm.abstract_id = a.id
+             AND sm.comparison_type = 'text_vs_machine'
+        LEFT JOIN models m ON m.id = a.model_id
+        WHERE {cond} AND sm.metric_name = ANY(%s)
+    """
+    conn = psycopg.connect(dsn, row_factory=dict_row)
+    try:
+        cur = conn.cursor()
+        cur.execute(sql_oa, (*params, names))
+        oa_rows = cur.fetchall()
+        cur.execute(sql_sr, (*params, names))
+        sr_rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    frames = []
+
+    if oa_rows:
+        oa = pd.DataFrame(oa_rows)
+        oa["mkey"] = oa["metric_name"].map(key)
+        pv = oa.pivot_table(index="publication_id", columns="mkey",
+                            values="metric_value", aggfunc="first")
+        pv = pv.dropna(subset=[c for c in triple if c in pv.columns])
+        for pub, r in pv.iterrows():
+            if all(c in pv.columns for c in triple):
+                frames.append({"doc_id": int(pub), "model": "reference",
+                               "comparison": "OT-AR",
+                               "lexical": float(r["lexical"]),
+                               "semantic": float(r["semantic"]),
+                               "compression_ratio": float(r["compression_ratio"])})
+
+    if sr_rows:
+        sr = pd.DataFrame(sr_rows)
+        sr["model"] = sr.apply(
+            lambda x: f"{x['model_name']}::{x['model_version']}"
+            if x["model_version"] else x["model_name"], axis=1)
+        sr["mkey"] = sr["metric_name"].map(key)
+        pv = sr.pivot_table(index=["publication_id", "model"], columns="mkey",
+                            values="metric_value", aggfunc="first")
+        pv = pv.dropna(subset=[c for c in triple if c in pv.columns])
+        for (pub, mdl), r in pv.iterrows():
+            if models is not None and mdl not in models:
+                continue
+            if all(c in pv.columns for c in triple):
+                frames.append({"doc_id": int(pub), "model": mdl,
+                               "comparison": "OT-SR",
+                               "lexical": float(r["lexical"]),
+                               "semantic": float(r["semantic"]),
+                               "compression_ratio": float(r["compression_ratio"])})
+
+    return pd.DataFrame(frames, columns=["doc_id", "model", "comparison",
+                                         "lexical", "semantic", "compression_ratio"])
+
+
+def read_text_pairs(dsn: str, source: str, abstract_type: str,
+                    tag: Optional[str] = None) -> list[dict]:
+    """Пары (оригинал, реферат) для пересчёта метрик (DSN-strict).
+
+    abstract_type: 'author' (→ ОТ–АР) или 'machine' (→ ОТ–СР). Возвращает
+    publication_id, abstract_id, original_text, summary_text.
+    """
+    if abstract_type not in ("author", "machine"):
+        raise ValueError("abstract_type должен быть 'author' или 'machine'")
+    where = ["p.source = %s", "a.abstract_type = %s"]
+    params: list = [source, abstract_type]
+    if tag:
+        where.append("p.tag = %s")
+        params.append(tag)
+    sql = f"""
+        SELECT p.id AS publication_id, a.id AS abstract_id,
+               COALESCE(p.clean_text, p.full_text) AS original_text,
+               a.text AS summary_text
+        FROM publications p
+        JOIN abstracts a ON a.publication_id = p.id
+        WHERE {' AND '.join(where)}
+        ORDER BY p.id
+    """
+    conn = psycopg.connect(dsn, row_factory=dict_row)
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        return cur.fetchall()
+    finally:
+        conn.close()

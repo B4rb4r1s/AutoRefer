@@ -56,5 +56,23 @@ services:
     #           count: 1
     #           capabilities: [gpu]
 
+  tsm-dashboard:
+    image: tsm-app          # тот же образ, что собирает сервис tsm
+    container_name: tsm-dashboard
+    environment:
+      DB_DSN: postgresql://user:1234@tsm-db:5432/articles
+      BERTSCORE_DEVICE: ${BERTSCORE_DEVICE:-cpu}
+      TSM_ENCODER: ${TSM_ENCODER:-cointegrated/rubert-tiny2}
+    ports:
+      - "8050:8050"
+    volumes:
+      - ./profiles:/app/profiles
+    depends_on:
+      tsm:
+        condition: service_started
+      tsm-db:
+        condition: service_healthy
+    command: ["python", "-m", "dashboard"]
+
 # volumes:
 #   tsm_pgdata:

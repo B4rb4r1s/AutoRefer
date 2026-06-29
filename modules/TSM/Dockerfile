@@ -19,9 +19,19 @@ RUN if [ "$WITH_BERTSCORE" = "1" ]; then \
         pip install --no-cache-dir bert-score ; \
     fi
 
+# Опциональный дашборд (Dash + Plotly). По умолчанию включён.
+#   docker build --build-arg WITH_DASHBOARD=0 .   # собрать без дашборда
+ARG WITH_DASHBOARD=1
+COPY requirements-dashboard.txt ./
+RUN if [ "$WITH_DASHBOARD" = "1" ]; then \
+        pip install --no-cache-dir -r requirements-dashboard.txt ; \
+    fi
+
 COPY src ./src
 COPY scripts ./scripts
+COPY dashboard ./dashboard
 RUN mkdir -p /app/profiles
 
-EXPOSE 8020
+# API — 8020; дашборд (python -m dashboard) — 8050.
+EXPOSE 8020 8050
 CMD ["uvicorn", "src.api:app", "--host", "0.0.0.0", "--port", "8020"]
