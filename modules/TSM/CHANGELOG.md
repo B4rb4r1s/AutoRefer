@@ -3,6 +3,18 @@
 Формат: краткие записи по фазам (бриф §8). TSM пишется заново, чисто;
 старый код — только справка (`.old/TSM/`).
 
+## [0.1.2-phase2] — 2026-06-29 — Ф2: базовые метрики
+
+Реализован `src/metrics.py` (бриф §3); расчёт и запись в БД разнесены.
+
+### Добавлено / изменено
+- `metrics.py` (тело вместо скелета): `rouge_l_precision` (ROUGE-L precision по
+  леммам pymorphy3, LCS в лоб; направление: оригинал=reference, реферат=candidate,
+  precision = LCS/|реферат|), `compression_ratio_chars` (по символам),
+  `bertscore_f1` (F1, конфигурируемые энкодер/устройство, ленивый импорт
+  `bert_score`/`torch`), `compute_metrics` → `RawMetrics`.
+- `tests/test_metrics.py` — 7/7 PASS (lex/comp локально; BERTScore подменён).
+
 ## [0.1.1-phase1] — 2026-06-29 — Ф1: логическое ядро q_kernel
 
 Реализована вся математика §2 в одном файле `src/q_kernel.py`.

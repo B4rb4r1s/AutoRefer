@@ -5,6 +5,17 @@
 
 ## 2026-06-29
 
+### TSM · Ф2 — базовые метрики
+- **Реализован** `modules/TSM/src/metrics.py` (по брифу §3): `rouge_l_precision`
+  (ROUGE-L precision по леммам pymorphy3, LCS в лоб, без `rouge_score`),
+  `compression_ratio_chars` (сжатие по символам), `bertscore_f1` (F1,
+  конфигурируемые энкодер/устройство, ленивый импорт `torch`/`bert_score`),
+  `compute_metrics` → `RawMetrics`. Запись в БД — через готовый
+  `db.MetricsWriter.write_base_metrics`.
+- **Создан** `modules/TSM/tests/test_metrics.py` — **7/7 PASS** (lex/comp локально;
+  BERTScore подменяется, torch не требуется): тождество ROUGE-L=1, эффект
+  лемматизации, пустой реферат, сжатие, сборка `compute_metrics`.
+
 ### TSM · Ф1 — логическое ядро `q_kernel`
 - **Реализован** `modules/TSM/src/q_kernel.py` (по брифу §2): `sigmoid`, `g`
   (асимметрия), `phi` (Φ), покомпонентные `q` (`q_align` = разность
