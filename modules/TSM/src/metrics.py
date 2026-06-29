@@ -78,17 +78,43 @@ def compression_ratio_chars(original_text: str, summary_text: str) -> float:
     return len(summary_text.strip()) / len_src
 
 
+def _resolve_num_layers(model_type: str) -> int | None:
+    """Слой для BERTScore: тюнингованный из карты bert_score, иначе последний."""
+    try:
+        from bert_score.utils import model2layers
+        if model_type in model2layers:
+            return None  # bert_score сам подставит свой тюнингованный слой
+    except Exception:
+        pass
+    try:
+        from transformers import AutoConfig
+        return int(AutoConfig.from_pretrained(model_type).num_hidden_layers)
+    except Exception:
+        return None
+
+
 def bertscore_f1(original_text: str, summary_text: str,
-                 encoder: str | None = None, device: str | None = None) -> float:
+                 encoder: str | None = None, device: str | None = None,
+                 num_layers: int | None = None) -> float:
     """BERTScore F1. Тяжёлая операция (torch) — только сервер/GPU.
 
-    Импорт bert_score ленивый, чтобы модуль грузился на CPU без torch.
+    Импорт bert_score ленивый, чтобы модуль грузился на CPU без torch. Для
+    моделей вне встроенной карты bert_score слой выбирается автоматически
+    (последний из конфига), если не задан явно.
     """
     from bert_score import score as bert_score_fn
 
     enc = (encoder if encoder is not None else settings.encoder or "").strip()
     dev = device if device is not None else settings.bertscore_device
-    kwargs = {"model_type": enc} if enc else {"lang": "ru"}
+    if enc:
+        kwargs: dict = {"model_type": enc}
+        nl = num_layers if num_layers is not None else settings.bertscore_num_layers
+        if nl is None:
+            nl = _resolve_num_layers(enc)
+        if nl is not None:
+            kwargs["num_layers"] = nl
+    else:
+        kwargs = {"lang": "ru"}
 
     P, R, F1 = bert_score_fn(
         [summary_text], [original_text],

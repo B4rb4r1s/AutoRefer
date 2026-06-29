@@ -1,0 +1,8 @@
+# Тяжёлые зависимости семантической метрики (BERTScore, бриф §3).
+# Ставятся отдельно от базового образа (см. Dockerfile: ARG WITH_BERTSCORE=1).
+#
+# CPU-колёса torch (по умолчанию в Dockerfile):
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch
+# Для GPU: выберите подходящий CUDA-индекс PyTorch (TORCH_INDEX_URL).
+torch>=2.2
+bert-score>=0.3.13

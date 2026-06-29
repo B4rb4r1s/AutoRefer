@@ -58,8 +58,11 @@ uvicorn src.api:app --reload --port 8020      # из каталога modules/TS
 docker compose up --build                      # CPU-демо
 BERTSCORE_DEVICE=cuda docker compose up --build  # сервер с GPU-образом
 ```
-Поднимает `tsm` (:8020) и `tsm-db` (postgres, схема из `data/schema.sql` + миграции).
-**Живую исследовательскую БД не трогает.**
+Поднимает `tsm` (:8020) и `tsm-db` (postgres). **Живую исследовательскую БД не трогает.**
+
+Семантическая метрика (BERTScore) требует torch — собрать образ с
+`--build-arg WITH_BERTSCORE=1` (по умолчанию выключено, образ лёгкий). Для GPU —
+задать `--build-arg TORCH_INDEX_URL=<CUDA-индекс PyTorch>`.
 
 **Контрактные тесты (pytest не нужен):**
 ```bash

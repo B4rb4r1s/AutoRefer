@@ -30,6 +30,8 @@ services:
       retries: 10
 
   tsm:
+    image: tsm-app
+    container_name: tsm-app
     build:
       context: .
       dockerfile: Dockerfile

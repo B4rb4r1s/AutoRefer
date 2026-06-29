@@ -5,6 +5,22 @@
 
 ## 2026-06-29
 
+### TSM · Ф4 — API целиком (живые эндпоинты)
+- **Создан** `modules/TSM/src/service.py` — композиция диагностики: нормализация
+  z по профилю + `q_kernel.quality`/`classify`. Метрики считаются **конвенцией
+  профиля** (энкодер из `metric_convention`!), иначе z несопоставим с калибровкой.
+- **`api.py`:** `/diagnose`, `/diagnose/from-metrics`, `/calibrate` — живые
+  (404 — нет профиля; 422 — не откалиброван; 400 — калибровка без БД); запись
+  метрик при наличии обоих ID. version `0.4.0-phase4`, OpenAPI обновлён.
+- **`metrics.bertscore_f1`:** авто-резолв `num_layers` для моделей вне карты
+  bert_score (+ `config.bertscore_num_layers`).
+- **Тяжёлые зависимости:** `requirements-bertscore.txt` (torch, bert-score) +
+  Dockerfile `ARG WITH_BERTSCORE`/`TORCH_INDEX_URL` (по умолчанию выкл — образ лёгкий).
+- **Тесты:** `test_api_diagnose.py` (6/6, BERTScore подменён) и
+  `test_bertscore_smoke.py` (2/2, **реальный torch** на rubert-tiny2; без torch —
+  SKIP). Локально 38/38 + 2 heavy. Реальная проверка: bertscore_f1=0.7872,
+  сквозной /diagnose отработал.
+
 ### TSM · Ф3 — калибровка
 - **Реализован** `modules/TSM/src/calibration.py` (бриф §4): чистая
   `build_profile` (итеративное 3σ → нормальность по Шапиро/Д’Агостино → (μ,σ) с

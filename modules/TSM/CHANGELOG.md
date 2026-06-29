@@ -3,6 +3,22 @@
 Формат: краткие записи по фазам (бриф §8). TSM пишется заново, чисто;
 старый код — только справка (`.old/TSM/`).
 
+## [0.4.0-phase4] — 2026-06-29 — Ф4: API целиком
+
+Эндпоинты диагностики/калибровки связаны с ядром, метриками и профилями.
+
+### Добавлено / изменено
+- `src/service.py` — нормализация z по профилю + `q_kernel.quality`/`classify`;
+  метрики считаются конвенцией профиля (энкодер из `metric_convention`).
+- `api.py` — `/diagnose`, `/diagnose/from-metrics`, `/calibrate` живые
+  (404/422/400); запись метрик при обоих ID. version `0.4.0-phase4`.
+- `metrics.bertscore_f1` — авто-резолв `num_layers` для моделей вне карты
+  bert_score; `config.bertscore_num_layers` (override).
+- `requirements-bertscore.txt` (torch, bert-score) + Dockerfile
+  `ARG WITH_BERTSCORE`/`TORCH_INDEX_URL`.
+- `tests/test_api_diagnose.py` (6/6) + `tests/test_bertscore_smoke.py` (2/2,
+  реальный torch на rubert-tiny2). `docs/api/tsm.openapi.json` обновлён.
+
 ## [0.1.3-phase3] — 2026-06-29 — Ф3: калибровка
 
 Реализован `src/calibration.py` (бриф §4); математика отделена от БД/метрик.

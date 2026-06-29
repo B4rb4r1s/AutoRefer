@@ -34,6 +34,9 @@ class Settings(BaseSettings):
         default="cpu",
         validation_alias=AliasChoices("BERTSCORE_DEVICE", "TSM_BERTSCORE_DEVICE"),
     )
+    # Слой энкодера для BERTScore. None → авто: тюнингованный слой из карты
+    # bert_score, иначе последний слой из конфига модели.
+    bertscore_num_layers: Optional[int] = None
 
     # ── Гиперпараметры ядра (бриф §2, §10) ──────────────────────────────
     # Начальные значения; реальные берутся из калибровочного профиля.

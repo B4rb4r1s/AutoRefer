@@ -121,14 +121,16 @@ def test_profile_failfast_encoder_mismatch():
         raise AssertionError("ожидался ProfileError на несовпадении энкодера")
 
 
-def test_heavy_endpoints_return_501():
+def test_endpoints_live_error_codes():
+    # Ф4: эндпоинты живые. Неизвестный профиль → 404; калибровка без БД → 400.
     assert client.post("/diagnose", json={
-        "original_text": "a", "summary_text": "b", "profile_id": "x",
-    }).status_code == 501
+        "original_text": "a", "summary_text": "b", "profile_id": "nope",
+    }).status_code == 404
     assert client.post("/diagnose/from-metrics", json={
-        "s_lex": 0.1, "s_sem": 0.2, "s_comp": 0.3, "profile_id": "x",
-    }).status_code == 501
-    assert client.post("/calibrate", json={"source": "480"}).status_code == 501
+        "s_lex": 0.1, "s_sem": 0.2, "s_comp": 0.3, "profile_id": "nope",
+    }).status_code == 404
+    # DB_DSN снят в начале файла → калибровка не может прочитать выборку.
+    assert client.post("/calibrate", json={"source": "480"}).status_code == 400
 
 
 def test_diagnose_requires_both_ids_or_none():
