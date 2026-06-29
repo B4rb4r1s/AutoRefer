@@ -1,15 +1,7 @@
-__pycache__
-.tsm
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
 
-.old/
-*.db
-*.zip
-*.csv
-*.*xls*
-*.png
-
-data-tables/
-FULL*/
-LLMs/
-TSM/
-MERGED*/
+# Runtime-хранилище профилей: каталог трекаем, данные — нет.
+profiles/*.json

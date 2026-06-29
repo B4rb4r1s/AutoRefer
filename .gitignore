@@ -17,6 +17,7 @@ modules/**/error*.log
 *.xlsx
 
 # --- Окружения / служебное ---
+.old
 .auref/
 .venv/
 venv/

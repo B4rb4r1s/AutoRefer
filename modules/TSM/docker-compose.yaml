@@ -1,0 +1,58 @@
+# Автономный стенд TSM (бриф §7): сервис + ОДНОРАЗОВЫЙ postgres.
+# Живую исследовательскую БД не трогаем — поднимаем свой PG из реальной схемы
+# (data/schema.sql + миграции). Устройство (CPU/GPU) — через BERTSCORE_DEVICE.
+#
+#   docker compose up --build           # CPU-демо (rubert-tiny2; BERTScore — Ф2)
+#   BERTSCORE_DEVICE=cuda docker compose up --build   # на сервере с GPU-образом
+#
+# Примечание: базовый образ — CPU без torch, поэтому семантическая метрика
+# станет доступна только после установки torch+bert-score (Ф2).
+
+services:
+  tsm-db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: articles
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5535:5432"   # хост-порт 5535, чтобы не конфликтовать с локальным 5534
+    volumes:
+      - ../../data/articles_pgdata:/var/lib/postgresql
+      # initdb выполняет *.sql из корня каталога по алфавиту: схема → миграции.
+      # - ../../data/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      # - ../../data/migrations/2026_04_extend_abstract_types.sql:/docker-entrypoint-initdb.d/02_extend_abstract_types.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d articles"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  tsm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DB_DSN: postgresql://user:1234@tsm-db:5432/articles
+      BERTSCORE_DEVICE: ${BERTSCORE_DEVICE:-cpu}
+      # Для CPU/демо — лёгкий энкодер; канон ai-forever/ruRoberta-large (GPU).
+      TSM_ENCODER: ${TSM_ENCODER:-cointegrated/rubert-tiny2}
+    ports:
+      - "8020:8020"
+    volumes:
+      - ./profiles:/app/profiles   # профили сохраняются на хост
+    depends_on:
+      tsm-db:
+        condition: service_healthy
+    # GPU (опционально): раскомментировать и собрать образ с torch.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+# volumes:
+#   tsm_pgdata:

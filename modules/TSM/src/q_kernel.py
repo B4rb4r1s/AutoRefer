@@ -1,284 +1,189 @@
-"""
-q_kernel.py — Единое ядро мягких штрафов для Q-метрик.
+"""q_kernel.py — логическое ядро TSM (бриф §2). ЕДИНЫЙ источник математики.
 
-Реализует семейство параметризованных ядер, использующихся при вычислении
-компонент композитной метрики качества:
+И API, и дашборд зовут только этот файл; дублировать математику нельзя.
 
-    Q = α·q_sem + β·q_lex + γ·q_align + δ·q_comp
+Формулы (бриф §2)
+-----------------
+Нормализация:   z_x = (s_x − μ_x) / σ_x,  x ∈ {lex, sem, comp}
 
-Каждая q-компонента вычисляется через `q_kernel(z, ...)` и возвращает
-значение в [0, 1], где 1 — «на эталоне» (z=0, типичный авторский реферат),
-0 — «сильное отклонение».
+Сигмоида:       σ(u) = 1 / (1 + e^{−u})
 
-Семейство применяется как в оффлайн-оценке (TSM, reference-based Q),
-так и в inference-оценке (KGS, reference-free Q_inf). Это гарантирует
-единообразие штрафов между двумя компонентами методики.
+Искажение:      g(z, h, β) = z / (1 + (h−1)·σ(β·z))
+                (h=1 — симметрично; h>1 — мягче на положительной полуоси)
 
-Ключевая особенность (после рефакторинга 2026-04):
-    Толерантная зона [τ_lo, τ_hi] УБРАНА. Внутри прежней зоны q ≡ 1 был
-    математически неудобен: классификация через q < q_thr теряла точку
-    отсчёта (центр распределения авторских рефератов) и не давала
-    непрерывной градации Q_inf вокруг 0. Теперь центр в z=0, любое
-    отклонение даёт штраф, а порог отсечения нарушений задаётся
-    эмпирическими q_thr_i (α-перцентиль на OA).
+Ядро штрафа:    Φ(z, h, β) = exp(−g(z, h, β)² / 2)
 
-Возможности ядра:
-    1. Симметричная гауссиана exp(-z²/2) — baseline.
-    2. Асимметричное искажение через g_funk(z, h, k) — задаёт разную
-       «крутизну» падения q(z) слева и справа от 0:
-         - h > 1 + k > 0 — softens RIGHT side (для z_comp: длинный реферат
-                                              штрафуется мягче короткого);
-         - h > 1 + k < 0 — softens LEFT side  (для z_align = z_lex − z_sem:
-                                              качественный парафраз).
-       Для семантической оси (sem) применяется аналогично с ASYM_SEM_*.
+Покомпонентно (β из конфига/профиля; h_lex=1, h_sem=2.0, h_comp=1.5, β=2):
+    q_lex   = Φ(z_lex,  h_lex,  β)
+    q_sem   = Φ(z_sem,  h_sem,  β)
+    q_comp  = Φ(z_comp, h_comp, β)
+    q_align = exp(−(g(z_lex, h_lex, β) − g(z_sem, h_sem, β))² / 2)
+
+Комбинированная метрика (равные веса 0.25×4, бриф §1):
+    Q = ¼·(q_lex + q_sem + q_comp + q_align) ∈ (0, 1],  Q=1 ⇔ z=0
+
+Пороги: q_thr,x — α-перцентиль распределения q_x на калибровке. Эффективные
+границы ν_x,lo / ν_x,hi — два корня Φ(z, h_x, β) = q_thr,x (метод Брента),
+хранятся в профиле как положительные величины (−ν_lo и +ν_hi).
+
+Классификация κ(z) — приоритетная, первое сработавшее условие:
+    1. z_comp > +ν_comp_hi  → c5 (информационная избыточность)
+    2. z_comp < −ν_comp_lo  → c6 (информационная недостаточность)
+    3. z_sem  < −ν_sem_lo   → c3 (семантическая неполнота)
+    4. z_lex  > +ν_lex_hi   → c2 (избыточное копирование)
+    5. z_lex  < −ν_lex_lo   → c4 (лексическая неполнота)
+    6. z_sem  > +ν_sem_hi   → c7 (семантический выброс)
+    7. иначе                → c1 (целевая зона)
 """
 
 from __future__ import annotations
 
 import math
 
-import numpy as np
+from scipy.optimize import brentq
+
+# Равные веса четырёх компонент (бриф §1). НЕ менять без согласования.
+WEIGHT = 0.25
+
+# Семь диагностических классов (бриф §1).
+CLASS_LABELS = {
+    "c1": "целевая зона",
+    "c2": "избыточное копирование",
+    "c3": "семантическая неполнота",
+    "c4": "лексическая неполнота",
+    "c5": "информационная избыточность",
+    "c6": "информационная недостаточность",
+    "c7": "семантический выброс",
+}
 
 
-# ---------------------------------------------------------------------------
-# Сигмоидальное искажение (для асимметрии)
-# ---------------------------------------------------------------------------
+# ── Базовые функции ──────────────────────────────────────────────────────
 
-def sigmoid(x, k: float = 3.0):
-    """Численно устойчивая сигмоида 1 / (1 + exp(-k·x)).
+def z_score(s: float, mu: float, sigma: float) -> float:
+    """Нормализация z_x = (s_x − μ_x) / σ_x."""
+    if sigma == 0:
+        raise ValueError("sigma=0: нормализация невозможна (вырожденная ось)")
+    return (s - mu) / sigma
 
-    Работает и со скаляром, и с numpy/pandas массивом. Для больших |x|
-    защищает от переполнения через ветвление по знаку.
+
+def sigmoid(u: float) -> float:
+    """σ(u) = 1 / (1 + e^{−u}). Численно устойчиво по знаку u."""
+    if u >= 0:
+        return 1.0 / (1.0 + math.exp(-u))
+    eu = math.exp(u)
+    return eu / (1.0 + eu)
+
+
+def g(z: float, h: float, beta: float) -> float:
+    """Асимметричное искажение g(z, h, β) = z / (1 + (h−1)·σ(β·z)).
+
+    При h=1 тождественно z. При h>1 положительная полуось сжимается
+    (мягче штрафуется), отрицательная — почти без изменений.
     """
-    if hasattr(x, "__len__") or isinstance(x, np.ndarray):
-        x_arr = np.asarray(x, dtype=float)
-        pos = x_arr >= 0
-        out = np.empty_like(x_arr)
-        out[pos] = 1.0 / (1.0 + np.exp(-k * x_arr[pos]))
-        ex = np.exp(k * x_arr[~pos])
-        out[~pos] = ex / (1.0 + ex)
-        return out
-
-    if x >= 0:
-        return 1.0 / (1.0 + math.exp(-k * x))
-    ex = math.exp(k * x)
-    return ex / (1.0 + ex)
+    return z / (1.0 + (h - 1.0) * sigmoid(beta * z))
 
 
-def g_funk(x, h: float = 2.0, k: float = 2.0):
-    """Искажение g(x, h, k) = x / (1 + (h-1)·σ(x, k)).
-
-    Работает со скаляром и с массивом. При h > 1 одна из сторон сжимается
-    относительно другой; знак k задаёт, какая именно:
-      - k > 0: сжимается ПРАВАЯ (положительная) сторона;
-      - k < 0: сжимается ЛЕВАЯ (отрицательная) сторона.
-    При h = 1 возвращает x без искажения.
-    """
-    return x / (1.0 + (h - 1.0) * sigmoid(x, k))
+def phi(z: float, h: float, beta: float) -> float:
+    """Ядро мягкого штрафа Φ(z, h, β) = exp(−g(z, h, β)² / 2) ∈ (0, 1]."""
+    gv = g(z, h, beta)
+    return math.exp(-(gv * gv) / 2.0)
 
 
-# ---------------------------------------------------------------------------
-# Основное ядро
-# ---------------------------------------------------------------------------
+# ── Покомпонентные оценки и Q ────────────────────────────────────────────
 
-def q_kernel(
-    z: float,
-    shape: str = "gaussian",
-    h: float = 2.0,
-    k: float = 3.0,
-) -> float:
-    """Мягкое ядро штрафа для нормализованного отклонения z.
-
-    Args:
-        z: z-отклонение (нормализованное).
-        shape: 'gaussian' — симметричная гауссиана exp(-z²/2);
-               'gaussian_asymmetric' — то же, но с предварительным g_funk(z, h, k),
-               что даёт разную «крутизну» падения q(z) на левой и правой стороне
-               относительно z=0.
-        h, k: параметры g_funk (учитываются только при shape='gaussian_asymmetric').
-
-    Returns:
-        q ∈ (0, 1], где 1 достигается при z=0 (центр распределения OA).
-    """
-    if shape == "gaussian_asymmetric":
-        z = g_funk(z, h=h, k=k)
-    elif shape != "gaussian":
-        raise ValueError(f"Unknown shape: {shape!r}")
-    return math.exp(-(z ** 2) / 2.0)
-
-
-# ---------------------------------------------------------------------------
-# Сборка Q_inf через режимы
-# ---------------------------------------------------------------------------
-
-# Канонические веса диссертации — равные 0.25 ×4 (см. docs/decisions.md ADR-0002).
-# Историческая рукописная baseline-развесовка (0.35/0.30/0.10/0.25) больше НЕ
-# используется. Активный путь (KGS/src/diagnostics.compute_q_inf) и так передаёт
-# веса явно; эти дефолты выровнены, чтобы прямые вызовы compute_q_inf_* не давали
-# иной (неканонической) Q. q_inf == Q (reference-independent quality metric).
-Q_ALPHA = 0.25
-Q_BETA  = 0.25
-Q_GAMMA = 0.25
-Q_DELTA = 0.25
-
-
-def compute_q_inf_symmetric(
+def component_scores(
     z_lex: float, z_sem: float, z_comp: float,
-    alpha: float = Q_ALPHA, beta: float = Q_BETA,
-    gamma: float = Q_GAMMA, delta: float = Q_DELTA,
-) -> float:
-    """Симметричная Q_inf (baseline из рукописи диссертации).
-
-    Q_inf = α·exp(-z_sem²/2) + β·exp(-z_lex²/2)
-          + γ·exp(-(z_lex−z_sem)²/2) + δ·exp(-z_comp²/2)
-    """
-    q_sem   = q_kernel(z_sem)
-    q_lex   = q_kernel(z_lex)
-    q_align = q_kernel(z_lex - z_sem)
-    q_comp  = q_kernel(z_comp)
-    return alpha*q_sem + beta*q_lex + gamma*q_align + delta*q_comp
-
-
-# Параметры асимметрии: h управляет силой сжатия, знак k — стороной.
-# k > 0  → сжимается правая (положительная) сторона
-# k < 0  → сжимается левая  (отрицательная) сторона
-ASYM_SEM_H   = 2.0
-ASYM_COMP_H  = 1.5
-ASYM_ALIGN_H = 2.0
-
-ASYM_SEM_B   =  3.0   # softens high z_sem (богатая семантика — мягче штраф)
-ASYM_COMP_B  =  3.0   # softens high z_comp (длинный реферат — мягче штраф)
-ASYM_ALIGN_B = -3.0   # softens negative (z_lex − z_sem) (качественный парафраз)
+    h_lex: float, h_sem: float, h_comp: float, beta: float,
+) -> dict[str, float]:
+    """q_lex, q_sem, q_comp, q_align (бриф §2)."""
+    g_lex = g(z_lex, h_lex, beta)
+    g_sem = g(z_sem, h_sem, beta)
+    q_align = math.exp(-((g_lex - g_sem) ** 2) / 2.0)
+    return {
+        "q_lex": math.exp(-(g_lex ** 2) / 2.0),
+        "q_sem": math.exp(-(g_sem ** 2) / 2.0),
+        "q_comp": phi(z_comp, h_comp, beta),
+        "q_align": q_align,
+    }
 
 
-def compute_q_inf_asymmetric(
+def combine_q(q_lex: float, q_sem: float, q_comp: float, q_align: float) -> float:
+    """Q = ¼·(q_lex + q_sem + q_comp + q_align)."""
+    return WEIGHT * (q_lex + q_sem + q_comp + q_align)
+
+
+def quality(
     z_lex: float, z_sem: float, z_comp: float,
-    alpha: float = Q_ALPHA, beta: float = Q_BETA,
-    gamma: float = Q_GAMMA, delta: float = Q_DELTA,
-) -> float:
-    """Асимметричная Q_inf (новый основной вариант).
+    h_lex: float, h_sem: float, h_comp: float, beta: float,
+) -> tuple[float, dict[str, float]]:
+    """Удобный обёртка: вернуть (Q, компоненты)."""
+    comp = component_scores(z_lex, z_sem, z_comp, h_lex, h_sem, h_comp, beta)
+    q = combine_q(comp["q_lex"], comp["q_sem"], comp["q_comp"], comp["q_align"])
+    return q, comp
 
-    - q_sem:   gaussian_asymmetric, ASYM_SEM_*  (высокий z_sem мягче, низкий — жёстче)
-    - q_lex:   симметричный гаусс (и копирование, и полный парафраз — плохо)
-    - q_align: gaussian_asymmetric, ASYM_ALIGN_* (z_lex>z_sem — копирующий паттерн жёстче)
-    - q_comp:  gaussian_asymmetric, ASYM_COMP_*  (длинный реферат мягче короткого)
+
+# ── Пороги: корни Φ(z, h, β) = q_thr ─────────────────────────────────────
+
+def _solve_g(h: float, beta: float, target: float, max_expand: int = 60) -> float:
+    """Найти z, при котором g(z, h, β) = target. g монотонна по z (h≥1, β>0)."""
+    f = lambda z: g(z, h, beta) - target  # noqa: E731
+    if target >= 0.0:
+        a, b = 0.0, 1.0
+        for _ in range(max_expand):
+            if f(b) >= 0.0:
+                break
+            b *= 2.0
+        else:
+            raise ValueError("не удалось локализовать положительный корень g(z)=target")
+        return brentq(f, a, b)
+    a, b = -1.0, 0.0
+    for _ in range(max_expand):
+        if f(a) <= 0.0:
+            break
+        a *= 2.0
+    else:
+        raise ValueError("не удалось локализовать отрицательный корень g(z)=target")
+    return brentq(f, a, b)
+
+
+def solve_nu_bounds(h: float, beta: float, q_thr: float) -> tuple[float, float]:
+    """Два корня Φ(z, h, β) = q_thr → (ν_lo, ν_hi), положительные величины.
+
+    Возвращает (ν_lo, ν_hi): отрицательный корень = −ν_lo, положительный = +ν_hi.
+    При h=1 (симметрично) ν_lo == ν_hi.
     """
-    q_sem   = q_kernel(z_sem,         shape="gaussian_asymmetric",
-                       h=ASYM_SEM_H,   k=ASYM_SEM_B)
-    q_lex   = q_kernel(z_lex,         shape="gaussian")
-    q_align = q_kernel(z_lex - z_sem, shape="gaussian_asymmetric",
-                       h=ASYM_ALIGN_H, k=ASYM_ALIGN_B)
-    q_comp  = q_kernel(z_comp,        shape="gaussian_asymmetric",
-                       h=ASYM_COMP_H,  k=ASYM_COMP_B)
-    return alpha*q_sem + beta*q_lex + gamma*q_align + delta*q_comp
+    if not (0.0 < q_thr <= 1.0):
+        raise ValueError(f"q_thr должен быть в (0, 1], получено {q_thr}")
+    if q_thr >= 1.0:
+        return (0.0, 0.0)
+    # Φ = q_thr ⟺ |g| = sqrt(−2·ln q_thr)
+    target_g = math.sqrt(-2.0 * math.log(q_thr))
+    pos_root = _solve_g(h, beta, +target_g)
+    neg_root = _solve_g(h, beta, -target_g)
+    return (-neg_root, pos_root)
 
 
-# ---------------------------------------------------------------------------
-# Высокоуровневые шорткаты для Q_inf
-# ---------------------------------------------------------------------------
+# ── Классификация ────────────────────────────────────────────────────────
 
-def q_sem_asymmetric(z_sem: float) -> float:
-    """Семантическая типичность: асимметричный гаусс, мягче на высоких z_sem."""
-    return q_kernel(z_sem, shape="gaussian_asymmetric",
-                    h=ASYM_SEM_H, k=ASYM_SEM_B)
+def classify(
+    z_lex: float, z_sem: float, z_comp: float,
+    nu: dict[str, dict[str, float]],
+) -> str:
+    """Приоритетная классификация κ(z) → один из c1…c7 (таблица в docstring модуля).
 
-
-def q_lex_symmetric(z_lex: float) -> float:
-    """Лексическая типичность: симметричный гаусс."""
-    return q_kernel(z_lex, shape="gaussian")
-
-
-def q_comp_asymmetric(z_comp: float, h: float = ASYM_COMP_H,
-                      k: float = ASYM_COMP_B) -> float:
-    """Типичность сжатия: асимметрия, длинный реферат штрафуется мягче короткого."""
-    return q_kernel(z_comp, shape="gaussian_asymmetric", h=h, k=k)
-
-
-def q_align_asymmetric(z_lex: float, z_sem: float) -> float:
-    """Согласованность: копирующий паттерн (z_lex>z_sem) штрафуется жёстче парафраза."""
-    return q_kernel(z_lex - z_sem, shape="gaussian_asymmetric",
-                    h=ASYM_ALIGN_H, k=ASYM_ALIGN_B)
-
-
-def q_align_symmetric(z_lex: float, z_sem: float) -> float:
-    """Согласованность лекс./сем. профилей, симметричный вариант (baseline)."""
-    return q_kernel(z_lex - z_sem, shape="gaussian")
-
-
-# ---------------------------------------------------------------------------
-# Self-tests
-# ---------------------------------------------------------------------------
-
-if __name__ == "__main__":
-    # Базовая симметричная гауссиана
-    assert abs(q_kernel(0.0) - 1.0) < 1e-9
-    assert abs(q_kernel(2.0) - math.exp(-2)) < 1e-9
-    assert abs(q_kernel(-2.0) - math.exp(-2)) < 1e-9
-    print("OK: симметричная гауссиана — q(0)=1, q(±2)=exp(-2)")
-
-    # g_funk: h=1 тождественен, h>1 сжимает одну из сторон
-    assert abs(g_funk( 2.0, h=1.0) - 2.0) < 1e-9
-    assert abs(g_funk(-2.0, h=1.0) - (-2.0)) < 1e-9
-    pos = g_funk( 2.0, h=2.0, k=2.0)
-    neg = g_funk(-2.0, h=2.0, k=2.0)
-    assert abs(pos) < 2.0 and abs(neg) < 2.0
-    assert abs(neg) > abs(pos), "k>0 → отрицательная сторона должна остаться сильнее"
-    print(f"OK: g_funk k>0 — g(+2)={pos:.4f}, g(-2)={neg:.4f}")
-
-    # k<0 переключает асимметрию на левую сторону
-    pos_neg_k = g_funk( 2.0, h=2.0, k=-2.0)
-    neg_neg_k = g_funk(-2.0, h=2.0, k=-2.0)
-    assert abs(pos_neg_k) > abs(neg_neg_k), "k<0 → положительная сторона жёстче"
-    print(f"OK: g_funk k<0 — g(+2)={pos_neg_k:.4f}, g(-2)={neg_neg_k:.4f}")
-
-    # Векторизованные sigmoid/g_funk
-    arr = np.array([-2.0, -0.5, 0.0, 0.5, 2.0])
-    sig_vec = sigmoid(arr, k=2.0)
-    sig_scalar = np.array([sigmoid(float(v), k=2.0) for v in arr])
-    assert np.allclose(sig_vec, sig_scalar)
-    g_vec = g_funk(arr, h=2.0, k=2.0)
-    g_scalar = np.array([g_funk(float(v), h=2.0, k=2.0) for v in arr])
-    assert np.allclose(g_vec, g_scalar)
-    print("OK: vec sigmoid/g_funk эквивалентны скалярным")
-
-    # q_comp_asymmetric: длинный мягче короткого
-    v_pos = q_comp_asymmetric( 2.0)
-    v_neg = q_comp_asymmetric(-2.0)
-    assert v_pos > v_neg, "длинный реферат (z_comp>0) должен штрафоваться мягче короткого"
-    print(f"OK: q_comp_asymmetric — q(+2)={v_pos:.4f} > q(-2)={v_neg:.4f}")
-
-    # q_align_asymmetric: парафраз мягче копирования (но оба штрафуются)
-    v_copy = q_align_asymmetric(z_lex=2.0, z_sem=0.0)   # z_lex - z_sem = +2 (copy)
-    v_para = q_align_asymmetric(z_lex=0.0, z_sem=2.0)   # z_lex - z_sem = -2 (paraphrase)
-    assert 0.0 < v_copy < v_para < 1.0, \
-        f"парафраз должен быть мягче копирования: copy={v_copy:.4f}, para={v_para:.4f}"
-    print(f"OK: q_align_asymmetric — copy={v_copy:.4f} < para={v_para:.4f} (оба < 1)")
-
-    # q_sem_asymmetric: высокий z_sem мягче низкого (но оба штрафуются)
-    v_high = q_sem_asymmetric( 2.0)
-    v_low  = q_sem_asymmetric(-2.0)
-    assert v_low < v_high < 1.0, \
-        f"низкий z_sem жёстче, оба < 1: low={v_low:.4f}, high={v_high:.4f}"
-    print(f"OK: q_sem_asymmetric — low={v_low:.4f} < high={v_high:.4f} (оба < 1)")
-
-    # Q_inf на эталоне
-    Q_perfect_sym  = compute_q_inf_symmetric(0.0, 0.0, 0.0)
-    Q_perfect_asym = compute_q_inf_asymmetric(0.0, 0.0, 0.0)
-    assert abs(Q_perfect_sym  - 1.0) < 1e-9
-    assert abs(Q_perfect_asym - 1.0) < 1e-9
-    print("OK: Q_inf(0,0,0) = 1 для обоих режимов")
-
-    # Семантически богатый реферат: asym должен быть ≥ sym
-    z_lex, z_sem, z_comp = 0.2, 2.0, 0.5
-    Q_sym  = compute_q_inf_symmetric(z_lex, z_sem, z_comp)
-    Q_asym = compute_q_inf_asymmetric(z_lex, z_sem, z_comp)
-    assert Q_asym >= Q_sym - 1e-9, f"asym={Q_asym:.4f} должен быть ≥ sym={Q_sym:.4f}"
-    print(f"OK: семантически богатый реферат — sym={Q_sym:.4f}, asym={Q_asym:.4f}")
-
-    # Копирующий реферат: для информации
-    z_lex, z_sem, z_comp = 2.0, 0.2, 0.5
-    Q_sym  = compute_q_inf_symmetric(z_lex, z_sem, z_comp)
-    Q_asym = compute_q_inf_asymmetric(z_lex, z_sem, z_comp)
-    print(f"OK: копирующий реферат — sym={Q_sym:.4f}, asym={Q_asym:.4f}")
-
-    print("\n=== Все тесты q_kernel пройдены ===")
+    nu: {"lex": {"lo": .., "hi": ..}, "sem": {...}, "comp": {...}} —
+    положительные величины границ.
+    """
+    if z_comp > nu["comp"]["hi"]:
+        return "c5"
+    if z_comp < -nu["comp"]["lo"]:
+        return "c6"
+    if z_sem < -nu["sem"]["lo"]:
+        return "c3"
+    if z_lex > nu["lex"]["hi"]:
+        return "c2"
+    if z_lex < -nu["lex"]["lo"]:
+        return "c4"
+    if z_sem > nu["sem"]["hi"]:
+        return "c7"
+    return "c1"

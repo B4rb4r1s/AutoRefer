@@ -1,0 +1,626 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TSM - диагностическая оценка качества рефератов",
+    "description": "Владелец контракта /diagnose. Считает базовые метрики (ROUGE-L, BERTScore, сжатие), нормализует по калибровочному профилю, классифицирует (c1…c7) и считает метрику Q. Реализована Ф0 (каркас): /health и /profiles рабочие; /diagnose, /diagnose/from-metrics, /calibrate вернут 501 до Ф1-Ф3.",
+    "version": "0.1.0-phase0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/profiles": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Get Profiles",
+        "operationId": "get_profiles_profiles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileSummary"
+                  },
+                  "type": "array",
+                  "title": "Response Get Profiles Profiles Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/profiles/{profile_id}": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Get Profile",
+        "operationId": "get_profile_profiles__profile_id__get",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/diagnose": {
+      "post": {
+        "tags": [
+          "diagnose"
+        ],
+        "summary": "Diagnose",
+        "operationId": "diagnose_diagnose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnoseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnoseResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/diagnose/from-metrics": {
+      "post": {
+        "tags": [
+          "diagnose"
+        ],
+        "summary": "Diagnose From Metrics",
+        "operationId": "diagnose_from_metrics_diagnose_from_metrics_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnoseFromMetricsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnoseResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/calibrate": {
+      "post": {
+        "tags": [
+          "calibrate"
+        ],
+        "summary": "Calibrate Endpoint",
+        "operationId": "calibrate_endpoint_calibrate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalibrateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CalibrateRequest": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "480"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models"
+          },
+          "h_sem": {
+            "type": "number",
+            "title": "H Sem",
+            "default": 2.0
+          },
+          "h_comp": {
+            "type": "number",
+            "title": "H Comp",
+            "default": 1.5
+          },
+          "beta": {
+            "type": "number",
+            "title": "Beta",
+            "default": 2.0
+          },
+          "alpha": {
+            "type": "number",
+            "title": "Alpha",
+            "default": 20.0
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encoder"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "title": "CalibrateRequest",
+        "description": "Запуск калибровки на парах ОТ–АР, выбранных из БД (бриф §4)."
+      },
+      "CalibrateResponse": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "corpus_size": {
+            "type": "integer",
+            "title": "Corpus Size"
+          },
+          "outliers_removed": {
+            "type": "integer",
+            "title": "Outliers Removed"
+          },
+          "normality_p": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Normality P"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "corpus_size",
+          "outliers_removed",
+          "normality_p"
+        ],
+        "title": "CalibrateResponse"
+      },
+      "DiagnoseFromMetricsRequest": {
+        "properties": {
+          "s_lex": {
+            "type": "number",
+            "title": "S Lex"
+          },
+          "s_sem": {
+            "type": "number",
+            "title": "S Sem"
+          },
+          "s_comp": {
+            "type": "number",
+            "title": "S Comp"
+          },
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "s_lex",
+          "s_sem",
+          "s_comp",
+          "profile_id"
+        ],
+        "title": "DiagnoseFromMetricsRequest",
+        "description": "Для дашборда и батч-раннера: метрики уже посчитаны, пересчёта нет."
+      },
+      "DiagnoseRequest": {
+        "properties": {
+          "original_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Original Text"
+          },
+          "summary_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Summary Text"
+          },
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Id"
+          },
+          "abstract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_text",
+          "summary_text",
+          "profile_id"
+        ],
+        "title": "DiagnoseRequest",
+        "description": "Основной путь: TSM сам считает базовые метрики, нормализует, классифицирует.\n\npublication_id + abstract_id — необязательны. Если переданы ОБА — метрики\nпишутся в similarity_metrics (FK). Иначе диагноз считается в памяти и не\nзаписывается (см. бриф §6 и решение Ф0)."
+      },
+      "DiagnoseResponse": {
+        "properties": {
+          "z": {
+            "$ref": "#/components/schemas/ZScores"
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "c1",
+              "c2",
+              "c3",
+              "c4",
+              "c5",
+              "c6",
+              "c7"
+            ],
+            "title": "Class"
+          },
+          "q": {
+            "type": "number",
+            "title": "Q"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RawMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "z",
+          "class",
+          "q"
+        ],
+        "title": "DiagnoseResponse",
+        "description": "Выход диагностики. Поле `class` сериализуется через алиас."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "profiles_count": {
+            "type": "integer",
+            "title": "Profiles Count"
+          },
+          "db": {
+            "type": "string",
+            "title": "Db"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "profiles_count",
+          "db"
+        ],
+        "title": "HealthResponse"
+      },
+      "ProfileSummary": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encoder"
+          },
+          "corpus_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corpus Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id"
+        ],
+        "title": "ProfileSummary"
+      },
+      "RawMetrics": {
+        "properties": {
+          "lex": {
+            "type": "number",
+            "title": "Lex"
+          },
+          "sem": {
+            "type": "number",
+            "title": "Sem"
+          },
+          "comp": {
+            "type": "number",
+            "title": "Comp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lex",
+          "sem",
+          "comp"
+        ],
+        "title": "RawMetrics",
+        "description": "Сырые базовые метрики (для прозрачности)."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "ZScores": {
+        "properties": {
+          "lex": {
+            "type": "number",
+            "title": "Lex"
+          },
+          "sem": {
+            "type": "number",
+            "title": "Sem"
+          },
+          "comp": {
+            "type": "number",
+            "title": "Comp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lex",
+          "sem",
+          "comp"
+        ],
+        "title": "ZScores",
+        "description": "z-отклонения относительно калибровочного профиля."
+      }
+    }
+  }
+}
