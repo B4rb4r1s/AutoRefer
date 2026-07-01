@@ -1,11 +1,12 @@
 """policy.py — корректирующая политика π и clamping в Θ (бриф §4).
 
-Ф0: рабочая таблица «класс → действие» (данные, бриф §4) и рабочий
-``clamp_theta`` (гарантия θ_t ∈ Θ при любой траектории). Тело адаптивной
-``apply_policy`` (шаг Δk от |z|, учёт истории классов, сброс c7 в θ_safe) — Ф3
-(перенос логики из `.old/KGS/src/prompt_library.py: apply_policy`).
-
-KGS использует КЛАСС как сигнал; сам класс/Q/z считает TSM.
+KGS использует КЛАСС (c1…c7 от TSM) как сигнал; сам класс/Q/z считает TSM.
+`apply_policy` реализует ψ(θ, π(c)) — таблицу «класс → действие» с механизмами
+устойчивости (адаптивный шаг Δk от |z|, учёт истории классов: осцилляция →
+смягчение, застой → смена дополнительного параметра, сброс c7 в θ_safe). Любое
+изменение θ проходит через `clamp_theta` (гарантия θ_t ∈ Θ). Логика — перенос из
+`.old/KGS/src/prompt_library.py: apply_policy` под новый θ, реестры и строковые
+классы. Математики метрики здесь нет.
 """
 
 from __future__ import annotations
@@ -26,6 +27,20 @@ POLICY_ACTIONS: dict[str, str] = {
     "c7": "сброс θ в безопасный профиль θ_safe; при повторе — сменить формат",
 }
 
+# Параметры адаптивных шагов (перенос из .old).
+_DELTA_K_BASE = 5
+_DELTA_K_MIN, _DELTA_K_MAX = 2, 10
+_DELTA_TAU_BASE = 0.2
+_DELTA_TAU_MIN, _DELTA_TAU_MAX = 0.05, 0.3
+_DW_BASE_FRACTION = 0.15
+_DW_MIN = 5
+_BUMP_FRACTION = 0.10
+# Пары классов, между которыми политика склонна «пинг-понговать» (смягчаем шаг).
+_OSC_PAIRS = {("c2", "c3"), ("c3", "c2"), ("c2", "c4"), ("c4", "c2"),
+              ("c5", "c6"), ("c6", "c5")}
+# Цепочка форматов для ротации при повторном c7.
+_C7_CHAIN = ["FMT_LIST", "FMT_INSTRUCTION", "FMT_WEIGHTED", "FMT_GLOSSARY", "FMT_VERBATIM"]
+
 
 def safe_theta() -> Theta:
     """θ_safe — безопасный профиль для сброса при c7 (бриф §4)."""
@@ -38,30 +53,59 @@ def safe_theta() -> Theta:
     )
 
 
+def _target_corridor() -> tuple[int, int]:
+    """Границы коридора s вокруг стартовой цели s0 (бриф §2)."""
+    lo = max(int(settings.s0 * settings.target_words_min_factor),
+             settings.target_words_floor)
+    hi = int(settings.s0 * settings.target_words_max_factor)
+    return lo, max(lo, hi)
+
+
+def _clamp_k(k: float) -> int:
+    return min(settings.k_max, max(settings.k_min, int(round(k))))
+
+
+def _clamp_tau(tau: float) -> float:
+    return min(settings.tau_max, max(settings.tau_min, float(tau)))
+
+
+def _clamp_target(s: Optional[int]) -> Optional[int]:
+    if s is None:
+        return None
+    lo, hi = _target_corridor()
+    return min(hi, max(lo, int(s)))
+
+
 def clamp_theta(theta: Theta) -> Theta:
     """Ограничение θ допустимыми границами Θ (clamping, бриф §2).
 
-    Гарантирует k ∈ [k_min, k_max], τ ∈ [tau_min, tau_max] и, если задана,
-    s в коридоре [max(0.5·s0, floor), 2·s0]. instruction/fmt валидируются
-    схемой Theta. Возвращает НОВЫЙ Theta (исходный не мутируется).
+    k ∈ [k_min, k_max], τ ∈ [tau_min, tau_max], s (если задана) — в коридоре
+    [max(0.5·s0, floor), 2·s0]. instruction/fmt валидируются схемой Theta.
+    Возвращает НОВЫЙ Theta.
     """
-    k = min(settings.k_max, max(settings.k_min, theta.k))
-    tau = min(settings.tau_max, max(settings.tau_min, theta.temperature))
-    s = theta.target_words
-    if s is not None:
-        lo = max(int(settings.s0 * settings.target_words_min_factor),
-                 settings.target_words_floor)
-        hi = int(settings.s0 * settings.target_words_max_factor)
-        if hi < lo:
-            hi = lo
-        s = min(hi, max(lo, s))
     return Theta(
         instruction=theta.instruction,
         fmt=theta.fmt,
-        k=k,
-        temperature=tau,
-        target_words=s,
+        k=_clamp_k(theta.k),
+        temperature=_clamp_tau(theta.temperature),
+        target_words=_clamp_target(theta.target_words),
     )
+
+
+def _delta_k(z: float) -> int:
+    """Адаптивный Δk ∝ |z|, в [2, 10]."""
+    return max(_DELTA_K_MIN, min(round(_DELTA_K_BASE * abs(z)), _DELTA_K_MAX))
+
+
+def _delta_tau(z: float) -> float:
+    """Адаптивный Δτ ∝ min(|z|, 2), в [0.05, 0.3]."""
+    return max(_DELTA_TAU_MIN, min(_DELTA_TAU_BASE * min(abs(z), 2.0), _DELTA_TAU_MAX))
+
+
+def _delta_w(z: float) -> int:
+    """Адаптивный Δw ∝ стартовой цели s0 и |z|."""
+    dw_base = max(_DW_MIN, int(settings.s0 * _DW_BASE_FRACTION))
+    return round(dw_base * min(abs(z), 2.0))
 
 
 def apply_policy(
@@ -70,10 +114,90 @@ def apply_policy(
     z: ZScores,
     class_history: Optional[List[str]] = None,
 ) -> Theta:
-    """ψ(θ, π(c)) — новая θ по классу c с механизмами устойчивости (Ф3).
+    """ψ(θ, π(c)) — новая θ по классу c с механизмами устойчивости (бриф §4).
 
-    Ф3: адаптивный шаг Δk (растёт с |z|), учёт истории классов (осцилляция →
-    смягчение, застой → смена доп. параметра), сброс c7 в θ_safe. Результат
-    обязан проходить clamp_theta.
+    class_history — классы предыдущих итераций (для детекции осцилляции/застоя).
+    Результат гарантированно в Θ (через clamp_theta).
     """
-    raise NotImplementedError("Адаптивная политика π — Ф3")
+    if diag_class == "c1":
+        return theta  # целевая зона — контур останавливается снаружи
+
+    prev = class_history[-1] if class_history else None
+    oscillating = prev is not None and (prev, diag_class) in _OSC_PAIRS
+    stuck = prev is not None and prev == diag_class
+    _, hi = _target_corridor()
+    cur_tw = theta.target_words or settings.s0
+
+    instr, fmt = theta.instruction, theta.fmt
+    k, tau, tw = float(theta.k), theta.temperature, theta.target_words
+
+    if diag_class == "c2":  # избыточное копирование
+        instr = "INSTR_PARAPHRASE"
+        fmt = "FMT_INSTRUCTION" if (stuck and theta.fmt == "FMT_LIST") else "FMT_LIST"
+        dk, dt = _delta_k(z.lex), _delta_tau(z.lex)
+        if oscillating:
+            dk, dt = dk // 2, dt / 2
+        k = theta.k - dk
+        tau = theta.temperature + dt
+
+    elif diag_class == "c3":  # семантическая неполнота
+        instr = "INSTR_TERMS"
+        fmt = "FMT_WEIGHTED" if (stuck and theta.fmt == "FMT_GLOSSARY") else "FMT_GLOSSARY"
+        dk = _delta_k(z.sem)
+        if oscillating:
+            dk //= 2
+        k = theta.k + dk
+        tau = theta.temperature - _delta_tau(z.sem) / 2
+
+    elif diag_class == "c4":  # лексическая неполнота
+        instr = "INSTR_PRESERVE"
+        fmt = "FMT_GLOSSARY" if (stuck and theta.fmt == "FMT_VERBATIM") else "FMT_VERBATIM"
+        dk = _delta_k(z.lex)
+        if oscillating:
+            dk //= 2
+        k = theta.k + dk
+        tw = cur_tw + max(_DW_MIN, int(settings.s0 * _BUMP_FRACTION))
+        tau = theta.temperature - _delta_tau(z.lex) / 2
+
+    elif diag_class == "c5":  # информационная избыточность (слишком длинный)
+        instr = "INSTR_CONCISE"
+        dw, dk = _delta_w(z.comp), _delta_k(z.comp)
+        if oscillating:
+            dw, dk = dw // 2, dk // 2
+        tw = cur_tw - dw
+        k = theta.k - dk
+
+    elif diag_class == "c6":  # информационная недостаточность (слишком короткий)
+        instr = "INSTR_EXPAND"
+        dw, dk = _delta_w(z.comp), _delta_k(z.comp)
+        if oscillating:
+            dw, dk = dw // 2, dk // 2
+        tw = cur_tw + dw
+        k = theta.k + dk
+
+    elif diag_class == "c7":  # семантический выброс / комбинированная аномалия
+        instr = "INSTR_NEUTRAL"
+        n_c7 = sum(1 for c in (class_history or []) if c == "c7")
+        safe_same = (
+            theta.instruction == "INSTR_NEUTRAL" and theta.fmt == "FMT_LIST"
+            and theta.k == settings.k0 and abs(theta.temperature - settings.tau0) < 1e-4
+            and theta.target_words is None
+        )
+        if n_c7 == 0 and not safe_same:
+            fmt, k, tau, tw = "FMT_LIST", settings.k0, settings.tau0, None  # сброс в θ_safe
+        else:
+            idx = (n_c7 + (0 if safe_same else 1)) % len(_C7_CHAIN)
+            fmt = _C7_CHAIN[idx]
+            k = settings.k0 + 5 * ((idx % 3) - 1)          # {k0-5, k0, k0+5}
+            tau = min(0.5, settings.tau0 + 0.1 * idx)
+            tw = settings.s0
+
+    # Клампим до конструирования Theta (схема) + финальный clamp_theta (коридор s).
+    new = Theta(
+        instruction=instr,
+        fmt=fmt,
+        k=_clamp_k(k),
+        temperature=_clamp_tau(tau),
+        target_words=min(hi, tw) if tw is not None else None,
+    )
+    return clamp_theta(new)

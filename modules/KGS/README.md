@@ -25,9 +25,9 @@ src/
   tsm_client.py   # клиент TSM /diagnose + DummyTSMClient                 (реализовано)
   generator.py    # интерфейс генератора: Transformers / Ollama / Dummy   (реализовано, Ф1/Ф1.5)
   prompt.py       # шаблон T(d,K,θ), чат-шаблон, ревизия (E5)             (СКЕЛЕТ → Ф2)
-  policy.py       # π (класс→действие) + clamp в Θ; адаптивная политика    (clamp — Ф0; π — Ф3)
-  loop.py         # цикл, условия останова, best-so-far, траектория       (СКЕЛЕТ → Ф3)
-  modes.py        # пресеты E1–E5 поверх трёх флагов                      (resolve_flags — Ф0; полное — Ф4)
+  policy.py       # π (класс→действие), адаптивные шаги, clamp в Θ         (реализовано, Ф3)
+  loop.py         # цикл, условия останова, best-so-far, траектория       (реализовано, Ф3)
+  modes.py        # пресеты E1–E5 поверх трёх флагов; ResolvedRun          (resolve_flags — Ф0; полное — Ф4)
   db.py           # запись r* в abstracts (DSN-strict) + JSON-экспорт H   (реализовано)
   api.py          # FastAPI-эндпоинты                                     (реализовано)
 scripts/export_openapi.py   # выгрузка openapi.json в docs/api/

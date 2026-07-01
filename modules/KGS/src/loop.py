@@ -1,21 +1,29 @@
-"""loop.py — итерационный цикл с обратной связью (бриф §4). СКЕЛЕТ → Ф3.
+"""loop.py — итерационный цикл с обратной связью (бриф §4).
 
-Один алгоритм на все режимы (E1–E5) выбором параметров. На каждой итерации:
+Один алгоритм на все режимы (E1–E5) выбором параметров (ResolvedRun). На каждой
+итерации:
   1. p_t = T(d, K, θ_t) → r_t от генератора (generator.generate);
   2. TSM POST /diagnose(d, r_t, profile_id) → z, class c_t, Q_t;
   3. запись (r_t, θ_t, z, c_t, Q_t, действие) в траекторию H;
   4. проверка условий завершения;
-  5. если не завершено — политика θ_{t+1} = ψ(θ_t, π(c_t)), clamp в Θ.
-Финал — best-so-far: r* = argmax_t Q_t, гарантия не-ухудшения (бриф §4).
+  5. если не завершено — политика θ_{t+1} = ψ(θ_t, π(c_t)), уже с clamp в Θ.
+Финал — best-so-far: r* = argmax_t Q_t (гарантия не-ухудшения).
 
-Тело — Ф3 (перенос логики из `.old/KGS/src/iterative_summarizer.py`, но БЕЗ
-локальных метрик: z/class/Q берутся из TSM). Проверяется на dummy-генераторе и
-dummy-TSM без GPU и без поднятого TSM.
+KGS не считает метрики: z/class/Q берутся из TSM. Флаги ResolvedRun:
+- use_keywords=False → в запрос не подаются термины (K пустой, формат не важен);
+- use_feedback=False → однопроходный режим (T_max=1, без политики);
+- revise=True → на итерациях коррекции передаётся предыдущий реферат (E5).
 """
 
 from __future__ import annotations
 
-# Канонические причины останова (бриф §4). Данные фиксируем в Ф0.
+from .config import settings
+from .policy import apply_policy
+from .prompt import build_prompt, build_revise_prompt
+from .registries import default_length_for
+from .schemas import IterateResponse, IterationRecord, Theta
+
+# Канонические причины останова (бриф §4).
 STOP_TARGET = "reached_target"      # (i)   c_t = c1
 STOP_Q_EARLY = "q_early_stop"       # (ii)  Q_t ≥ порог раннего останова
 STOP_T_MAX = "t_max_reached"        # (iii) исчерпан T_max
@@ -23,13 +31,124 @@ STOP_STAGNATION = "stagnation"      # (iv)  нет прироста max Q за �
 STOP_STUCK_THETA = "stuck_theta"    # (v)   политика не изменила θ и правки нет
 
 
-def run_loop(generator, tsm_client, resolved, settings):
-    """Прогон единого цикла для одного документа → IterateResponse (Ф3).
+def _describe_action(old: Theta, new: Theta, diag_class: str) -> str:
+    """Текстовое описание применённого действия π(c) (для траектории)."""
+    parts = [diag_class]
+    if old.instruction != new.instruction:
+        parts.append(f"ι:{old.instruction}→{new.instruction}")
+    if old.fmt != new.fmt:
+        parts.append(f"f:{old.fmt}→{new.fmt}")
+    if old.k != new.k:
+        parts.append(f"k:{old.k}→{new.k}")
+    if abs(old.temperature - new.temperature) > 1e-4:
+        parts.append(f"τ:{old.temperature:.2f}→{new.temperature:.2f}")
+    if old.target_words != new.target_words:
+        parts.append(f"s:{old.target_words}→{new.target_words}")
+    return ", ".join(parts)
+
+
+def _decoding_for(theta: Theta) -> dict:
+    """Параметры декодирования: базовые из конфига + τ и целевая длина из θ."""
+    dec = settings.decoding_params(theta.temperature)
+    dec["target_words"] = theta.target_words or default_length_for(theta.instruction)
+    return dec
+
+
+def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
+    """Прогон единого цикла для одного документа → IterateResponse (бриф §4).
 
     Args:
         generator: объект с методом generate(messages, decoding) (изоляция LLM);
         tsm_client: клиент TSM /diagnose (единственный источник z/class/Q);
-        resolved: разрешённая конфигурация запуска (modes.resolve_run_config);
-        settings: конфиг (границы Θ, T_max, окно стагнации).
+        run: ResolvedRun — разрешённая конфигурация запуска;
+        settings: конфиг (границы Θ, окно стагнации, порог раннего останова).
     """
-    raise NotImplementedError("Итерационный цикл — Ф3")
+    theta = run.theta0
+    keywords = run.keywords if run.use_keywords else []
+    t_max = run.t_max if run.use_feedback else 1
+
+    trajectory: list[IterationRecord] = []
+    class_history: list[str] = []
+    best_q, best_idx = -1.0, 0
+    stop_reason: str | None = None
+    prev_summary: str | None = None
+
+    for t in range(t_max):
+        # 1. Запрос и генерация (ревизия E5 передаёт предыдущий реферат).
+        if run.revise and prev_summary is not None:
+            messages = build_revise_prompt(theta, run.original_text, keywords, prev_summary)
+        else:
+            messages = build_prompt(theta, run.original_text, keywords)
+        summary = generator.generate(messages, _decoding_for(theta))
+
+        # 2. Диагностика в TSM (единственный источник метрики).
+        diag = tsm_client.diagnose(run.original_text, summary, run.profile_id)
+
+        # 3. Запись итерации в траекторию H.
+        record = IterationRecord(
+            iteration=t, theta=theta, summary_text=summary,
+            z=diag.z, diag_class=diag.diag_class, q=diag.q,
+        )
+        trajectory.append(record)
+        class_history.append(diag.diag_class)
+        if diag.q > best_q:
+            best_q, best_idx = diag.q, t
+
+        # 4. Условия завершения (любое).
+        if diag.diag_class == "c1":
+            stop_reason = STOP_TARGET
+            break
+        if settings.q_early_stop is not None and diag.q >= settings.q_early_stop:
+            stop_reason = STOP_Q_EARLY
+            break
+        if t >= t_max - 1:
+            stop_reason = STOP_T_MAX
+            break
+        if t >= settings.stagnation_window:
+            recent = max(r.q for r in trajectory[-settings.stagnation_window:])
+            older = max(r.q for r in trajectory[:-settings.stagnation_window])
+            if recent - older < settings.stagnation_eps:
+                stop_reason = STOP_STAGNATION
+                break
+
+        # 5. Политика: θ_{t+1} = ψ(θ_t, π(c_t)) (уже с clamp в Θ).
+        new_theta = apply_policy(theta, diag.diag_class, diag.z, class_history)
+        record.action = _describe_action(theta, new_theta, diag.diag_class)
+
+        # (v) Вырожденный шаг: политика не изменила θ и правки не будет.
+        # В режиме ревизии даже при том же θ запрос иной (модель видит черновик),
+        # поэтому stuck не срабатывает.
+        if new_theta.model_dump() == theta.model_dump() and not run.revise:
+            stop_reason = STOP_STUCK_THETA
+            record.action += " [θ не изменилась → останов]"
+            break
+
+        theta = new_theta
+        prev_summary = summary if run.revise else None
+
+    if stop_reason is None:
+        stop_reason = STOP_T_MAX
+    best = trajectory[best_idx]
+    reached = trajectory[-1].diag_class == "c1"
+
+    return IterateResponse(
+        best_summary=best.summary_text,
+        best_q=best_q,
+        best_iteration=best_idx,
+        total_iterations=len(trajectory),
+        reached_target=reached,
+        stop_reason=stop_reason,
+        trajectory=trajectory,
+        resolved={
+            "mode": run.mode,
+            "use_keywords": run.use_keywords,
+            "use_feedback": run.use_feedback,
+            "revise": run.revise,
+            "t_max": t_max,
+            "theta0": run.theta0.model_dump(),
+            "model": getattr(generator, "id", None),
+            "backend": getattr(generator, "backend", None),
+            "q_early_stop": settings.q_early_stop,
+        },
+        model=getattr(generator, "id", "unknown"),
+    )

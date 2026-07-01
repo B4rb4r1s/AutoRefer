@@ -12,7 +12,32 @@ E1–E5 — это ШАБЛОНЫ (версии конфигурации) над
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
+
+from .schemas import Theta
+
+
+@dataclass
+class ResolvedRun:
+    """Разрешённая конфигурация одного запуска цикла (вход loop.run_loop).
+
+    Пресет E1–E5 и/или ручные флаги уже сведены к трём булевым; θ0, t_max, модель
+    и профиль — конкретные значения. Строится в `resolve_run_config` (Ф4) либо
+    вручную (тесты цикла Ф3).
+    """
+    original_text: str
+    profile_id: str
+    theta0: Theta
+    t_max: int
+    use_keywords: bool
+    use_feedback: bool
+    revise: bool
+    keywords: List[str] = field(default_factory=list)
+    model_id: Optional[str] = None
+    publication_id: Optional[int] = None
+    mode: Optional[str] = None       # для отчёта resolved (если запуск по пресету)
+
 
 # Таблица бриф §5: режим → (use_keywords, use_feedback, revise).
 MODE_PRESETS: dict[str, dict] = {

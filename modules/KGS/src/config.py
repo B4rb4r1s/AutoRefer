@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     t_max: int = 5
     stagnation_window: int = 3
     stagnation_eps: float = 0.01
+    # Порог раннего останова по Q (бриф §4, условие ii). В идеале берётся из
+    # калибровочного профиля TSM (напр. 90-й перцентиль Q) и передаётся порталом;
+    # None → условие раннего останова по Q отключено (полагаемся на c1/T_max/…).
+    q_early_stop: Optional[float] = None
 
     # ── Область Θ вектора θ=(k,f,ι,τ,s) (бриф §2) ───────────────────────
     k_min: int = 5

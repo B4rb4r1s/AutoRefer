@@ -5,6 +5,19 @@
 
 ## 2026-07-01
 
+### KGS · Ф3 — политика π и итерационный цикл
+- **Реализован** `modules/KGS/src/policy.py`: `apply_policy` — таблица c1…c7 →
+  действие (§4) с адаптивным Δk∝|z| и механизмами устойчивости (осцилляция →
+  смягчение, застой → смена формата, c7 → сброс/ротация). Всё через `clamp_theta`.
+- **Реализован** `modules/KGS/src/loop.py`: `run_loop` — единый цикл
+  (build_prompt→generate→TSM `/diagnose`→траектория H→останов→политика),
+  **best-so-far** r*, условия останова (c1/ранний Q/T_max/стагнация/stuck-θ),
+  флаги use_keywords/use_feedback/revise (E5). z/class/Q — только от TSM.
+- **`modes.py`:** `ResolvedRun` (вход цикла); `config.q_early_stop`.
+- **Тесты:** `test_policy.py` **12/12**, `test_loop.py` **8/8** (на
+  DummyGenerator + управляемой заглушке TSM). Регрессия всех суит **54/54**.
+- `api` version `0.1.4-phase3` (`/iterate`,`/summarize` пока 501 — сборка в Ф5).
+
 ### KGS · Ф2 — шаблон запроса T(d,K,θ)
 - **Реализован** `modules/KGS/src/prompt.py` (бриф §2): `build_prompt(θ,d,K)` →
   `[system, user]` (система = инструкция ι из реестра; пользователь = целевая
