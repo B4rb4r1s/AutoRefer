@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KGS — реферирование</title>
+  <style>
+    :root { --bg:#0f1216; --card:#191d24; --line:#2a2f3a; --fg:#e6e9ef; --mut:#9aa4b2; --acc:#4c8bf5; --best:#1e2d1e; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
+    .wrap { max-width: 940px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { color:var(--mut); font-size:13px; margin-bottom:20px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+    label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
+    textarea, input, select { width:100%; background:#0d1015; color:var(--fg); border:1px solid var(--line);
+      border-radius:8px; padding:9px 10px; font: inherit; }
+    textarea { min-height:150px; resize:vertical; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > div { flex:1; min-width:150px; }
+    button { margin-top:16px; background:var(--acc); color:#fff; border:0; border-radius:8px; padding:11px 20px;
+      font:inherit; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.55; cursor:default; }
+    #status { margin-left:12px; color:var(--mut); font-size:13px; }
+    #error { color:#ff8080; }
+    .summary { white-space:pre-wrap; background:#0d1015; border:1px solid var(--line); border-radius:8px; padding:14px; }
+    .meta { color:var(--mut); font-size:13px; margin:8px 0 14px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { color:var(--mut); font-weight:600; }
+    tr.best td { background:var(--best); }
+    .pill { display:inline-block; padding:1px 8px; border:1px solid var(--line); border-radius:20px; font-size:12px; }
+    [hidden] { display:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>KGS — итерационное реферирование</h1>
+    <div class="sub" id="health">…</div>
+
+    <div class="card">
+      <label for="text">Текст статьи</label>
+      <textarea id="text" placeholder="Вставьте текст научной статьи…"></textarea>
+
+      <label for="kw">Ключевые термины (через запятую; обычно передаёт portal)</label>
+      <input id="kw" placeholder="метод, результат, данные">
+
+      <div class="row">
+        <div>
+          <label for="mode">Режим</label>
+          <select id="mode">
+            <option value="">— (по умолчанию: с КС, итерационный)</option>
+            <option value="E1">E1 — без КС, однопроходный</option>
+            <option value="E2">E2 — с КС, однопроходный</option>
+            <option value="E3">E3 — без КС, итерационный</option>
+            <option value="E4" selected>E4 — с КС, итерационный</option>
+            <option value="E5">E5 — с КС, итерационный, ревизия</option>
+          </select>
+        </div>
+        <div>
+          <label for="model">Модель</label>
+          <select id="model"></select>
+        </div>
+        <div>
+          <label for="profile">Профиль калибровки TSM</label>
+          <input id="profile" value="default">
+        </div>
+        <div>
+          <label for="tmax">T_max</label>
+          <input id="tmax" type="number" min="1" placeholder="5">
+        </div>
+      </div>
+
+      <button id="run">Реферировать</button>
+      <span id="status"></span>
+    </div>
+
+    <div class="card" id="error" hidden></div>
+
+    <div class="card" id="result" hidden>
+      <label>Реферат (best-so-far, r*)</label>
+      <div class="summary" id="summary"></div>
+      <div class="meta" id="meta"></div>
+      <label>Траектория (значения класса и Q — от TSM)</label>
+      <table id="traj">
+        <thead><tr><th>#</th><th>Класс</th><th>Q</th><th>θ (ι / f / k / τ / s)</th><th>Действие π</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+
+    async function api(url, opts) {
+      const r = await fetch(url, opts);
+      if (!r.ok) throw new Error((await r.text()) || ("HTTP " + r.status));
+      return r.json();
+    }
+
+    async function init() {
+      try {
+        const h = await api("/health");
+        $("#health").textContent =
+          `backend: ${h.backend} · модель: ${h.model} · TSM: ${h.tsm_url} · БД: ${h.db}`;
+      } catch (e) { $("#health").textContent = "сервис недоступен"; }
+      try {
+        const m = await api("/models");
+        const sel = $("#model");
+        m.models.forEach((x) => {
+          const o = document.createElement("option");
+          o.value = x.id; o.textContent = x.id + (x.loaded ? " ✓" : "");
+          sel.appendChild(o);
+        });
+        sel.value = m.default;
+      } catch (e) { /* модели опциональны */ }
+    }
+
+    const parseKw = (s) => s.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+
+    async function run() {
+      const btn = $("#run");
+      btn.disabled = true; $("#status").textContent = "Генерация…";
+      $("#result").hidden = true; $("#error").hidden = true;
+
+      const payload = {
+        original_text: $("#text").value,
+        profile_id: $("#profile").value || "default",
+        keywords: parseKw($("#kw").value),
+      };
+      if ($("#mode").value) payload.mode = $("#mode").value;
+      if ($("#model").value) payload.model = $("#model").value;
+      if ($("#tmax").value) payload.t_max = parseInt($("#tmax").value, 10);
+
+      try {
+        const r = await api("/iterate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        render(r);
+      } catch (e) {
+        $("#error").textContent = "Ошибка: " + e.message;
+        $("#error").hidden = false;
+      } finally {
+        btn.disabled = false; $("#status").textContent = "";
+      }
+    }
+
+    function render(r) {
+      $("#summary").textContent = r.best_summary;
+      $("#meta").textContent =
+        `Q* = ${r.best_q.toFixed(3)} · лучшая итерация ${r.best_iteration + 1}/${r.total_iterations}` +
+        ` · останов: ${r.stop_reason} · модель: ${r.model}`;
+      const tb = $("#traj tbody");
+      tb.innerHTML = "";
+      r.trajectory.forEach((it, i) => {
+        const tr = document.createElement("tr");
+        if (i === r.best_iteration) tr.className = "best";
+        const th = it.theta;
+        const s = th.target_words == null ? "—" : th.target_words;
+        tr.innerHTML =
+          `<td>${it.iteration + 1}</td>` +
+          `<td><span class="pill">${it["class"]}</span></td>` +
+          `<td>${it.q.toFixed(3)}</td>` +
+          `<td>${th.instruction} / ${th.fmt} / k=${th.k} / τ=${th.temperature} / s=${s}</td>` +
+          `<td>${it.action || ""}</td>`;
+        tb.appendChild(tr);
+      });
+      $("#result").hidden = false;
+    }
+
+    $("#run").addEventListener("click", run);
+    init();
+  </script>
+</body>
+</html>

@@ -157,6 +157,15 @@ def test_dummy_generator():
 _CLASSES = {"c1", "c2", "c3", "c4", "c5", "c6", "c7"}
 
 
+def test_ui_served():
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers.get("content-type", "")
+    assert "KGS" in r.text
+    # UI не засоряет OpenAPI (include_in_schema=False).
+    assert "/" not in set(app.openapi()["paths"].keys())
+
+
 def test_load_model_live():
     r = client.post("/load_model", json={"model": "dummy"})
     assert r.status_code == 200, r.text

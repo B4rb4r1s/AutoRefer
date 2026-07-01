@@ -12,9 +12,11 @@ KGS не содержит математики метрики/калибровк
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 
 from . import db
 from .config import settings
@@ -39,7 +41,7 @@ from .tsm_client import TSMError, build_tsm_client
 
 app = FastAPI(
     title="KGS — итерационное реферирование локальной LLM",
-    version="0.1.6-phase5",
+    version="0.1.7-phase6",
     description=(
         "Реферирование научных текстов локальной моделью с диагностической "
         "обратной связью от TSM (/diagnose — единственный источник метрики). "
@@ -51,6 +53,14 @@ app = FastAPI(
 # Сервис моделей (ленивая загрузка) и клиент TSM — единые на процесс.
 _gen_service = GeneratorService(settings)
 _tsm_client = build_tsm_client(settings)
+
+_WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    """Минимальный web-интерфейс (бриф §8): ввод текста → реферат + траектория."""
+    return FileResponse(_WEB_DIR / "index.html", media_type="text/html")
 
 
 # ── Служебные эндпоинты ──────────────────────────────────────────────────
