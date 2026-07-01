@@ -29,7 +29,7 @@ from .registries import FORMAT_IDS, INSTRUCTION_IDS
 
 app = FastAPI(
     title="KGS — итерационное реферирование локальной LLM",
-    version="0.1.2-phase1.5",
+    version="0.1.3-phase2",
     description=(
         "Реферирование научных текстов локальной моделью с диагностической "
         "обратной связью от TSM (/diagnose — единственный источник метрики). "

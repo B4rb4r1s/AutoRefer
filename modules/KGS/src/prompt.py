@@ -1,19 +1,72 @@
-"""prompt.py — шаблон запроса T(d, K, θ) (бриф §2). СКЕЛЕТ → Ф2.
+"""prompt.py — шаблон запроса T(d, K, θ) (бриф §2).
 
-Ф2 собирает запрос из системного сообщения (инструкция ι из реестра) и
+Собирает запрос из системного сообщения (инструкция ι из реестра) и
 пользовательского (целевая длина s, текст документа d, блок первых k терминов
-множества K в формате f), с учётом чат-шаблона конкретной модели. Режим ревизии
-(E5) дополнительно передаёт предыдущий реферат для направленной правки.
+множества K в формате f). Возвращает список чат-сообщений `[system, user]` —
+**backend-агностично**: чат-шаблон конкретной модели применяет генератор
+(Transformers через `apply_chat_template`; Ollama — на стороне сервиса).
 
-Сигнатуры зафиксированы здесь; реализация — в Ф2 (перенос логики из
-`.old/KGS/src/prompt_library.py`, без какой-либо математики метрики).
+Режим ревизии (E5): `build_revise_prompt` дополнительно передаёт предыдущий
+реферат для направленной доработки (бриф §5). Никакой математики метрики.
+Логика — перенос из `.old/KGS/src/prompt_library.py` под новый θ и реестры.
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, List
 
+from .registries import default_length_for, get_instruction, render_keywords
 from .schemas import Theta
+
+# Общая «шапка» пользовательского сообщения (однопроходная генерация).
+_USER_HEAD = (
+    "Составь реферат данной статьи объёмом приблизительно {target_words} слов. "
+    "Реферат должен быть написан на русском языке, оформлен как один связный абзац. "
+    "Не используй маркированные списки, заголовки или ссылки. Не повторяй инструкцию. "
+    "В ответе приведи только текст реферата без каких-либо вводных слов.\n\n"
+    "=====\n"
+    "Текст научной статьи:\n"
+    "{document}\n"
+    "====="
+)
+
+# Пользовательское сообщение режима ревизии (E5): правка предыдущего черновика.
+_REVISE_HEAD = (
+    "Доработай черновик реферата в соответствии с требованиями из системного "
+    "сообщения. Целевой объём итогового реферата — приблизительно {target_words} "
+    "слов. Реферат — один связный абзац на русском языке в безличном научном "
+    "стиле; без списков, заголовков и ссылок. В ответе приведи только итоговый "
+    "текст реферата без пояснений.\n\n"
+    "=====\n"
+    "Исходная научная статья:\n"
+    "{document}\n"
+    "=====\n"
+    "Черновик реферата (требует доработки):\n"
+    "{previous_summary}\n"
+    "====="
+)
+
+
+def _select_keywords(theta: Theta, keywords: List[str]) -> List[str]:
+    """Первые k терминов K (по убыванию веса). FMT_NONE → терминов нет."""
+    if theta.fmt == "FMT_NONE":
+        return []
+    return keywords[: theta.k]
+
+
+def _target_words(theta: Theta) -> int:
+    """Целевая длина s: из θ, иначе дефолт инструкции (бриф §2)."""
+    return theta.target_words or default_length_for(theta.instruction)
+
+
+def _messages(system: str, user_head: str, keywords_block: str, **fmt) -> List[Dict[str, str]]:
+    user = user_head.format(**fmt)
+    if keywords_block:
+        user = f"{user}\n\n{keywords_block}"
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
 
 
 def build_prompt(
@@ -21,8 +74,15 @@ def build_prompt(
     document: str,
     keywords: List[str],
 ) -> List[Dict[str, str]]:
-    """T(d, K, θ) → чат-сообщения [system, user] (Ф2)."""
-    raise NotImplementedError("Сборка запроса T(d,K,θ) — Ф2")
+    """T(d, K, θ) → чат-сообщения [system, user] (однопроходная генерация)."""
+    keywords_block = render_keywords(theta.fmt, _select_keywords(theta, keywords))
+    return _messages(
+        system=get_instruction(theta.instruction),
+        user_head=_USER_HEAD,
+        keywords_block=keywords_block,
+        target_words=_target_words(theta),
+        document=document,
+    )
 
 
 def build_revise_prompt(
@@ -31,5 +91,15 @@ def build_revise_prompt(
     keywords: List[str],
     previous_summary: str,
 ) -> List[Dict[str, str]]:
-    """Запрос режима ревизии (E5): правка предыдущего реферата (Ф2)."""
-    raise NotImplementedError("Сборка запроса ревизии (E5) — Ф2")
+    """Запрос режима ревизии (E5): правка предыдущего реферата (бриф §5)."""
+    if not previous_summary or not previous_summary.strip():
+        raise ValueError("previous_summary не должен быть пустым в режиме ревизии")
+    keywords_block = render_keywords(theta.fmt, _select_keywords(theta, keywords))
+    return _messages(
+        system=get_instruction(theta.instruction),
+        user_head=_REVISE_HEAD,
+        keywords_block=keywords_block,
+        target_words=_target_words(theta),
+        document=document,
+        previous_summary=previous_summary,
+    )
