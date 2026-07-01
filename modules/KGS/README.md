@@ -27,7 +27,7 @@ src/
   prompt.py       # шаблон T(d,K,θ), чат-шаблон, ревизия (E5)             (СКЕЛЕТ → Ф2)
   policy.py       # π (класс→действие), адаптивные шаги, clamp в Θ         (реализовано, Ф3)
   loop.py         # цикл, условия останова, best-so-far, траектория       (реализовано, Ф3)
-  modes.py        # пресеты E1–E5 поверх трёх флагов; ResolvedRun          (resolve_flags — Ф0; полное — Ф4)
+  modes.py        # пресеты E1–E5 → флаги + θ0 (resolve_run_config); ResolvedRun  (реализовано, Ф4)
   db.py           # запись r* в abstracts (DSN-strict) + JSON-экспорт H   (реализовано)
   api.py          # FastAPI-эндпоинты                                     (реализовано)
 scripts/export_openapi.py   # выгрузка openapi.json в docs/api/

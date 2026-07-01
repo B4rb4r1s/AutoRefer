@@ -5,9 +5,8 @@ E1–E5 — это ШАБЛОНЫ (версии конфигурации) над
 - use_feedback — итерационный алгоритм / однопроходная генерация (T_max=1);
 - revise      — передача предыдущего реферата для направленной правки (E5).
 
-Флаги можно задавать ВРУЧНУЮ; явные значения перекрывают пресет. Это Ф0-контракт:
-`resolve_flags` — рабочая (данные + разрешение), а полный `resolve_run_config`
-(флаги + θ0 + эффективный формат + t_max) — Ф4.
+Флаги можно задавать ВРУЧНУЮ; явные значения перекрывают пресет. Единый цикл при
+этом один — меняется только конфигурация запуска (ResolvedRun).
 """
 
 from __future__ import annotations
@@ -15,7 +14,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
-from .schemas import Theta
+from .config import settings as _settings
+from .policy import clamp_theta
+from .schemas import IterateRequest, Theta
 
 
 @dataclass
@@ -75,7 +76,53 @@ def resolve_flags(
     return base["use_keywords"], base["use_feedback"], base["revise"]
 
 
-def resolve_run_config(request, settings):  # pragma: no cover — Ф4
-    """Полное разрешение запуска: флаги + θ0 (+ эффективный f по use_keywords:
-    FMT_NONE если False) + t_max. Возвращает структуру для loop.run_loop (Ф4)."""
-    raise NotImplementedError("Полное разрешение конфигурации запуска — Ф4")
+def default_theta(settings=_settings) -> Theta:
+    """Стартовый θ0 из конфига (бриф §2): (ι0, f0, k0, τ0, s=None)."""
+    return Theta(
+        instruction=settings.instruction0,
+        fmt=settings.fmt0,
+        k=settings.k0,
+        temperature=settings.tau0,
+        target_words=None,
+    )
+
+
+def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedRun:
+    """IterateRequest → ResolvedRun (бриф §5): пресет + ручные флаги + θ0 + t_max.
+
+    Правила:
+    - флаги: `resolve_flags(mode, use_keywords, use_feedback, revise)` — пресет
+      как база, явные значения перекрывают (бриф §5, уточнение заказчика);
+    - θ0: если задан в запросе — берётся как есть (клампится в Θ); иначе дефолт,
+      причём формат f выводится из use_keywords (FMT_NONE, если терминов нет,
+      иначе f0). Явно заданный θ0 уважается и не переписывается;
+    - t_max: из запроса, иначе из конфига (единый цикл сам сведёт к 1 при
+      use_feedback=False);
+    - модель/профиль/термины/publication_id — из запроса.
+    """
+    use_keywords, use_feedback, revise = resolve_flags(
+        request.mode, request.use_keywords, request.use_feedback, request.revise,
+    )
+
+    if request.theta0 is not None:
+        theta0 = clamp_theta(request.theta0)        # явный θ0 уважаем
+    else:
+        theta0 = default_theta(settings)
+        # Формат согласуем с наличием терминов: без КС — FMT_NONE.
+        theta0 = theta0.model_copy(update={
+            "fmt": settings.fmt0 if use_keywords else "FMT_NONE",
+        })
+
+    return ResolvedRun(
+        original_text=request.original_text,
+        profile_id=request.profile_id,
+        theta0=theta0,
+        t_max=request.t_max or settings.t_max,
+        use_keywords=use_keywords,
+        use_feedback=use_feedback,
+        revise=revise,
+        keywords=list(request.keywords),
+        model_id=request.model,
+        publication_id=request.publication_id,
+        mode=request.mode,
+    )
