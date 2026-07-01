@@ -13,7 +13,7 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 
 from .config import settings
-from .generator import ModelRegistry
+from .generator import GeneratorService
 from .schemas import (
     HealthResponse,
     IterateRequest,
@@ -29,7 +29,7 @@ from .registries import FORMAT_IDS, INSTRUCTION_IDS
 
 app = FastAPI(
     title="KGS — итерационное реферирование локальной LLM",
-    version="0.1.0-phase0",
+    version="0.1.1-phase1",
     description=(
         "Реферирование научных текстов локальной моделью с диагностической "
         "обратной связью от TSM (/diagnose — единственный источник метрики). "
@@ -38,15 +38,16 @@ app = FastAPI(
     ),
 )
 
-# Реестр моделей (Ф0: перечень + отметка «загружена»; реальная загрузка — Ф1).
-_registry = ModelRegistry(settings.model_name, dummy=settings.dummy)
+# Сервис моделей (Ф1): перечень + ленивая загрузка/выбор. Веса грузятся только
+# при обращении к модели (Ф5), импорт api их не тянет.
+_gen_service = GeneratorService(settings)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["service"])
 def health() -> HealthResponse:
     return HealthResponse(
         status="ok",
-        model=_registry.default_model,
+        model=_gen_service.default_model,
         dummy=settings.dummy,
         tsm_url=settings.tsm_url,
         db="configured" if settings.db_dsn else "unset",
@@ -56,8 +57,8 @@ def health() -> HealthResponse:
 @app.get("/models", response_model=ModelsResponse, tags=["models"])
 def get_models() -> ModelsResponse:
     return ModelsResponse(
-        default=_registry.default_model,
-        models=[ModelInfo(**m) for m in _registry.list()],
+        default=_gen_service.default_model,
+        models=[ModelInfo(**m) for m in _gen_service.list()],
     )
 
 

@@ -99,6 +99,22 @@ class Settings(BaseSettings):
     length_buffer_words: int = 100
     tokens_per_word: float = 2.0
 
+    # ── Загрузка модели (Ф1) ────────────────────────────────────────────
+    # Версия весов фиксируется для воспроизводимости (бриф §3). None → main.
+    revision: Optional[str] = None
+    trust_remote_code: bool = True
+    hf_token: Optional[str] = None
+
+    # ── Обработка отказов генерации (бриф §3) ───────────────────────────
+    # Пустой ответ / слишком короткий / не на целевом языке / исключение →
+    # повторная попытка с теми же параметрами БЕЗ расхода итерации. Это
+    # техническая обработка, а не диагностический класс.
+    gen_max_retries: int = 2
+    gen_min_chars: int = 20
+    gen_lang: str = "ru"
+    gen_lang_min_ratio: float = 0.3    # мин. доля кириллицы для gen_lang="ru"
+    generation_timeout_s: Optional[float] = None  # → generate(max_time=...)
+
     def decoding_params(self, temperature: float) -> dict:
         """Базовый набор параметров декодирования; τ управляется циклом (θ)."""
         return {

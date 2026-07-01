@@ -5,6 +5,25 @@
 
 ## 2026-07-01
 
+### KGS · Ф1 — интерфейс генератора + загрузка модели
+- **Реализован** `modules/KGS/src/generator.py` (бриф §3): `TransformersGenerator`
+  за единой сигнатурой `generate(messages, decoding)` — ленивая загрузка
+  `AutoModelForCausalLM`/`AutoTokenizer` (bfloat16, устройство из конфига,
+  `revision` фиксирует версию весов), чат-шаблон модели, контроль длины из
+  `θ.target_words`, обработка отказов генерации (пустой/короткий/не тот
+  язык/исключение → повтор без расхода итерации; `GenerationError`). torch/
+  transformers импортируются только в `load()`.
+- **`GeneratorService`** — ленивый перечень/выбор/загрузка модели (для `/models`
+  и `/load_model`); dummy-режим без весов. Заменил `ModelRegistry`.
+- **`config.py`** — параметры загрузки/отказов (`revision`, `trust_remote_code`,
+  `gen_max_retries`, `gen_lang`, `generation_timeout_s`, …).
+- **Тесты:** `tests/test_generator.py` **11/11** без torch (длина из target_words,
+  язык/длина, повторы при отказе, DummyGenerator, GeneratorService). Регрессия
+  контракта 11/11.
+- **Корневой `.env.example`:** `TSM_URL` 8050→**8020** (порт API `/diagnose`).
+- `/summarize`, `/iterate`, `/load_model` — остаются `501` до Ф3/Ф5; механизм
+  загрузки готов и протестирован.
+
 ### KGS · Ф0 — каркас сервиса и контракт (Gate)
 - **Создан** `modules/KGS/` (чистая пересборка с нуля; старый код — `.old/KGS/`).
   KGS отвечает только за реферирование и работу с локальной LLM; вся математика
