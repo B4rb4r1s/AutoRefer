@@ -14,6 +14,8 @@ modules/TSM/TSM-figures/
 modules/KGS/notebooks/figures/
 modules/KGS/notebooks/cache/
 modules/**/error*.log
+modules/DepTrees/DepTree-figures/
+modules/DepTrees/models/
 *.xlsx
 
 # --- Окружения / служебное ---

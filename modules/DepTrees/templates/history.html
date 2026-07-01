@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}DepTree — История{% endblock %}
+
+{% block extra_css %}
+<style>
+    .gallery {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 1.25rem;
+    }
+    .gallery-item {
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        overflow: hidden;
+        transition: transform .15s;
+    }
+    .gallery-item:hover { transform: translateY(-2px); }
+    .gallery-item img {
+        width: 100%;
+        height: auto;
+        display: block;
+        border-bottom: 1px solid #eee;
+    }
+    .gallery-item .sentence {
+        padding: 0.5rem 1rem;
+        font-size: 0.9rem;
+        color: #34495e;
+        border-top: 1px solid #eee;
+        line-height: 1.4;
+    }
+    .sentence-text {
+        overflow: hidden;
+        transition: max-height .3s ease;
+    }
+    .sentence-text.collapsed {
+        max-height: 3.8em;           /* ~2 строки */
+    }
+    .sentence-toggle {
+        background: none;
+        border: none;
+        color: #3498db;
+        cursor: pointer;
+        font-size: 0.85rem;
+        padding: 0.2rem 0 0;
+        display: none;               /* показываем через JS */
+    }
+    .sentence-toggle:hover { text-decoration: underline; }
+    .gallery-item .info {
+        padding: 0.75rem 1rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .gallery-item .filename {
+        font-size: 0.85rem;
+        color: #7f8c8d;
+        word-break: break-all;
+    }
+    .empty {
+        text-align: center;
+        color: #95a5a6;
+        padding: 3rem 1rem;
+    }
+    .btn-danger { background: #e74c3c; color: #fff; }
+    .btn-danger:hover { background: #c0392b; }
+    .actions-bar {
+        display: flex;
+        justify-content: flex-end;
+        margin-bottom: 1rem;
+    }
+    .gallery-item .btn-group {
+        display: flex;
+        gap: 0.4rem;
+    }
+    /* Модальное окно подтверждения */
+    .modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0,0,0,0.45);
+        z-index: 100;
+        justify-content: center;
+        align-items: center;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal-box {
+        background: #fff;
+        border-radius: 12px;
+        padding: 1.5rem 2rem;
+        max-width: 420px;
+        width: 90%;
+        box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+        text-align: center;
+    }
+    .modal-box p { margin-bottom: 1.25rem; font-size: 1rem; color: #2c3e50; }
+    .modal-box .btn-group { display: flex; gap: 0.75rem; justify-content: center; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>История сгенерированных деревьев</h1>
+</div>
+
+{% if images %}
+<div class="actions-bar">
+    <button class="btn btn-danger" style="padding: 0.4rem 1rem; font-size: 0.9rem;"
+            onclick="showModal('modal-all')">Удалить всё</button>
+</div>
+<div class="gallery">
+    {% for img in images %}
+    <div class="gallery-item" id="item-{{ loop.index }}">
+        <a href="{{ url_for('serve_figure', filename=img) }}" target="_blank">
+            <img src="{{ url_for('serve_figure', filename=img) }}" alt="{{ img }}" loading="lazy">
+        </a>
+        {% if metadata.get(img) %}
+        <div class="sentence">
+            <div class="sentence-text collapsed" id="sent-{{ loop.index }}">{{ metadata[img] }}</div>
+            <button class="sentence-toggle" id="toggle-{{ loop.index }}"
+                    onclick="toggleSentence({{ loop.index }})">показать полностью</button>
+        </div>
+        {% endif %}
+        <div class="info">
+            <span class="filename">{{ img }}</span>
+            <div class="btn-group">
+                <a href="{{ url_for('download', filename=img) }}" class="btn btn-success" style="padding: 0.35rem 0.8rem; font-size: 0.85rem;">Скачать</a>
+                <button class="btn btn-danger" style="padding: 0.35rem 0.8rem; font-size: 0.85rem;"
+                        onclick="showModal('modal-{{ loop.index }}')">Удалить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модалка для отдельного файла -->
+    <div class="modal-overlay" id="modal-{{ loop.index }}">
+        <div class="modal-box">
+            <p>Удалить <strong>{{ img }}</strong>?</p>
+            <div class="btn-group">
+                <button class="btn btn-outline" onclick="hideModal('modal-{{ loop.index }}')">Отмена</button>
+                <form action="{{ url_for('delete', filename=img) }}" method="POST" style="margin:0;">
+                    <button type="submit" class="btn btn-danger">Удалить</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Модалка «удалить всё» -->
+<div class="modal-overlay" id="modal-all">
+    <div class="modal-box">
+        <p>Удалить <strong>все</strong> изображения ({{ images|length }} шт.)?</p>
+        <div class="btn-group">
+            <button class="btn btn-outline" onclick="hideModal('modal-all')">Отмена</button>
+            <form action="{{ url_for('delete_all') }}" method="POST" style="margin:0;">
+                <button type="submit" class="btn btn-danger">Удалить всё</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function showModal(id) { document.getElementById(id).classList.add('active'); }
+function hideModal(id) { document.getElementById(id).classList.remove('active'); }
+document.querySelectorAll('.modal-overlay').forEach(el => {
+    el.addEventListener('click', e => { if (e.target === el) el.classList.remove('active'); });
+});
+
+/* Показать/скрыть длинные предложения */
+function toggleSentence(idx) {
+    const el = document.getElementById('sent-' + idx);
+    const btn = document.getElementById('toggle-' + idx);
+    if (el.classList.contains('collapsed')) {
+        el.classList.remove('collapsed');
+        btn.textContent = 'скрыть';
+    } else {
+        el.classList.add('collapsed');
+        btn.textContent = 'показать полностью';
+    }
+}
+/* При загрузке: показываем кнопку только если текст обрезан */
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.sentence-text').forEach(el => {
+        if (el.scrollHeight > el.clientHeight + 2) {
+            const idx = el.id.split('-')[1];
+            document.getElementById('toggle-' + idx).style.display = 'inline-block';
+        }
+    });
+});
+</script>
+{% else %}
+<div class="card empty">
+    <p>Пока нет сгенерированных деревьев. <a href="{{ url_for('index') }}">Создайте первое!</a></p>
+</div>
+{% endif %}
+{% endblock %}
