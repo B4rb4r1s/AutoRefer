@@ -1,35 +1,45 @@
-"""api.py — FastAPI-сервис KGS (бриф §6). Каркас Ф0.
+"""api.py — FastAPI-сервис KGS (бриф §6). Ф5: сборка эндпоинтов.
 
-Простые синхронные эндпоинты, минимум полей. Контракт — финальный (Ф0):
-`/health`, `/models`, `/registries` рабочие; эндпоинты с тяжёлой логикой
-(`/summarize`, `/iterate`, `/load_model`) возвращают 501 до реализации Ф1–Ф5,
-но их схемы, Swagger (`/docs`) и openapi.json — рабочие.
+Простые синхронные эндпоинты. `/summarize` (однопроходное) и `/iterate`
+(итерационное) связывают шаблон → генератор → TSM `/diagnose` → цикл;
+`/load_model` грузит модель через сервис. `/health`, `/models`, `/registries` —
+служебные. Swagger (`/docs`) и `openapi.json` — рабочие.
 
 KGS не содержит математики метрики/калибровки — за z/class/Q ходит в TSM.
+Финальный r* пишется в `abstracts` (при publication_id), полная траектория H —
+в JSON-файл `runs/`. Метрики r* пишет TSM (повторный /diagnose с обоими id).
 """
 
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import FastAPI, HTTPException
 
+from . import db
 from .config import settings
-from .generator import GeneratorService
+from .generator import GenerationError, GeneratorService
+from .loop import run_loop
+from .modes import ResolvedRun, default_theta, resolve_run_config
+from .policy import clamp_theta
+from .registries import FORMAT_IDS, INSTRUCTION_IDS
 from .schemas import (
     HealthResponse,
     IterateRequest,
     IterateResponse,
     LoadModelRequest,
+    LoadModelResponse,
     ModelInfo,
     ModelsResponse,
     RegistriesResponse,
     SummarizeRequest,
     SummarizeResponse,
 )
-from .registries import FORMAT_IDS, INSTRUCTION_IDS
+from .tsm_client import TSMError, build_tsm_client
 
 app = FastAPI(
     title="KGS — итерационное реферирование локальной LLM",
-    version="0.1.5-phase4",
+    version="0.1.6-phase5",
     description=(
         "Реферирование научных текстов локальной моделью с диагностической "
         "обратной связью от TSM (/diagnose — единственный источник метрики). "
@@ -38,11 +48,12 @@ app = FastAPI(
     ),
 )
 
-# Сервис моделей (Ф1): перечень + ленивая загрузка/выбор. Веса грузятся только
-# при обращении к модели (Ф5), импорт api их не тянет.
+# Сервис моделей (ленивая загрузка) и клиент TSM — единые на процесс.
 _gen_service = GeneratorService(settings)
+_tsm_client = build_tsm_client(settings)
 
 
+# ── Служебные эндпоинты ──────────────────────────────────────────────────
 @app.get("/health", response_model=HealthResponse, tags=["service"])
 def health() -> HealthResponse:
     return HealthResponse(
@@ -72,19 +83,102 @@ def get_registries() -> RegistriesResponse:
     )
 
 
-@app.post("/load_model", tags=["models"])
-def load_model(req: LoadModelRequest):
-    # Реальная загрузка весов Transformers — Ф1.
-    raise HTTPException(status_code=501, detail="Загрузка модели — Ф1")
+@app.post("/load_model", response_model=LoadModelResponse, tags=["models"])
+def load_model(req: LoadModelRequest) -> LoadModelResponse:
+    try:
+        gen = _gen_service.load(req.model)
+    except Exception as exc:  # noqa: BLE001 — загрузка весов может упасть по-разному
+        raise HTTPException(502, f"Не удалось загрузить модель {req.model!r}: {exc}")
+    return LoadModelResponse(status="ok", model=gen.id, backend=gen.backend)
+
+
+# ── Реферирование ────────────────────────────────────────────────────────
+def _run(generator, run: ResolvedRun) -> IterateResponse:
+    """Прогон цикла с маппингом ошибок генератора/TSM в 502."""
+    try:
+        return run_loop(generator, _tsm_client, run, settings)
+    except GenerationError as exc:
+        raise HTTPException(502, f"Генератор: {exc}") from exc
+    except TSMError as exc:
+        raise HTTPException(502, f"TSM: {exc}") from exc
+
+
+def _keywords_config(run: ResolvedRun, resp: IterateResponse, generator) -> dict:
+    """Конфигурация реферата r* для abstracts.keywords_config (бриф §7)."""
+    best = resp.trajectory[resp.best_iteration]
+    return {
+        "theta": best.theta.model_dump(),
+        "keywords": run.keywords if run.use_keywords else [],
+        "q": resp.best_q,
+        "class": best.diag_class,
+        "stop_reason": resp.stop_reason,
+        "profile_id": run.profile_id,
+        "backend": getattr(generator, "backend", None),
+        "model": getattr(generator, "id", None),
+        "resolved": resp.resolved,
+    }
+
+
+def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optional[int]:
+    """Записать r* в abstracts (если задан publication_id и настроена БД).
+
+    Метрики r* пишет TSM: повторный /diagnose с обоими id (best-effort).
+    """
+    writer = db.get_writer(settings.db_dsn)
+    if writer is None or run.publication_id is None:
+        return None
+    model_name = getattr(generator, "id", None) or _gen_service.default_model
+    abstract_id = writer.write_best(
+        run.publication_id, model_name, resp.best_summary,
+        _keywords_config(run, resp, generator),
+    )
+    try:  # метрики r* → TSM (пишет при обоих id); падение не критично
+        _tsm_client.diagnose(
+            run.original_text, resp.best_summary, run.profile_id,
+            publication_id=run.publication_id, abstract_id=abstract_id,
+        )
+    except TSMError:
+        pass
+    return abstract_id
 
 
 @app.post("/summarize", response_model=SummarizeResponse, tags=["summarize"])
-def summarize(req: SummarizeRequest):
-    # Генератор (Ф1) + шаблон (Ф2) + вызов TSM /diagnose (Ф5).
-    raise HTTPException(status_code=501, detail="Однопроходное реферирование — Ф1/Ф2/Ф5")
+def summarize(req: SummarizeRequest) -> SummarizeResponse:
+    """Однопроходное реферирование (эквивалент одной итерации, бриф §6)."""
+    run = ResolvedRun(
+        original_text=req.original_text,
+        profile_id=req.profile_id,
+        theta0=clamp_theta(req.theta) if req.theta else default_theta(settings),
+        t_max=1,
+        use_keywords=bool(req.keywords),
+        use_feedback=False,
+        revise=False,
+        keywords=list(req.keywords),
+        model_id=req.model,
+        publication_id=req.publication_id,
+    )
+    generator = _gen_service.ensure(req.model)
+    resp = _run(generator, run)
+    rec = resp.trajectory[0]
+    abstract_id = _persist_best(run, resp, generator)
+    return SummarizeResponse(
+        summary=resp.best_summary,
+        diag_class=rec.diag_class,
+        q=rec.q,
+        z=rec.z,
+        model=getattr(generator, "id", "unknown"),
+        abstract_id=abstract_id,
+    )
 
 
 @app.post("/iterate", response_model=IterateResponse, tags=["iterate"])
-def iterate(req: IterateRequest):
-    # Итерационный цикл (Ф3) + пресеты E1–E5 (Ф4) + сервисная сборка (Ф5).
-    raise HTTPException(status_code=501, detail="Итерационное реферирование — Ф3/Ф4/Ф5")
+def iterate(req: IterateRequest) -> IterateResponse:
+    """Итерационное реферирование: цикл, best-so-far, полная траектория (бриф §6)."""
+    run = resolve_run_config(req, settings)
+    generator = _gen_service.ensure(req.model)
+    resp = _run(generator, run)
+    # Запись r* в БД (при publication_id) + экспорт траектории H в файл.
+    resp.abstract_id = _persist_best(run, resp, generator)
+    path = db.export_trajectory(resp.model_dump(by_alias=True), settings.runs_dir)
+    resp.trajectory_file = str(path)
+    return resp

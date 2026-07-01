@@ -16,9 +16,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Изолируем окружение ДО импорта config/app: dummy-режим, БД не настроена.
+# Изолируем окружение ДО импорта config/app: dummy-режим, БД не настроена,
+# траектории пишем во временный каталог.
 os.environ["KGS_DUMMY"] = "true"
 os.environ["KGS_TSM_DUMMY"] = "true"
+os.environ["KGS_RUNS_DIR"] = tempfile.mkdtemp(prefix="kgs_runs_")
 os.environ.pop("DB_DSN", None)
 os.environ.pop("KGS_DB_DSN", None)
 
@@ -152,14 +154,42 @@ def test_dummy_generator():
     assert len(text.split()) == 20
 
 
-def test_endpoints_501():
-    assert client.post("/summarize", json={
-        "original_text": "a", "profile_id": "p",
-    }).status_code == 501
-    assert client.post("/iterate", json={
-        "original_text": "a", "profile_id": "p",
-    }).status_code == 501
-    assert client.post("/load_model", json={"model": "x"}).status_code == 501
+_CLASSES = {"c1", "c2", "c3", "c4", "c5", "c6", "c7"}
+
+
+def test_load_model_live():
+    r = client.post("/load_model", json={"model": "dummy"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ok" and body["backend"] == "dummy"
+
+
+def test_summarize_live():
+    r = client.post("/summarize", json={
+        "original_text": "Научная статья про метод и результаты исследования.",
+        "profile_id": "p", "keywords": ["метод", "результат"],
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["summary"] and body["class"] in _CLASSES
+    assert 0.0 <= body["q"] <= 1.0
+    assert set(body["z"]) == {"lex", "sem", "comp"}
+    assert body["model"] == "dummy"
+
+
+def test_iterate_live():
+    r = client.post("/iterate", json={
+        "original_text": "Научная статья про метод и результаты.",
+        "profile_id": "p", "keywords": ["метод"], "mode": "E4",
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["best_summary"] and isinstance(body["trajectory"], list)
+    assert len(body["trajectory"]) >= 1
+    assert body["trajectory"][0]["class"] in _CLASSES
+    assert body["stop_reason"] and body["resolved"]["use_feedback"] is True
+    assert body["trajectory_file"]        # траектория экспортирована в файл
+    assert body["abstract_id"] is None    # БД не настроена → не пишем
 
 
 def test_clamp_theta():

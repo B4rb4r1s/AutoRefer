@@ -3,7 +3,7 @@
   "info": {
     "title": "KGS — итерационное реферирование локальной LLM",
     "description": "Реферирование научных текстов локальной моделью с диагностической обратной связью от TSM (/diagnose — единственный источник метрики). Единый цикл на все режимы E1–E5 (пресеты поверх трёх флагов), best-so-far, T_max=5. Термины K передаёт portal.",
-    "version": "0.1.5-phase4"
+    "version": "0.1.6-phase5"
   },
   "paths": {
     "/health": {
@@ -92,7 +92,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LoadModelResponse"
+                }
               }
             }
           },
@@ -115,6 +117,7 @@
           "summarize"
         ],
         "summary": "Summarize",
+        "description": "Однопроходное реферирование (эквивалент одной итерации, бриф §6).",
         "operationId": "summarize_summarize_post",
         "requestBody": {
           "content": {
@@ -156,6 +159,7 @@
           "iterate"
         ],
         "summary": "Iterate",
+        "description": "Итерационное реферирование: цикл, best-so-far, полная траектория (бриф §6).",
         "operationId": "iterate_iterate_post",
         "requestBody": {
           "content": {
@@ -510,6 +514,29 @@
           "model"
         ],
         "title": "LoadModelRequest"
+      },
+      "LoadModelResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "model",
+          "backend"
+        ],
+        "title": "LoadModelResponse"
       },
       "ModelInfo": {
         "properties": {

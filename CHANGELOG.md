@@ -5,6 +5,18 @@
 
 ## 2026-07-01
 
+### KGS · Ф5 — API целиком (живые эндпоинты)
+- **`api.py`:** `/summarize` (однопроходный), `/iterate` (цикл → best-so-far +
+  траектория H), `/load_model` — **живые** (было 501). Подключены
+  `GeneratorService` (Transformers/Ollama/dummy) и клиент TSM. Ошибки upstream → 502.
+- **Персистентность (§7):** r* → `abstracts` (θ/K/Q/stop_reason в `keywords_config`,
+  строго по `DB_DSN`) при `publication_id`; метрики r* пишет TSM (повторный
+  `/diagnose` с обоими id); траектория H → JSON `runs/` (`trajectory_file`).
+- **Фикс политики:** `apply_policy` клампит s в полный коридор до конструирования
+  Theta (падало при агрессивном Δw). Сквозной `/iterate` на dummy для E1–E5 — ок.
+- **Тесты:** contracts переведён на живые эндпоинты (13/13). Регрессия **62/62**.
+  version `0.1.6-phase5`.
+
 ### KGS · Ф4 — пресеты E1–E5 поверх цикла
 - **Реализован** `modes.resolve_run_config(IterateRequest) → ResolvedRun`:
   пресет `mode` → три флага (ручные значения перекрывают, §5); θ0 (явный из

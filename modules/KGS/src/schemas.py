@@ -172,6 +172,13 @@ class LoadModelRequest(BaseModel):
     model: str
 
 
+class LoadModelResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+    status: str
+    model: str
+    backend: str
+
+
 class RegistriesResponse(BaseModel):
     """Реестры KGS (бриф §2): идентификаторы инструкций и форматов для UI/портала."""
     instructions: List[str]

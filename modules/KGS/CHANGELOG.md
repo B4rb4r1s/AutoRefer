@@ -4,6 +4,29 @@
 старый код — только справка (`.old/KGS/`). Никакой математики метрики/калибровки
 в KGS — она в TSM.
 
+## [0.1.6-phase5] — 2026-07-01 — Ф5: API целиком (живые эндпоинты)
+
+Цикл соединён с эндпоинтами; сквозной путь проверен на заглушках без GPU/TSM.
+
+### Добавлено / изменено
+- `api.py`: `/summarize` (однопроходный: `use_feedback=False`, T_max=1 →
+  `SummarizeResponse`), `/iterate` (`resolve_run_config` → `run_loop` →
+  `IterateResponse`), `/load_model` (`GeneratorService.load`) — **живые** (было
+  501). Подключены единый `GeneratorService` (ленивая загрузка/выбор модели) и
+  клиент TSM (`build_tsm_client`: реальный или dummy). Ошибки генератора/TSM →
+  502. version `0.1.6-phase5`.
+- **Персистентность (бриф §7):** при `publication_id` r* пишется в `abstracts`
+  (тип `machine`, θ/K/Q/stop_reason/flags в `keywords_config`) строго по
+  `DB_DSN`; метрики r* пишет TSM (повторный `/diagnose` с обоими id, best-effort);
+  полная траектория H — в JSON-файл `runs/` (путь в ответе `trajectory_file`).
+- `schemas.LoadModelResponse`; `config.runs_dir` управляется `KGS_RUNS_DIR`.
+- `tests/test_contracts.py`: `test_endpoints_501` заменён живыми
+  `test_load_model_live`/`test_summarize_live`/`test_iterate_live` (dummy);
+  траектории — во временный каталог. **13/13**. Регрессия всех суит **62/62**.
+- Исправление политики: `apply_policy` клампит s в полный коридор [lo,hi] ДО
+  конструирования Theta (ранее нижняя граница проверялась только схемой → падение
+  при агрессивном Δw). Сквозной `/iterate` на dummy отработал для E1–E5.
+
 ## [0.1.5-phase4] — 2026-07-01 — Ф4: пресеты E1–E5 поверх цикла
 
 Единый цикл — один; меняется только конфигурация запуска (ResolvedRun).

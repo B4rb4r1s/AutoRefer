@@ -125,7 +125,6 @@ def apply_policy(
     prev = class_history[-1] if class_history else None
     oscillating = prev is not None and (prev, diag_class) in _OSC_PAIRS
     stuck = prev is not None and prev == diag_class
-    _, hi = _target_corridor()
     cur_tw = theta.target_words or settings.s0
 
     instr, fmt = theta.instruction, theta.fmt
@@ -192,12 +191,11 @@ def apply_policy(
             tau = min(0.5, settings.tau0 + 0.1 * idx)
             tw = settings.s0
 
-    # Клампим до конструирования Theta (схема) + финальный clamp_theta (коридор s).
-    new = Theta(
+    # Клампим ВСЕ оси до конструирования Theta (иначе схема отвергнет tw<50/k>30).
+    return Theta(
         instruction=instr,
         fmt=fmt,
         k=_clamp_k(k),
         temperature=_clamp_tau(tau),
-        target_words=min(hi, tw) if tw is not None else None,
+        target_words=_clamp_target(tw),
     )
-    return clamp_theta(new)
