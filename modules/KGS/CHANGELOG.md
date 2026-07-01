@@ -4,6 +4,34 @@
 старый код — только справка (`.old/KGS/`). Никакой математики метрики/калибровки
 в KGS — она в TSM.
 
+## [0.1.2-phase1.5] — 2026-07-01 — Ф1.5: бэкенд Ollama (отдельный сервис)
+
+Второй бэкенд генерации без изменения логики цикла — благодаря изоляции модели
+за интерфейсом `Generator` (Ф1).
+
+### Добавлено / изменено
+- `generator.py`: общая база `_RetryingGenerator` (контроль длины из θ + обработка
+  отказов) — переиспользуется бэкендами; **`OllamaGenerator`** (HTTP `/api/chat`,
+  чат-шаблон применяет сам Ollama, маппинг `decoding` → `options`, `num_predict`
+  как верхний лимит длины); `TransformersGenerator` переведён на общую базу.
+  `GeneratorService` выбирает бэкенд по `settings.backend`
+  (`transformers`|`ollama`|`dummy`), ленивая загрузка.
+- `config.py`: `backend`, `ollama_url` (`OLLAMA_URL`), `ollama_model`,
+  `ollama_keep_alive`, `ollama_timeout_s`, `ollama_seed`.
+- `schemas.HealthResponse` + `api`: поле `backend`; version `0.1.2-phase1.5`.
+- `docker-compose.yaml`: сервис `ollama` (образ `ollama/ollama`, том весов, GPU
+  опц.), KGS по умолчанию `KGS_BACKEND=ollama` и `OLLAMA_URL=http://ollama:11434`;
+  TSM по-прежнему снаружи.
+- `tests/test_generator.py` — **16/16** (добавлены: маппинг `options`, разбор
+  ответа Ollama, наследование ретрая, перечень моделей ollama/transformers без
+  загрузки, отказ на неизвестном backend). Контракт 11/11.
+
+### Решения Ф1.5
+- Бэкенд/квантование **влияют на Q** → фиксируются в траектории/`keywords_config`
+  как переменная эксперимента (Глава 4). Ollama-модели именуются тегами
+  (`qwen2.5:7b-instruct`), а не HF-repo id.
+- Логика цикла/политики/шаблона/схем/БД — **без изменений**: бэкенд за швом.
+
 ## [0.1.1-phase1] — 2026-07-01 — Ф1: интерфейс генератора + загрузка модели
 
 Реализован интерфейс генератора (бриф §3); математики метрики по-прежнему нет.

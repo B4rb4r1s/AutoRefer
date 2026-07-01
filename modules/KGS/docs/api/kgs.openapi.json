@@ -3,7 +3,7 @@
   "info": {
     "title": "KGS — итерационное реферирование локальной LLM",
     "description": "Реферирование научных текстов локальной моделью с диагностической обратной связью от TSM (/diagnose — единственный источник метрики). Единый цикл на все режимы E1–E5 (пресеты поверх трёх флагов), best-so-far, T_max=5. Термины K передаёт portal.",
-    "version": "0.1.1-phase1"
+    "version": "0.1.2-phase1.5"
   },
   "paths": {
     "/health": {
@@ -213,6 +213,10 @@
             "type": "string",
             "title": "Status"
           },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
           "model": {
             "type": "string",
             "title": "Model"
@@ -233,6 +237,7 @@
         "type": "object",
         "required": [
           "status",
+          "backend",
           "model",
           "dummy",
           "tsm_url",

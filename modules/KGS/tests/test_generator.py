@@ -27,9 +27,24 @@ from src.generator import (  # noqa: E402
     DummyGenerator,
     GenerationError,
     GeneratorService,
+    OllamaGenerator,
     TransformersGenerator,
     _cyrillic_ratio,
 )
+
+
+def _settings_with(**env) -> Settings:
+    """Собрать Settings с временными env-переменными (и вернуть окружение назад)."""
+    saved = {k: os.environ.get(k) for k in env}
+    os.environ.update({k: str(v) for k, v in env.items()})
+    try:
+        return Settings()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def test_cyrillic_ratio():
@@ -129,19 +144,72 @@ def test_generator_service_dummy():
     assert any(m["id"] == "dummy" and m["loaded"] for m in svc.list())
 
 
-def test_generator_service_real_lists_lazily():
-    os.environ["KGS_DUMMY"] = "false"
-    try:
-        s_real = Settings()
-    finally:
-        os.environ["KGS_DUMMY"] = "true"
+def test_generator_service_transformers_lists_lazily():
+    s_real = _settings_with(KGS_DUMMY="false", KGS_BACKEND="transformers")
     svc = GeneratorService(s_real)
     listed = svc.list()
-    ids = [m["id"] for m in listed]
-    assert s_real.model_name in ids
+    assert s_real.model_name in [m["id"] for m in listed]
     # Ленивость: ничего не загружено, backend — transformers.
     assert all(m["loaded"] is False for m in listed)
     assert all(m["backend"] == "transformers" for m in listed)
+
+
+# ── Ollama-бэкенд (Ф1.5) — без запущенного сервиса ────────────────────────
+
+def test_ollama_options_mapping():
+    g = OllamaGenerator(settings, "qwen2.5:7b-instruct")
+    opts = g._options({"target_words": 150, "temperature": 0.4})
+    tpw, buf = settings.tokens_per_word, settings.length_buffer_words
+    assert opts["num_predict"] == int((150 + buf) * tpw)   # верхний лимит длины
+    assert opts["temperature"] == 0.4
+    assert "repeat_penalty" in opts and "top_p" in opts and "top_k" in opts
+    # У Ollama нет нижнего порога длины и beam-search.
+    assert "min_new_tokens" not in opts and "num_beams" not in opts
+
+
+def test_ollama_parse_chat():
+    assert OllamaGenerator._parse_chat(
+        {"message": {"role": "assistant", "content": "  реферат  "}}
+    ) == "реферат"
+    try:
+        OllamaGenerator._parse_chat({"unexpected": True})
+    except GenerationError:
+        pass
+    else:
+        raise AssertionError("ожидался GenerationError на кривом ответе Ollama")
+
+
+def test_ollama_inherits_retry():
+    # Обработка отказов — общая (база _RetryingGenerator); проверяем на Ollama.
+    ok = "Приемлемый русский реферат достаточной длины про метод и результаты."
+    seq = iter(["", ok])   # первый ответ пустой → повтор, второй приемлемый
+    g = OllamaGenerator(settings, "m")
+    g._raw_generate = lambda messages, decoding: next(seq)  # type: ignore[assignment]
+    g.max_retries = 1
+    assert g.generate([{"role": "user", "content": "x"}], {}) == ok
+
+
+def test_generator_service_ollama_lists_lazily():
+    s_ol = _settings_with(KGS_DUMMY="false", KGS_BACKEND="ollama")
+    svc = GeneratorService(s_ol)
+    assert svc.backend == "ollama"
+    assert svc.default_model == s_ol.ollama_model
+    listed = svc.list()
+    assert s_ol.ollama_model in [m["id"] for m in listed]
+    assert all(m["backend"] == "ollama" and m["loaded"] is False for m in listed)
+    # ensure() строит OllamaGenerator без сетевого вызова (load — no-op).
+    gen = svc.ensure()
+    assert gen.backend == "ollama"
+
+
+def test_service_rejects_unknown_backend():
+    s_bad = _settings_with(KGS_DUMMY="false", KGS_BACKEND="vllm")
+    try:
+        GeneratorService(s_bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("ожидался ValueError на неизвестном backend")
 
 
 def main() -> int:

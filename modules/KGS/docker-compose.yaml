@@ -1,15 +1,16 @@
 # Автономный стенд KGS для теста КАК ОТДЕЛЬНОГО МОДУЛЯ (решение Ф0).
-# В compose — только сам KGS; TSM берётся СНАРУЖИ по адресу TSM_URL (уже
-# запущенный сервис). Оркестрация всех модулей вместе — позже, отдельным compose.
+# В compose — KGS + сервис генерации Ollama; TSM берётся СНАРУЖИ по TSM_URL
+# (уже запущенный сервис). Оркестрация всех модулей вместе — позже, отдельно.
 #
-#   docker compose up --build                    # лёгкий образ (dummy-генератор)
-#   TSM_URL=http://host.docker.internal:8020 docker compose up --build
+# Бэкенд генерации по умолчанию — Ollama (KGS-образ лёгкий, без torch):
+#   docker compose up --build
+#   docker compose exec ollama ollama pull qwen2.5:7b-instruct   # один раз
 #
-# Полностью офлайн-демо цикла без TSM и без GPU:
+# Полностью офлайн-демо цикла без TSM и без модели:
 #   KGS_DUMMY=true KGS_TSM_DUMMY=true docker compose up --build
 #
-# Реальный генератор (Transformers/GPU) — образ с --build-arg WITH_GENERATOR=1
-# и раскомментированной секцией deploy (nvidia). По умолчанию образ лёгкий.
+# Вариант «Transformers в образе KGS» (без сервиса Ollama): собрать образ с
+#   --build-arg WITH_GENERATOR=1 и задать KGS_BACKEND=transformers.
 
 services:
   kgs:
@@ -19,13 +20,17 @@ services:
       context: .
       dockerfile: Dockerfile
       # args:
-      #   WITH_GENERATOR: "1"                          # Ф1: тянет torch/transformers
+      #   WITH_GENERATOR: "1"     # только для KGS_BACKEND=transformers (тянет torch)
       #   TORCH_INDEX_URL: https://download.pytorch.org/whl/cu121
     environment:
       # TSM снаружи: на локальной машине это host.docker.internal:8020.
       TSM_URL: ${TSM_URL:-http://host.docker.internal:8020}
+      # Бэкенд генерации: ollama (по умолч.) | transformers | (KGS_DUMMY=true → dummy)
+      KGS_BACKEND: ${KGS_BACKEND:-ollama}
+      OLLAMA_URL: http://ollama:11434
+      KGS_OLLAMA_MODEL: ${KGS_OLLAMA_MODEL:-qwen2.5:7b-instruct}
       KGS_MODEL_NAME: ${KGS_MODEL_NAME:-Qwen/Qwen2.5-7B-Instruct}
-      # Заглушки для проверки без GPU / без поднятого TSM.
+      # Заглушки для проверки без сервисов.
       KGS_DUMMY: ${KGS_DUMMY:-false}
       KGS_TSM_DUMMY: ${KGS_TSM_DUMMY:-false}
       # Запись рефератов r* в общую БД — опционально, строго по DSN.
@@ -36,7 +41,18 @@ services:
       - ./:/app                 # включая runs/ — JSON-экспорт траекторий на хост
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # GPU (Ф1, опционально): собрать образ с WITH_GENERATOR=1 и включить:
+    depends_on:
+      - ollama
+
+  # Отдельный сервис генерации (веса живут здесь; KGS-образ остаётся лёгким).
+  ollama:
+    image: ollama/ollama:latest
+    container_name: kgs-ollama
+    ports:
+      - "11434:11434"           # можно убрать, если наружу не нужен
+    volumes:
+      - ollama_models:/root/.ollama   # кэш скачанных моделей (persist)
+    # GPU (для приемлемой скорости): раскомментировать на машине с nvidia.
     # deploy:
     #   resources:
     #     reservations:
@@ -44,3 +60,6 @@ services:
     #         - driver: nvidia
     #           count: 1
     #           capabilities: [gpu]
+
+volumes:
+  ollama_models:

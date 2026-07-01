@@ -39,6 +39,22 @@ class Settings(BaseSettings):
     hf_cache_dir: str = ".hf_cache"
     enable_thinking: bool = False
 
+    # ── Бэкенд генерации (Ф1.5) ─────────────────────────────────────────
+    # "transformers" — локальные веса в образе; "ollama" — генерация в отдельном
+    # сервисе (KGS-образ лёгкий); "dummy" — заглушка (или флаг KGS_DUMMY).
+    # ВАЖНО: бэкенд и квантование влияют на числа Q — фиксируются в траектории.
+    backend: str = "transformers"
+
+    # ── Ollama (Ф1.5) ───────────────────────────────────────────────────
+    ollama_url: str = Field(
+        default="http://ollama:11434",
+        validation_alias=AliasChoices("OLLAMA_URL", "KGS_OLLAMA_URL"),
+    )
+    ollama_model: str = "qwen2.5:7b-instruct"  # тег Ollama (не HF-repo id)
+    ollama_keep_alive: str = "5m"
+    ollama_timeout_s: float = 300.0
+    ollama_seed: Optional[int] = None          # для детерминизма (опц.)
+
     # ── Режимы заглушек (тесты/демо без GPU и без поднятого TSM) ─────────
     # dummy=True → API использует DummyGenerator вместо Transformers (Ф1).
     dummy: bool = Field(

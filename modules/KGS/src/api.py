@@ -29,7 +29,7 @@ from .registries import FORMAT_IDS, INSTRUCTION_IDS
 
 app = FastAPI(
     title="KGS — итерационное реферирование локальной LLM",
-    version="0.1.1-phase1",
+    version="0.1.2-phase1.5",
     description=(
         "Реферирование научных текстов локальной моделью с диагностической "
         "обратной связью от TSM (/diagnose — единственный источник метрики). "
@@ -47,6 +47,7 @@ _gen_service = GeneratorService(settings)
 def health() -> HealthResponse:
     return HealthResponse(
         status="ok",
+        backend=_gen_service.backend,
         model=_gen_service.default_model,
         dummy=settings.dummy,
         tsm_url=settings.tsm_url,

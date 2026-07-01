@@ -149,6 +149,7 @@ class IterateResponse(BaseModel):
 # ── Сервисные эндпоинты ──────────────────────────────────────────────────
 class HealthResponse(BaseModel):
     status: str
+    backend: str  # "transformers" | "ollama" | "dummy"
     model: str
     dummy: bool
     tsm_url: str

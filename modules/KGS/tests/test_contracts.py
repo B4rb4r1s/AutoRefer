@@ -61,6 +61,7 @@ def test_health():
     assert body["status"] == "ok"
     assert body["db"] == "unset"
     assert body["dummy"] is True
+    assert body["backend"] == "dummy"
     assert body["model"] == "dummy"
 
 

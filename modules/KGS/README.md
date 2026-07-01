@@ -23,7 +23,7 @@ src/
   schemas.py      # pydantic-контракт /summarize, /iterate, /models, ...  (реализовано)
   registries.py   # реестры инструкций (6) и форматов (6) — ресурсы       (реализовано)
   tsm_client.py   # клиент TSM /diagnose + DummyTSMClient                 (реализовано)
-  generator.py    # интерфейс генератора + DummyGenerator; Transformers   (СКЕЛЕТ → Ф1)
+  generator.py    # интерфейс генератора: Transformers / Ollama / Dummy   (реализовано, Ф1/Ф1.5)
   prompt.py       # шаблон T(d,K,θ), чат-шаблон, ревизия (E5)             (СКЕЛЕТ → Ф2)
   policy.py       # π (класс→действие) + clamp в Θ; адаптивная политика    (clamp — Ф0; π — Ф3)
   loop.py         # цикл, условия останова, best-so-far, траектория       (СКЕЛЕТ → Ф3)
@@ -58,6 +58,22 @@ Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM —
 Swagger — `/docs`; экспорт схемы — `python scripts/export_openapi.py` →
 `docs/api/kgs.openapi.json`.
 
+## Бэкенды генерации (Ф1 / Ф1.5)
+
+Модель изолирована за одним интерфейсом `generate(messages, decoding) -> str`
+(`generator.py`), поэтому бэкенд выбирается конфигом `KGS_BACKEND` и не влияет на
+цикл/политику/шаблон:
+
+| `KGS_BACKEND` | Что | Веса | Образ KGS |
+|---|---|---|---|
+| `transformers` | локальные веса в образе (bfloat16, `revision` фиксирует версию) | в образе/кэше | тяжёлый (torch) |
+| `ollama` | генерация в **отдельном сервисе** Ollama по HTTP (`/api/chat`) | в контейнере ollama | лёгкий |
+| `dummy` (`KGS_DUMMY=true`) | детерминированная заглушка | — | лёгкий |
+
+> **Научная оговорка:** бэкенд и квантование (Ollama по умолчанию — GGUF, а
+> Transformers — bf16) **влияют на числа Q**. Они фиксируются в траектории/
+> `keywords_config` как часть конфигурации эксперимента (Глава 4).
+
 ## Запуск
 
 **Локально (dev, лёгкий, dummy без модели/TSM):**
@@ -66,15 +82,17 @@ pip install -r requirements.txt
 KGS_DUMMY=true KGS_TSM_DUMMY=true uvicorn src.api:app --reload --port 8010   # из modules/KGS
 ```
 
-**Автономный стенд (Docker; TSM — снаружи):**
+**Автономный стенд (Docker; Ollama рядом, TSM — снаружи):**
 ```bash
 TSM_URL=http://host.docker.internal:8020 docker compose up --build
+docker compose exec ollama ollama pull qwen2.5:7b-instruct    # один раз
 ```
-Поднимает только `kgs` (:8010). TSM должен быть запущен отдельно; адрес — `TSM_URL`.
+Поднимает `kgs` (:8010) + `ollama` (:11434). TSM запускается отдельно (`TSM_URL`).
+Для скорости Ollama нужен GPU (раскомментировать `deploy` в compose).
 
-Реальный генератор (Transformers/GPU) — Ф1: собрать образ с
-`--build-arg WITH_GENERATOR=1` (и CUDA-индексом torch через `TORCH_INDEX_URL`),
-включить секцию `deploy` в compose. По умолчанию образ лёгкий.
+Вариант «Transformers в образе KGS» (без сервиса Ollama): собрать образ с
+`--build-arg WITH_GENERATOR=1` (CUDA-индекс torch через `TORCH_INDEX_URL`) и
+задать `KGS_BACKEND=transformers`.
 
 **Контрактные тесты (pytest не нужен):**
 ```bash

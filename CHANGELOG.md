@@ -5,6 +5,21 @@
 
 ## 2026-07-01
 
+### KGS · Ф1.5 — бэкенд Ollama (отдельный сервис)
+- **`generator.py`:** общая база `_RetryingGenerator` (контроль длины + обработка
+  отказов) + **`OllamaGenerator`** (HTTP `/api/chat`, чат-шаблон на стороне
+  Ollama, маппинг параметров в `options`). `GeneratorService` выбирает бэкенд по
+  `KGS_BACKEND` (`transformers`|`ollama`|`dummy`). Логика цикла/политики/шаблона —
+  **без изменений** (модель за швом `Generator`).
+- **`config.py`:** `backend`, `ollama_url`/`ollama_model`/`ollama_keep_alive`/
+  `ollama_timeout_s`/`ollama_seed`. **`/health`** отдаёт `backend`.
+- **`docker-compose.yaml`:** отдельный сервис `ollama` (том весов, GPU опц.); KGS
+  по умолчанию `KGS_BACKEND=ollama`, KGS-образ лёгкий; TSM — снаружи.
+- **Оговорка (Глава 4):** бэкенд+квантование влияют на Q → фиксируются в
+  траектории/`keywords_config`.
+- **Тесты:** `test_generator.py` **16/16** (маппинг options, разбор ответа,
+  ретрай, перечни моделей, отказ на неизвестном backend). Контракт 11/11.
+
 ### KGS · Ф1 — интерфейс генератора + загрузка модели
 - **Реализован** `modules/KGS/src/generator.py` (бриф §3): `TransformersGenerator`
   за единой сигнатурой `generate(messages, decoding)` — ленивая загрузка
