@@ -1,0 +1,205 @@
+"""test_contracts.py — контрактные тесты каркаса Ф0.
+
+Запуск (pytest в venv нет — как plain-скрипт, паттерн TSM/.old smoke):
+    ./.auref/bin/python modules/KGS/tests/test_contracts.py
+
+Проверяет: /health, состав OpenAPI, алиас `class` в ответах, границы Θ у Theta,
+реестры 6/6, разрешение флагов E1–E5 + ручной override, dummy-генератор и
+dummy-TSM, 501-заглушки, clamp в Θ, экспорт траектории в JSON. torch не нужен.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+# Изолируем окружение ДО импорта config/app: dummy-режим, БД не настроена.
+os.environ["KGS_DUMMY"] = "true"
+os.environ["KGS_TSM_DUMMY"] = "true"
+os.environ.pop("DB_DSN", None)
+os.environ.pop("KGS_DB_DSN", None)
+
+_KGS_ROOT = Path(__file__).resolve().parents[1]  # modules/KGS
+if str(_KGS_ROOT) not in sys.path:
+    sys.path.insert(0, str(_KGS_ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from src.api import app  # noqa: E402
+from src import db, policy  # noqa: E402
+from src.generator import DummyGenerator  # noqa: E402
+from src.modes import resolve_flags  # noqa: E402
+from src.registries import FORMATS, INSTRUCTIONS, render_keywords  # noqa: E402
+from src.schemas import (  # noqa: E402
+    IterateResponse,
+    IterationRecord,
+    SummarizeResponse,
+    Theta,
+    ZScores,
+)
+from src.tsm_client import DummyTSMClient  # noqa: E402
+
+client = TestClient(app)
+
+EXPECTED_PATHS = {
+    "/health",
+    "/models",
+    "/registries",
+    "/load_model",
+    "/summarize",
+    "/iterate",
+}
+
+
+def test_health():
+    r = client.get("/health")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ok"
+    assert body["db"] == "unset"
+    assert body["dummy"] is True
+    assert body["model"] == "dummy"
+
+
+def test_openapi_has_all_operations():
+    paths = set(app.openapi()["paths"].keys())
+    missing = EXPECTED_PATHS - paths
+    assert not missing, f"в OpenAPI нет операций: {missing}"
+
+
+def test_response_class_alias():
+    # Ответы KGS сериализуют диагностический класс через алиас `class`.
+    resp = SummarizeResponse(
+        summary="s", diag_class="c1", q=1.0,
+        z=ZScores(lex=0.0, sem=0.0, comp=0.0), model="dummy",
+    )
+    dumped = resp.model_dump(by_alias=True)
+    assert dumped["class"] == "c1"
+    schemas = app.openapi()["components"]["schemas"]
+    assert "class" in schemas["SummarizeResponse"]["properties"]
+    assert "class" in schemas["IterationRecord"]["properties"]
+
+
+def test_theta_bounds():
+    # Валидный θ.
+    Theta(instruction="INSTR_NEUTRAL", fmt="FMT_LIST", k=15, temperature=0.3)
+    for bad in (
+        {"k": 100},                      # вне [5,30]
+        {"k": 1},
+        {"temperature": 1.5},            # вне [0.1,0.9]
+        {"instruction": "INSTR_X"},      # не из реестра
+        {"fmt": "FMT_X"},                # не из реестра
+        {"target_words": 10},            # < 50
+    ):
+        try:
+            Theta(**bad)
+        except Exception:
+            pass
+        else:
+            raise AssertionError(f"ожидалась ошибка валидации Theta({bad})")
+
+
+def test_registries_counts_and_render():
+    assert len(INSTRUCTIONS) == 6
+    assert len(FORMATS) == 6
+    assert render_keywords("FMT_NONE", ["a", "b"]) == ""
+    assert "a; b" in render_keywords("FMT_LIST", ["a", "b"])
+    r = client.get("/registries")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["instructions"]) == 6 and len(body["formats"]) == 6
+
+
+def test_resolve_flags():
+    assert resolve_flags("E1") == (False, False, False)
+    assert resolve_flags("E2") == (True, False, False)
+    assert resolve_flags("E3") == (False, True, False)
+    assert resolve_flags("E4") == (True, True, False)
+    assert resolve_flags("E5") == (True, True, True)
+    # Ручной override перекрывает пресет.
+    assert resolve_flags("E1", use_keywords=True) == (True, False, False)
+    assert resolve_flags("E5", revise=False) == (True, True, False)
+    # Без пресета — дефолт (E4-подобный).
+    assert resolve_flags(None) == (True, True, False)
+    try:
+        resolve_flags("E9")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("ожидался ValueError на неизвестном режиме")
+
+
+def test_dummy_tsm_client():
+    res = DummyTSMClient().diagnose(
+        "оригинальный научный текст про метод и результаты исследования",
+        "краткий реферат про метод и результаты",
+        profile_id="p",
+    )
+    assert res.diag_class in {"c1", "c2", "c3", "c4", "c5", "c6", "c7"}
+    assert 0.0 <= res.q <= 1.0
+    assert isinstance(res.z, ZScores)
+
+
+def test_dummy_generator():
+    text = DummyGenerator().generate(
+        [{"role": "user", "content": "x"}], {"target_words": 20},
+    )
+    assert isinstance(text, str) and text.strip()
+    assert len(text.split()) == 20
+
+
+def test_endpoints_501():
+    assert client.post("/summarize", json={
+        "original_text": "a", "profile_id": "p",
+    }).status_code == 501
+    assert client.post("/iterate", json={
+        "original_text": "a", "profile_id": "p",
+    }).status_code == 501
+    assert client.post("/load_model", json={"model": "x"}).status_code == 501
+
+
+def test_clamp_theta():
+    # target_words вне коридора [max(0.5·150,50)=75 .. 2·150=300] прижимается.
+    assert policy.clamp_theta(Theta(target_words=50)).target_words == 75
+    assert policy.clamp_theta(Theta(target_words=10000)).target_words == 300
+    # В границах — без изменений.
+    assert policy.clamp_theta(Theta(target_words=150)).target_words == 150
+
+
+def test_export_trajectory():
+    rec = IterationRecord(
+        iteration=0, theta=Theta(), summary_text="s",
+        z=ZScores(lex=0.0, sem=0.0, comp=0.0), diag_class="c1", q=1.0,
+    )
+    resp = IterateResponse(
+        best_summary="s", best_q=1.0, best_iteration=0, total_iterations=1,
+        reached_target=True, stop_reason="reached_target", trajectory=[rec],
+        resolved={"mode": "E4", "use_keywords": True}, model="dummy",
+    )
+    payload = resp.model_dump(by_alias=True)
+    with tempfile.TemporaryDirectory(prefix="kgs_runs_") as tmp:
+        path = db.export_trajectory(payload, Path(tmp))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert data["best_summary"] == "s"
+    assert data["trajectory"][0]["class"] == "c1"
+
+
+def main() -> int:
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"PASS  {t.__name__}")
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"FAIL  {t.__name__}: {exc!r}")
+    print(f"\n{len(tests) - failed}/{len(tests)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

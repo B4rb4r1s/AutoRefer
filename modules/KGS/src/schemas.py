@@ -1,0 +1,177 @@
+"""schemas.py — pydantic-контракт API KGS (бриф §5, §6).
+
+Минимум полей, синхронные запросы/ответы. Это финальный контракт Ф0.
+
+Ключевые решения контракта:
+- θ = (k, f, ι, τ, s) с областью Θ (бриф §2). Поле `class` в ответах
+  сериализуется через алиас (совместимо с ответом TSM /diagnose).
+- Режимы E1–E5 (бриф §5) — это ПРЕСЕТЫ поверх трёх независимых флагов
+  (`use_keywords`, `use_feedback`, `revise`). Флаги можно задавать вручную;
+  явные значения перекрывают пресет (см. modes.py).
+- z / class / q приходят от TSM — KGS их НЕ считает (бриф §1).
+"""
+
+from __future__ import annotations
+
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .registries import FORMAT_IDS, INSTRUCTION_IDS
+
+# Семь диагностических классов (владелец — TSM, бриф §1).
+DiagClass = Literal["c1", "c2", "c3", "c4", "c5", "c6", "c7"]
+# Пресеты режимов генерации (бриф §5).
+RunMode = Literal["E1", "E2", "E3", "E4", "E5"]
+
+
+# ── Диагностика (зеркало ответа TSM /diagnose) ───────────────────────────
+class ZScores(BaseModel):
+    """z-отклонения относительно калибровочного профиля (из TSM)."""
+    lex: float
+    sem: float
+    comp: float
+
+
+class RawMetrics(BaseModel):
+    """Сырые базовые метрики (из TSM, для прозрачности траектории)."""
+    lex: float
+    sem: float
+    comp: float
+
+
+# ── Вектор управляющих параметров θ (бриф §2) ────────────────────────────
+class Theta(BaseModel):
+    """θ = (k, f, ι, τ, s). Границы Θ проверяются здесь; политика их держит
+    через clamping (policy.clamp_theta)."""
+
+    instruction: str = "INSTR_NEUTRAL"   # ι — ключ реестра инструкций
+    fmt: str = "FMT_LIST"                # f — ключ реестра форматов
+    k: int = Field(default=15, ge=5, le=30)          # число терминов
+    temperature: float = Field(default=0.3, ge=0.1, le=0.9)  # τ
+    # s — целевая длина в словах; None → берётся дефолт инструкции.
+    target_words: Optional[int] = Field(default=None, ge=50)
+
+    @field_validator("instruction")
+    @classmethod
+    def _check_instruction(cls, v: str) -> str:
+        if v not in INSTRUCTION_IDS:
+            raise ValueError(f"instruction {v!r} не из реестра {INSTRUCTION_IDS}")
+        return v
+
+    @field_validator("fmt")
+    @classmethod
+    def _check_fmt(cls, v: str) -> str:
+        if v not in FORMAT_IDS:
+            raise ValueError(f"fmt {v!r} не из реестра {FORMAT_IDS}")
+        return v
+
+
+# ── /summarize (однопроходное реферирование = одна итерация) ──────────────
+class SummarizeRequest(BaseModel):
+    """Вход /summarize (бриф §6): d, K, θ, profile_id."""
+    model_config = ConfigDict(protected_namespaces=())
+
+    original_text: str = Field(min_length=1)        # d
+    keywords: List[str] = Field(default_factory=list)  # K, по убыванию веса
+    profile_id: str                                  # профиль калибровки TSM
+    theta: Optional[Theta] = None                    # θ (None → θ0 из конфига)
+    model: Optional[str] = None                      # какую загруженную модель
+    publication_id: Optional[int] = None             # для записи реферата в БД
+
+
+class SummarizeResponse(BaseModel):
+    """Выход /summarize: реферат + диагноз от TSM."""
+    model_config = ConfigDict(populate_by_name=True, protected_namespaces=())
+
+    summary: str
+    diag_class: DiagClass = Field(alias="class")
+    q: float
+    z: ZScores
+    model: str
+    abstract_id: Optional[int] = None                # если записано в БД
+
+
+# ── /iterate (итерационное реферирование, бриф §4) ───────────────────────
+class IterateRequest(BaseModel):
+    """Вход /iterate (бриф §6).
+
+    Режим задаётся ЛИБО пресетом `mode` (E1–E5), ЛИБО тремя флагами вручную;
+    явные флаги перекрывают пресет. Начальные θ и выбор модели — тоже вручную.
+    """
+    model_config = ConfigDict(protected_namespaces=())
+
+    original_text: str = Field(min_length=1)        # d
+    keywords: List[str] = Field(default_factory=list)  # K
+    profile_id: str
+
+    mode: Optional[RunMode] = None                   # пресет E1–E5 (опц.)
+    # Ручная настройка (перекрывает пресет). None → берётся из пресета/дефолта.
+    use_keywords: Optional[bool] = None              # с КС / без них
+    use_feedback: Optional[bool] = None              # итерационный / однопроходный
+    revise: Optional[bool] = None                    # передавать предыдущий реферат
+
+    theta0: Optional[Theta] = None                   # стартовые (k,f,ι,τ,s)
+    t_max: Optional[int] = Field(default=None, ge=1)  # None → из конфига (5)
+    model: Optional[str] = None                      # какую загруженную модель
+    publication_id: Optional[int] = None
+
+
+class IterationRecord(BaseModel):
+    """Одна итерация траектории H (бриф §4, шаг 3)."""
+    model_config = ConfigDict(populate_by_name=True)
+
+    iteration: int
+    theta: Theta
+    summary_text: str
+    z: ZScores
+    diag_class: DiagClass = Field(alias="class")
+    q: float
+    action: str = ""                                 # применённое действие π(c)
+
+
+class IterateResponse(BaseModel):
+    """Выход /iterate: best-so-far r*, причина останова, полная траектория H."""
+    best_summary: str                                # r*
+    best_q: float                                    # Q*
+    best_iteration: int
+    total_iterations: int
+    reached_target: bool
+    stop_reason: str
+    trajectory: List[IterationRecord]
+    # Эффективная конфигурация запуска (пресет → флаги, θ0), для воспроизводимости.
+    resolved: dict
+    model: str
+    abstract_id: Optional[int] = None                # r* в БД (если писали)
+    trajectory_file: Optional[str] = None            # путь JSON-экспорта (runs/)
+
+
+# ── Сервисные эндпоинты ──────────────────────────────────────────────────
+class HealthResponse(BaseModel):
+    status: str
+    model: str
+    dummy: bool
+    tsm_url: str
+    db: str  # "configured" | "unset"
+
+
+class ModelInfo(BaseModel):
+    id: str
+    loaded: bool
+    backend: str  # "transformers" | "dummy"
+
+
+class ModelsResponse(BaseModel):
+    default: str
+    models: List[ModelInfo]
+
+
+class LoadModelRequest(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+    model: str
+
+
+class RegistriesResponse(BaseModel):
+    """Реестры KGS (бриф §2): идентификаторы инструкций и форматов для UI/портала."""
+    instructions: List[str]
+    formats: List[str]

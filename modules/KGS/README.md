@@ -1,128 +1,102 @@
-Структура проекта
-KGS/
-├── config.yaml          # конфигурация (модель, БД, промпт, генерация)
-├── generate.py          # batch-обработка публикаций из БД
-├── infer.py             # одиночный инференс (без записи в БД)
-├── requirements.txt
-└── src/
-    ├── __init__.py
-    ├── config.py        # dataclass-конфиг + YAML-загрузка
-    ├── db_reader.py     # обёртка над DATA/db.py
-    ├── model_loader.py  # загрузка модели с кэшем в .hf_cache/
-    ├── prompt.py        # сборка промптов (с/без ключевых слов)
-    └── summarizer.py    # ядро генерации (общее для всех точек входа)
+# KGS — итерационное реферирование локальной LLM
 
-Примеры использования
+Самостоятельный сервис итерационного реферирования научных текстов локальной
+языковой моделью с диагностической обратной связью. **KGS отвечает только за
+реферирование и работу с моделью.** Вся математика метрики и калибровки — в
+**TSM**; KGS зовёт TSM `/diagnose` и использует класс c1…c7, метрику Q и
+z-отклонения как сигнал для корректирующей политики. Ключевые термины `K` всегда
+передаёт **portal** (KGS не зовёт KWE напрямую).
 
-Batch-генерация (из БД, с сохранением обратно):
-```bash
-# С авторскими ключевыми словами
-python generate.py --config config.yaml --source 480
+Принцип: **чем проще, тем лучше** — один цикл на все режимы, один клиент метрики
+(TSM), минимум полей в API, синхронные вызовы.
 
-# С извлечёнными ключевыми словами (TF-IDF)
-python generate.py --config config.yaml --source 480 \
-    --kw-source extracted --kw-method "TF-IDF"
+> **Статус: Ф0 (каркас + контракт, Gate).** `/health`, `/models`, `/registries`
+> рабочие; `/summarize`, `/iterate`, `/load_model` возвращают `501` до Ф1–Ф5.
+> Схемы, Swagger (`/docs`) и `openapi.json` — рабочие. См. `CHANGELOG.md`.
 
-# Без ключевых слов (для сравнения)
-python generate.py --config config.yaml --source 480 --no-keywords
+## Структура
 
-# Другая модель через override
-python generate.py --config config.yaml --source 480 \
-    --set model.name=Qwen/Qwen3-8B
+```
+src/
+  config.py       # настройки: модель, устройство, θ-области Θ, T_max, декодирование,
+                  #   TSM_URL, DB_DSN, порт 8010                          (реализовано)
+  schemas.py      # pydantic-контракт /summarize, /iterate, /models, ...  (реализовано)
+  registries.py   # реестры инструкций (6) и форматов (6) — ресурсы       (реализовано)
+  tsm_client.py   # клиент TSM /diagnose + DummyTSMClient                 (реализовано)
+  generator.py    # интерфейс генератора + DummyGenerator; Transformers   (СКЕЛЕТ → Ф1)
+  prompt.py       # шаблон T(d,K,θ), чат-шаблон, ревизия (E5)             (СКЕЛЕТ → Ф2)
+  policy.py       # π (класс→действие) + clamp в Θ; адаптивная политика    (clamp — Ф0; π — Ф3)
+  loop.py         # цикл, условия останова, best-so-far, траектория       (СКЕЛЕТ → Ф3)
+  modes.py        # пресеты E1–E5 поверх трёх флагов                      (resolve_flags — Ф0; полное — Ф4)
+  db.py           # запись r* в abstracts (DSN-strict) + JSON-экспорт H   (реализовано)
+  api.py          # FastAPI-эндпоинты                                     (реализовано)
+scripts/export_openapi.py   # выгрузка openapi.json в docs/api/
+tests/test_contracts.py     # контрактные тесты Ф0 (без torch)
+web/            # минимальный демо-интерфейс                              (Ф6)
+runs/           # JSON-экспорт траекторий (runtime)
+Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM — снаружи (TSM_URL)
 ```
 
-Одиночный инференс (без записи в БД):
+## Контракт API (бриф §6)
+
+| Метод | Путь | Вход | Выход |
+|------|------|------|-------|
+| POST | `/summarize` | `original_text, keywords, profile_id, [theta, model, publication_id]` | `summary, class, q, z, model, [abstract_id]` |
+| POST | `/iterate` | `original_text, keywords, profile_id, [mode E1–E5 \| use_keywords/use_feedback/revise, theta0, t_max, model, publication_id]` | `best_summary (r*), best_q (Q*), stop_reason, trajectory (H), resolved, model, [abstract_id, trajectory_file]` |
+| GET  | `/models` · POST `/load_model` | — / `model` | перечень / загрузка модели |
+| GET  | `/registries` | — | id инструкций (6) и форматов (6) |
+| GET  | `/health` | — | `status, model, dummy, tsm_url, db` |
+
+**Режимы E1–E5 — пресеты поверх трёх флагов** (`use_keywords`, `use_feedback`,
+`revise`); флаги можно задавать вручную, явные значения перекрывают пресет
+(`modes.resolve_flags`). Стартовый θ=(k,f,ι,τ,s) и выбор модели — тоже вручную.
+
+**θ = (k, f, ι, τ, s)** (бриф §2): `k∈[5,30]` (15), `f`/`ι` из реестров (6/6),
+`τ∈[0.1,0.9]` (0.3), `s` — коридор `[0.5·s₀, 2·s₀]≥50`, `s₀=150`. Границы держит
+`policy.clamp_theta`.
+
+Swagger — `/docs`; экспорт схемы — `python scripts/export_openapi.py` →
+`docs/api/kgs.openapi.json`.
+
+## Запуск
+
+**Локально (dev, лёгкий, dummy без модели/TSM):**
 ```bash
-# Текст из файла + ключевые слова вручную
-python infer.py --config config.yaml --file article.txt \
-    --keywords "нейросеть, NLP, токенизация"
-
-# Текст из БД по ID
-python infer.py --config config.yaml --pub-id 42
-
-# Без ключевых слов
-python infer.py --config config.yaml --pub-id 42 --no-keywords
+pip install -r requirements.txt
+KGS_DUMMY=true KGS_TSM_DUMMY=true uvicorn src.api:app --reload --port 8010   # из modules/KGS
 ```
 
-Доступные модели:
-- `Qwen/Qwen2.5-7B-Instruct`
-- `Qwen/Qwen3-8B`
-- `ai-sage/GigaChat3-10B-A1.8B-bf16`
-- `yandex/YandexGPT-5-Lite-8B-instruct`
-- `IlyaGusev/saiga_llama_12b` (опционально)
-- `IlyaGusev/saiga_nemo_12b` (опционально)
-
-Тест запуска расчета метрик:
+**Автономный стенд (Docker; TSM — снаружи):**
 ```bash
-# Все метрики (кроме BERTScore/SentenceEmbedding — они тяжёлые):
-python test_metrics.py --config config.yaml --source 480 \
-    --metrics compression_ratio_chars compression_ratio_words \
-             ROUGE-1 ROUGE-2 ROUGE-L BLEU chrF++ METEOR TER BERTScore
+TSM_URL=http://host.docker.internal:8020 docker compose up --build
+```
+Поднимает только `kgs` (:8010). TSM должен быть запущен отдельно; адрес — `TSM_URL`.
 
-# Все метрики включая семантические:
-python test_metrics.py --config config.yaml --source 480
+Реальный генератор (Transformers/GPU) — Ф1: собрать образ с
+`--build-arg WITH_GENERATOR=1` (и CUDA-индексом torch через `TORCH_INDEX_URL`),
+включить секцию `deploy` в compose. По умолчанию образ лёгкий.
 
-# Конкретная модель, 3 примера:
-python test_metrics.py --config config.yaml --source 480 \
-    --model-name "Qwen/Qwen2.5-7B-Instruct" --model-version "no_keywords" --n 3
+**Контрактные тесты (pytest не нужен):**
+```bash
+python tests/test_contracts.py
 ```
 
-Запуск расчета метрик:
-```bash
-# Посмотреть доступные модели и метрики:
-python evaluate.py --config config.yaml --list-models
-python evaluate.py --config config.yaml --list-metrics
+## Важные заметки
 
-# Все метрики для всех моделей:
-python evaluate.py --config config.yaml --source 480
+- **Единственный источник метрики — TSM.** KGS не считает метрики и не знает про
+  ROUGE/BERTScore; шлёт TSM два текста + `profile_id`, получает `z, class, q`.
+- **Безопасность БД.** `src/db.py` открывает соединение **строго по `DB_DSN`** и
+  НЕ переиспользует `data/db.py` (там `conn` сначала пробует живую удалённую БД).
+  KGS пишет только машинные рефераты (`abstracts`, тип `machine`); метрики — TSM.
+- **Траектории** (бриф §7, §12.4): полная H → JSON-файл в `runs/` (формат =
+  `IterateResponse` как есть, единый источник истины — схемы), r* → `abstracts`
+  с θ/Q/причиной останова в `keywords_config`. Схему БД не трогаем до появления
+  схемы портала.
+- **Заглушки** (бриф §9): `DummyGenerator` (фиксированные ответы) и
+  `DummyTSMClient` (детерминированная имитация `/diagnose`) — проверка логики
+  цикла без GPU и без поднятого TSM.
 
-# Конкретная модель + конкретные метрики:
-python evaluate.py --config config.yaml --source 480 \
-    --model-name "Qwen/Qwen2.5-7B-Instruct" --model-version "author" \
-    --metrics ROUGE-1 ROUGE-2 ROUGE-L BERTScore
+## Фазы (бриф §10)
 
-# Сохранить в JSON:
-python evaluate.py --config config.yaml --source 480 --output results/metrics.json
-```
-
-| Группа | Метрики |
-| ------ | ------- |
-| Сжатие | compression_ratio_chars, compression_ratio_words |
-| Лексические | ROUGE-1, ROUGE-2, ROUGE-L, BLEU, chrF++, METEOR, TER |
-| Семантические | BERTScore, SentenceEmbedding |
-
-
-Запуск пилота (Этап 0)
-
-1. Калибровка (однократно, ~30 минут с BERTScore)
-```bash
-PYTHONPATH=. python scripts/calibrate.py --config config.yaml --source 480 \
-    --kfold 5 --bootstrap 1000 --output calibration/calib.json
-```
-
-2. E2 — базовая линия без ключевых слов
-```bash
-PYTHONPATH=. python scripts/generate.py --config config.yaml --source 480 --n 50 \
-    --mode E2 --calibration calibration/calib.json \
-    --output results/pilot_E2.json
-```
-E2-4 - итеративный алгоритм без ключевых слов
-```bash
-PYTHONPATH=. python scripts/generate.py --config config.yaml --source 480 --n 50 \
-    --mode E2-4 --calibration calibration/calib.json --t-max 5 \
-    --output results/pilot_E2-4.json
-```
-
-3. E3 — однопроходный с ключевыми словами
-```bash
-PYTHONPATH=. python scripts/generate.py --config config.yaml --source 480 --n 50 \
-    --mode E3 --calibration calibration/calib.json \
-    --output results/pilot_E3.json
-```
-
-4. E4 — итеративный (Алгоритм 2.1)
-```bash
-PYTHONPATH=. python scripts/generate.py --config config.yaml --source 480 --n 50 \
-    --mode E4 --calibration calibration/calib.json --t-max 5 \
-    --output results/pilot_E4.json
-```
+Ф0 каркас+контракт **(сейчас)** → Ф1 интерфейс генератора → Ф2 шаблон и реестры
+→ Ф3 политика и цикл → Ф4 пресеты E1–E5 → Ф5 API целиком → Ф6 web → Ф7 Docker/демо.

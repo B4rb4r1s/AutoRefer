@@ -1,0 +1,56 @@
+# Changelog — KGS
+
+Формат: краткие записи по фазам (бриф §10, §11). KGS пишется заново, чисто;
+старый код — только справка (`.old/KGS/`). Никакой математики метрики/калибровки
+в KGS — она в TSM.
+
+## [0.1.0-phase0] — 2026-07-01 — Ф0: каркас + контракт (Gate)
+
+Каркас сервиса без тяжёлой логики. Контракт `/summarize` и `/iterate`
+зафиксирован; опирается на финальный контракт TSM `/diagnose`.
+
+### Добавлено
+- Структура `modules/KGS/` (src / tests / scripts / web / Docker).
+- `config.py` — настройки на pydantic-settings (модель, устройство, θ-области Θ,
+  T_max=5, параметры декодирования из `.old`, `TSM_URL`, `DB_DSN`, порт 8010),
+  флаги заглушек `KGS_DUMMY` / `KGS_TSM_DUMMY`.
+- `schemas.py` — pydantic-контракт всех эндпоинтов (минимум полей, §6): `Theta`
+  с границами Θ, `SummarizeRequest/Response`, `IterateRequest/Response`,
+  `IterationRecord`, сервисные модели. Диагностический класс — через алиас `class`.
+- `registries.py` — **рабочие** реестры 6 инструкций и 6 форматов (тексты из
+  брифа §12.2), рендер блока терминов, доступ по ключу.
+- `tsm_client.py` — **рабочий** `HttpTSMClient` (POST `/diagnose` по контракту
+  TSM) + детерминированный `DummyTSMClient` (заглушка без реальной методики).
+- `generator.py` — интерфейс `generate(messages, decoding)`; **рабочий**
+  `DummyGenerator`; `TransformersGenerator` — **скелет** (Ф1); `ModelRegistry`.
+- `policy.py` — **рабочие** таблица π (класс→действие, §4) и `clamp_theta`
+  (гарантия θ∈Θ); адаптивная `apply_policy` — **скелет** (Ф3).
+- `modes.py` — **рабочие** пресеты E1–E5 и `resolve_flags` (пресет + ручные
+  флаги `use_keywords`/`use_feedback`/`revise`, явные перекрывают пресет);
+  полный `resolve_run_config` — **скелет** (Ф4).
+- `prompt.py` (шаблон T(d,K,θ) → Ф2) и `loop.py` (цикл, best-so-far, условия
+  останова → Ф3) — **скелеты** с сигнатурами и константами причин останова.
+- `db.py` — **рабочие** запись r* в `abstracts` (тип `machine`) строго по
+  `DB_DSN` (без remote-first) и экспорт траектории H в JSON-файл (`runs/`).
+- `api.py` — FastAPI: `/health`, `/models`, `/registries` рабочие;
+  `/summarize`, `/iterate`, `/load_model` → `501`. Живой Swagger. version
+  `0.1.0-phase0`.
+- `scripts/export_openapi.py` → `docs/api/kgs.openapi.json`.
+- `tests/test_contracts.py` — контрактные тесты (health, состав OpenAPI, алиас
+  `class`, границы Θ, реестры 6/6, `resolve_flags` E1–E5 + override,
+  dummy-генератор/dummy-TSM, 501-заглушки, clamp в Θ, экспорт траектории).
+  Запуск как plain-скрипт (pytest в venv нет).
+- `requirements.txt` (лёгкие) + `requirements-generator.txt` (Transformers/torch,
+  Ф1), `Dockerfile` (`ARG WITH_GENERATOR`), `docker-compose.yaml` (только KGS;
+  TSM — снаружи по `TSM_URL`), `README.md`.
+
+### Решения Ф0
+- Объём прохода — только Ф0 (Gate перед Ф1).
+- **KWE не зовём** — термины `K` всегда передаёт portal (уточнение брифа §12.1).
+- **Режимы E1–E5 — пресеты** поверх трёх флагов; флаги, θ0 и модель настраиваются
+  вручную (по требованию заказчика).
+- **Траектории** — JSON-файл в `runs/` (формат = `IterateResponse`), r* — в
+  `abstracts` (θ/Q/stop_reason в `keywords_config`); схему БД не трогаем до
+  появления схемы портала.
+- **Compose** — только KGS, TSM снаружи (`TSM_URL`).
+- **БД** — строго по `DB_DSN`, без remote-first подключения `data/db.py`.

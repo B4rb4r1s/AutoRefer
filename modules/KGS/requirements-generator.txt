@@ -1,0 +1,8 @@
+# Тяжёлые зависимости генератора KGS (бриф §3) — интерфейс «промпт → реферат»
+# на Transformers, локальные веса, bfloat16, конфигурируемое устройство (GPU).
+# Ставятся ОТДЕЛЬНО (Ф1), в образ сервера/GPU. Для GPU torch — с CUDA-индекса:
+#   pip install --index-url https://download.pytorch.org/whl/cu121 torch
+#   pip install -r requirements-generator.txt
+transformers>=4.44
+accelerate>=0.33
+# torch — ставится отдельно под нужный CUDA/CPU индекс (см. выше).

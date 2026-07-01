@@ -1,12 +1,14 @@
-torch
-transformers
-pyyaml
-psycopg[binary]
-tqdm
+# KGS — итерационное реферирование. Лёгкие зависимости (без модели/torch):
+# API, контракт, реестры, HTTP-клиент TSM, запись рефератов в БД.
+# Пара fastapi/starlette зафиксирована как в TSM (совместимость проверена).
+fastapi==0.115.0
+starlette==0.38.6
+uvicorn[standard]>=0.30
+pydantic>=2.9,<3
+pydantic-settings>=2.4
+httpx>=0.27
+psycopg[binary]>=3.1
 
-# Метрики
-sacrebleu
-nltk
-pymorphy3
-bert-score
-sentence-transformers
+# Тяжёлые зависимости генератора (Transformers, torch) — только для Ф1, ставятся
+# отдельно в образ сервера/GPU (см. requirements-generator.txt). Заглушки
+# (DummyGenerator/DummyTSMClient) и весь контракт работают без них.

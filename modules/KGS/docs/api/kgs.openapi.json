@@ -1,0 +1,792 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KGS — итерационное реферирование локальной LLM",
+    "description": "Реферирование научных текстов локальной моделью с диагностической обратной связью от TSM (/diagnose — единственный источник метрики). Единый цикл на все режимы E1–E5 (пресеты поверх трёх флагов), best-so-far, T_max=5. Термины K передаёт portal.",
+    "version": "0.1.0-phase0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Get Models",
+        "operationId": "get_models_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/registries": {
+      "get": {
+        "tags": [
+          "registries"
+        ],
+        "summary": "Get Registries",
+        "description": "Реестры инструкций (6) и форматов (6) — для выбора ι/f в UI/портале.",
+        "operationId": "get_registries_registries_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistriesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/load_model": {
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Load Model",
+        "operationId": "load_model_load_model_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoadModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/summarize": {
+      "post": {
+        "tags": [
+          "summarize"
+        ],
+        "summary": "Summarize",
+        "operationId": "summarize_summarize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummarizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummarizeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/iterate": {
+      "post": {
+        "tags": [
+          "iterate"
+        ],
+        "summary": "Iterate",
+        "operationId": "iterate_iterate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IterateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IterateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "dummy": {
+            "type": "boolean",
+            "title": "Dummy"
+          },
+          "tsm_url": {
+            "type": "string",
+            "title": "Tsm Url"
+          },
+          "db": {
+            "type": "string",
+            "title": "Db"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "model",
+          "dummy",
+          "tsm_url",
+          "db"
+        ],
+        "title": "HealthResponse"
+      },
+      "IterateRequest": {
+        "properties": {
+          "original_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Original Text"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "E1",
+                  "E2",
+                  "E3",
+                  "E4",
+                  "E5"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "use_keywords": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Keywords"
+          },
+          "use_feedback": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Feedback"
+          },
+          "revise": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revise"
+          },
+          "theta0": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Theta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "t_max": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Max"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_text",
+          "profile_id"
+        ],
+        "title": "IterateRequest",
+        "description": "Вход /iterate (бриф §6).\n\nРежим задаётся ЛИБО пресетом `mode` (E1–E5), ЛИБО тремя флагами вручную;\nявные флаги перекрывают пресет. Начальные θ и выбор модели — тоже вручную."
+      },
+      "IterateResponse": {
+        "properties": {
+          "best_summary": {
+            "type": "string",
+            "title": "Best Summary"
+          },
+          "best_q": {
+            "type": "number",
+            "title": "Best Q"
+          },
+          "best_iteration": {
+            "type": "integer",
+            "title": "Best Iteration"
+          },
+          "total_iterations": {
+            "type": "integer",
+            "title": "Total Iterations"
+          },
+          "reached_target": {
+            "type": "boolean",
+            "title": "Reached Target"
+          },
+          "stop_reason": {
+            "type": "string",
+            "title": "Stop Reason"
+          },
+          "trajectory": {
+            "items": {
+              "$ref": "#/components/schemas/IterationRecord"
+            },
+            "type": "array",
+            "title": "Trajectory"
+          },
+          "resolved": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Resolved"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "abstract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract Id"
+          },
+          "trajectory_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trajectory File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "best_summary",
+          "best_q",
+          "best_iteration",
+          "total_iterations",
+          "reached_target",
+          "stop_reason",
+          "trajectory",
+          "resolved",
+          "model"
+        ],
+        "title": "IterateResponse",
+        "description": "Выход /iterate: best-so-far r*, причина останова, полная траектория H."
+      },
+      "IterationRecord": {
+        "properties": {
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          },
+          "theta": {
+            "$ref": "#/components/schemas/Theta"
+          },
+          "summary_text": {
+            "type": "string",
+            "title": "Summary Text"
+          },
+          "z": {
+            "$ref": "#/components/schemas/ZScores"
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "c1",
+              "c2",
+              "c3",
+              "c4",
+              "c5",
+              "c6",
+              "c7"
+            ],
+            "title": "Class"
+          },
+          "q": {
+            "type": "number",
+            "title": "Q"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "iteration",
+          "theta",
+          "summary_text",
+          "z",
+          "class",
+          "q"
+        ],
+        "title": "IterationRecord",
+        "description": "Одна итерация траектории H (бриф §4, шаг 3)."
+      },
+      "LoadModelRequest": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "LoadModelRequest"
+      },
+      "ModelInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "loaded": {
+            "type": "boolean",
+            "title": "Loaded"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "loaded",
+          "backend"
+        ],
+        "title": "ModelInfo"
+      },
+      "ModelsResponse": {
+        "properties": {
+          "default": {
+            "type": "string",
+            "title": "Default"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default",
+          "models"
+        ],
+        "title": "ModelsResponse"
+      },
+      "RegistriesResponse": {
+        "properties": {
+          "instructions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Instructions"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Formats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instructions",
+          "formats"
+        ],
+        "title": "RegistriesResponse",
+        "description": "Реестры KGS (бриф §2): идентификаторы инструкций и форматов для UI/портала."
+      },
+      "SummarizeRequest": {
+        "properties": {
+          "original_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Original Text"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "theta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Theta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_text",
+          "profile_id"
+        ],
+        "title": "SummarizeRequest",
+        "description": "Вход /summarize (бриф §6): d, K, θ, profile_id."
+      },
+      "SummarizeResponse": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "c1",
+              "c2",
+              "c3",
+              "c4",
+              "c5",
+              "c6",
+              "c7"
+            ],
+            "title": "Class"
+          },
+          "q": {
+            "type": "number",
+            "title": "Q"
+          },
+          "z": {
+            "$ref": "#/components/schemas/ZScores"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "abstract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "class",
+          "q",
+          "z",
+          "model"
+        ],
+        "title": "SummarizeResponse",
+        "description": "Выход /summarize: реферат + диагноз от TSM."
+      },
+      "Theta": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "title": "Instruction",
+            "default": "INSTR_NEUTRAL"
+          },
+          "fmt": {
+            "type": "string",
+            "title": "Fmt",
+            "default": "FMT_LIST"
+          },
+          "k": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 5.0,
+            "title": "K",
+            "default": 15
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 0.9,
+            "minimum": 0.1,
+            "title": "Temperature",
+            "default": 0.3
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 50.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words"
+          }
+        },
+        "type": "object",
+        "title": "Theta",
+        "description": "θ = (k, f, ι, τ, s). Границы Θ проверяются здесь; политика их держит\nчерез clamping (policy.clamp_theta)."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "ZScores": {
+        "properties": {
+          "lex": {
+            "type": "number",
+            "title": "Lex"
+          },
+          "sem": {
+            "type": "number",
+            "title": "Sem"
+          },
+          "comp": {
+            "type": "number",
+            "title": "Comp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lex",
+          "sem",
+          "comp"
+        ],
+        "title": "ZScores",
+        "description": "z-отклонения относительно калибровочного профиля (из TSM)."
+      }
+    }
+  }
+}

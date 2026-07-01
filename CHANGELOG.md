@@ -3,6 +3,33 @@
 Краткие сводки изменений после каждого обновления (что создано / отредактировано).
 Прежний changelog сохранён в `.old/CHANGELOG.md`.
 
+## 2026-07-01
+
+### KGS · Ф0 — каркас сервиса и контракт (Gate)
+- **Создан** `modules/KGS/` (чистая пересборка с нуля; старый код — `.old/KGS/`).
+  KGS отвечает только за реферирование и работу с локальной LLM; вся математика
+  метрики/калибровки — в TSM (зовём `/diagnose`). Термины `K` передаёт portal.
+- **src:** `config` (pydantic-settings: модель, устройство, θ-области Θ, T_max,
+  декодирование, `TSM_URL`, `DB_DSN`, порт 8010, флаги заглушек), `schemas`
+  (контракт `/summarize`, `/iterate`, `/models`, `/load_model`, `/registries`;
+  θ=(k,f,ι,τ,s), класс через алиас `class`), `registries` (**рабочие** 6
+  инструкций + 6 форматов из брифа §12.2), `tsm_client` (**рабочий** HTTP-клиент
+  `/diagnose` + `DummyTSMClient`), `generator` (интерфейс + `DummyGenerator`;
+  Transformers — скелет Ф1), `policy` (**рабочие** таблица π и `clamp_theta`;
+  адаптивная политика — скелет Ф3), `modes` (**рабочие** пресеты E1–E5 +
+  `resolve_flags`: пресет+ручные флаги; полное разрешение — скелет Ф4), `prompt`
+  и `loop` (скелеты Ф2/Ф3), `db` (**рабочие** запись r* в `abstracts` строго по
+  `DB_DSN` + экспорт траектории H в JSON `runs/`), `api` (FastAPI; `/health`,
+  `/models`, `/registries` рабочие; `/summarize`/`/iterate`/`/load_model` → 501).
+- **Создано:** `tests/test_contracts.py` (plain-скрипт), `scripts/export_openapi.py`
+  → `docs/api/kgs.openapi.json`, `Dockerfile` (`ARG WITH_GENERATOR`),
+  `docker-compose.yaml` (только KGS; TSM снаружи по `TSM_URL`), `requirements.txt`
+  (+ `requirements-generator.txt`), `README.md`, `CHANGELOG.md`.
+- **Решения Ф0:** режимы E1–E5 — пресеты поверх трёх флагов (флаги/θ0/модель —
+  вручную); траектории — JSON-файл в `runs/` (формат = `IterateResponse`), r* —
+  в `abstracts` (θ/Q/stop_reason в `keywords_config`), схему БД не трогаем до
+  портала; KWE не зовём; БД строго по `DB_DSN`. Gate перед Ф1.
+
 ## 2026-06-29
 
 ### TSM · Ф5 — дашборд (Dash + Plotly)

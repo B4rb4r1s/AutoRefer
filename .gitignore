@@ -54,3 +54,6 @@ results/**/*.tmp
 results/runs/
 results/figures/
 results/tables/
+
+# --- KGS: экспорт траекторий итераций (runtime; не версионируем) ---
+modules/KGS/runs/

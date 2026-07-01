@@ -1,173 +1,116 @@
-"""
-config.py — Конфигурация для KGS (Keyword-Guided Summarization).
+"""config.py — значения по умолчанию KGS (бриф §2, §3, §9).
 
-Загружает параметры из YAML, предоставляет типизированный доступ через dataclass.
+Все настройки читаются из окружения. KGS-специфичные ключи — с префиксом
+``KGS_`` (напр. ``KGS_MODEL_NAME``); два общих ключа совместимы с корневым
+``.env.example``: ``TSM_URL`` и ``DB_DSN``.
+
+Канон (бриф §1, §2): единый цикл на все режимы, best-so-far, T_max=5,
+устройство (GPU) конфигурируемо, веса bfloat16. Никакой математики метрики —
+она в TSM.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Optional
 
-import yaml
+from pydantic import AliasChoices, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_KGS_ROOT = Path(__file__).resolve().parents[1]  # modules/KGS
 
 
-@dataclass
-class ModelConfig:
-    name: str = "Qwen/Qwen2.5-7B-Instruct"
-    max_seq_len: int = 32768
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="KGS_",
+        case_sensitive=False,
+        extra="ignore",
+        protected_namespaces=(),  # разрешаем поля с префиксом model_
+    )
+
+    # ── Модель и устройство (бриф §3) ───────────────────────────────────
+    model_name: str = Field(
+        default="Qwen/Qwen2.5-7B-Instruct",
+        validation_alias=AliasChoices("KGS_MODEL_NAME", "KGS_MODEL"),
+    )
+    device: str = "cuda"        # конфигурируемо; для CPU/демо — cpu
     torch_dtype: str = "bfloat16"
-    cache_dir: str = ".hf_cache"
+    max_seq_len: int = 32768
+    hf_cache_dir: str = ".hf_cache"
     enable_thinking: bool = False
 
-
-@dataclass
-class DatabaseConfig:
-    host: str = "10.36.60.78"
-    port: int = 5533
-    dbname: str = "articles"
-    user: str = "user"
-    password: str = "1234"
-
-    @property
-    def dsn(self) -> str:
-        return (
-            f"postgresql://{self.user}:{self.password}"
-            f"@{self.host}:{self.port}/{self.dbname}"
-        )
-
-
-@dataclass
-class KeywordsConfig:
-    source: str = "author"                # "author" или "extracted"
-    extraction_method: Optional[str] = None  # имя метода (для source="extracted")
-    max_keywords: int = 20
-    min_score: float = 0.0
-
-
-@dataclass
-class PromptConfig:
-    system_prompt_base: str = (
-        "Ты — опытный научный редактор. Твоя задача — составить краткий реферат "
-        "научной статьи на русском языке. Реферат должен:\n"
-        "1) передавать цель исследования, методы, результаты и выводы;\n"
-        "2) быть написан в безличной научной форме;\n"
-        "3) содержать от 100 до 200 слов;\n"
-        "4) не содержать ничего кроме самого текста реферата — "
-        "никаких заголовков, нумерованных пунктов, пояснений."
+    # ── Режимы заглушек (тесты/демо без GPU и без поднятого TSM) ─────────
+    # dummy=True → API использует DummyGenerator вместо Transformers (Ф1).
+    dummy: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("KGS_DUMMY", "KGS_DUMMY_GENERATOR"),
     )
-    system_prompt_keywords_addendum: str = (
-        "\nОпирайся на Ключевые слова из запроса пользователя:\n"
-        "- вес показывает, насколько слово важно для текста реферата;\n"
-        "- допускается использовать НЕ ВСЕ ключевые слова, а только необходимые."
+    # tsm_dummy=True → вместо HTTP-клиента TSM используется DummyTSMClient.
+    tsm_dummy: bool = False
+
+    # ── Связи с сервисами (бриф §6) ─────────────────────────────────────
+    # Единственный источник метрики — TSM /diagnose. Термины K передаёт portal.
+    tsm_url: str = Field(
+        default="http://tsm:8020",
+        validation_alias=AliasChoices("TSM_URL", "KGS_TSM_URL"),
     )
+    tsm_timeout_s: float = 120.0
 
+    # ── Хранилище (бриф §7) ─────────────────────────────────────────────
+    # Строго этот DSN (без remote-first логики data/db.py). None → запись
+    # рефератов отключена, траектория пишется только в файл (runs/).
+    db_dsn: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("DB_DSN", "KGS_DB_DSN"),
+    )
+    runs_dir: Path = _KGS_ROOT / "runs"   # JSON-экспорт траекторий (бриф §7)
 
-@dataclass
-class GenerationConfig:
+    port: int = 8010
+
+    # ── Бюджет цикла и условия останова (бриф §4) ───────────────────────
+    t_max: int = 5
+    stagnation_window: int = 3
+    stagnation_eps: float = 0.01
+
+    # ── Область Θ вектора θ=(k,f,ι,τ,s) (бриф §2) ───────────────────────
+    k_min: int = 5
+    k_max: int = 30
+    k0: int = 15
+    tau_min: float = 0.1
+    tau_max: float = 0.9
+    tau0: float = 0.3
+    s0: int = 150                       # стартовая целевая длина, слов
+    target_words_floor: int = 50        # безусловный нижний пол
+    target_words_min_factor: float = 0.5
+    target_words_max_factor: float = 2.0
+    instruction0: str = "INSTR_NEUTRAL"
+    fmt0: str = "FMT_LIST"
+
+    # ── Параметры декодирования (перенос из .old, финализируются на Ф1) ──
     max_new_tokens: int = 800
     min_new_tokens: int = 30
-    temperature: float = 0.3
     top_p: float = 0.9
     top_k: int = 40
     repetition_penalty: float = 1.1
     do_sample: bool = True
     num_beams: int = 1
-
-    # Связь theta.target_words с model.generate(): если enforce_length=True
-    # и theta.target_words задан, max_new_tokens/min_new_tokens вычисляются
-    # как (target ± length_buffer_words) * tokens_per_word с safety floor 30.
-    # Это даёт реальный контроль длины (а не только текстовый хинт в промпте),
-    # но буфер достаточно широк, чтобы диагностика c5/c6 не теряла сигнал
-    # переполнения/недостатка длины.
+    # Связь θ.target_words → лимиты токенов (реальный контроль длины, Ф1).
     enforce_length: bool = True
     length_buffer_words: int = 100
     tokens_per_word: float = 2.0
 
-
-@dataclass
-class MetricsConfig:
-    # Энкодер BERTScore (семантическая ось). Канон Ф2.3 — русскоязычный.
-    # Имя записывается в калибровочный профиль (CalibrationParams.encoder); при
-    # загрузке профиля имя сверяется с этим значением (fail-fast), чтобы μ/σ
-    # семантической оси не рассинхронились с энкодером на инференсе.
-    bertscore_encoder: str = "ai-forever/ruRoberta-large"
-    # Fallback: если bertscore_encoder пуст, BERTScore выбирает дефолт по языку.
-    bertscore_lang: str = "ru"
-    # num_layers для нестандартного model_type (ruRoberta-large нет в дефолтной
-    # карте bert_score). None → bert_score выберет сам (для известных моделей).
-    bertscore_num_layers: Optional[int] = None
-
-
-@dataclass
-class Config:
-    model: ModelConfig = field(default_factory=ModelConfig)
-    database: DatabaseConfig = field(default_factory=DatabaseConfig)
-    keywords: KeywordsConfig = field(default_factory=KeywordsConfig)
-    prompt: PromptConfig = field(default_factory=PromptConfig)
-    generation: GenerationConfig = field(default_factory=GenerationConfig)
-    metrics: MetricsConfig = field(default_factory=MetricsConfig)
+    def decoding_params(self, temperature: float) -> dict:
+        """Базовый набор параметров декодирования; τ управляется циклом (θ)."""
+        return {
+            "temperature": temperature,
+            "top_p": self.top_p,
+            "top_k": self.top_k,
+            "repetition_penalty": self.repetition_penalty,
+            "do_sample": self.do_sample,
+            "num_beams": self.num_beams,
+            "max_new_tokens": self.max_new_tokens,
+            "min_new_tokens": self.min_new_tokens,
+        }
 
 
-def _apply_dict(dc: Any, d: Dict[str, Any]) -> None:
-    """Рекурсивно обновляет поля dataclass из словаря."""
-    for k, v in d.items():
-        if hasattr(dc, k):
-            setattr(dc, k, v)
-
-
-def load_config(
-    path: str | Path,
-    overrides: Optional[Dict[str, Any]] = None,
-) -> Config:
-    """Загружает конфигурацию из YAML с опциональными override'ами.
-
-    Overrides: "section.key=value" → {"section.key": value}
-    """
-    with open(path, "r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
-
-    cfg = Config()
-
-    for section_name in ("model", "database", "keywords", "prompt", "generation", "metrics"):
-        section_data = raw.get(section_name, {})
-        if section_data:
-            _apply_dict(getattr(cfg, section_name), section_data)
-
-    if overrides:
-        for key, value in overrides.items():
-            if "." in key:
-                section, attr = key.split(".", 1)
-                if hasattr(cfg, section):
-                    setattr(getattr(cfg, section), attr, value)
-            else:
-                for section_name in ("model", "database", "keywords", "prompt", "generation", "metrics"):
-                    sec = getattr(cfg, section_name)
-                    if hasattr(sec, key):
-                        setattr(sec, key, value)
-                        break
-
-    return cfg
-
-
-def parse_overrides(args: list[str]) -> Dict[str, Any]:
-    """Парсит CLI-аргументы вида key=value в словарь."""
-    overrides = {}
-    for arg in args:
-        if "=" not in arg:
-            continue
-        key, val = arg.split("=", 1)
-        # Попытка привести к числу/bool
-        if val.lower() in ("true", "false"):
-            val = val.lower() == "true"
-        else:
-            try:
-                val = int(val)
-            except ValueError:
-                try:
-                    val = float(val)
-                except ValueError:
-                    pass
-        overrides[key] = val
-    return overrides
+settings = Settings()

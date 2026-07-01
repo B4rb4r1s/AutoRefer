@@ -1,0 +1,46 @@
+# Автономный стенд KGS для теста КАК ОТДЕЛЬНОГО МОДУЛЯ (решение Ф0).
+# В compose — только сам KGS; TSM берётся СНАРУЖИ по адресу TSM_URL (уже
+# запущенный сервис). Оркестрация всех модулей вместе — позже, отдельным compose.
+#
+#   docker compose up --build                    # лёгкий образ (dummy-генератор)
+#   TSM_URL=http://host.docker.internal:8020 docker compose up --build
+#
+# Полностью офлайн-демо цикла без TSM и без GPU:
+#   KGS_DUMMY=true KGS_TSM_DUMMY=true docker compose up --build
+#
+# Реальный генератор (Transformers/GPU) — образ с --build-arg WITH_GENERATOR=1
+# и раскомментированной секцией deploy (nvidia). По умолчанию образ лёгкий.
+
+services:
+  kgs:
+    image: kgs-app
+    container_name: kgs-app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # args:
+      #   WITH_GENERATOR: "1"                          # Ф1: тянет torch/transformers
+      #   TORCH_INDEX_URL: https://download.pytorch.org/whl/cu121
+    environment:
+      # TSM снаружи: на локальной машине это host.docker.internal:8020.
+      TSM_URL: ${TSM_URL:-http://host.docker.internal:8020}
+      KGS_MODEL_NAME: ${KGS_MODEL_NAME:-Qwen/Qwen2.5-7B-Instruct}
+      # Заглушки для проверки без GPU / без поднятого TSM.
+      KGS_DUMMY: ${KGS_DUMMY:-false}
+      KGS_TSM_DUMMY: ${KGS_TSM_DUMMY:-false}
+      # Запись рефератов r* в общую БД — опционально, строго по DSN.
+      # DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
+    ports:
+      - "8010:8010"
+    volumes:
+      - ./:/app                 # включая runs/ — JSON-экспорт траекторий на хост
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # GPU (Ф1, опционально): собрать образ с WITH_GENERATOR=1 и включить:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
