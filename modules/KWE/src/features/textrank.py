@@ -4,7 +4,7 @@ TextRank algorithm for keyword extraction
 import networkx as nx
 from typing import List, Dict, Set
 from collections import defaultdict
-from ..types import Token, Candidate
+from ..kwe_types import Token, Candidate
 
 
 class TextRank:

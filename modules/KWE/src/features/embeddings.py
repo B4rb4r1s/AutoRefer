@@ -11,7 +11,7 @@ from pathlib import Path
 import logging
 logger = logging.getLogger(__name__)
 
-from ..types import Token, Candidate
+from ..kwe_types import Token, Candidate
 
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import joblib
 import logging
 
-from ..types import Candidate
+from ..kwe_types import Candidate
 
 logger = logging.getLogger(__name__)
 
@@ -263,7 +263,7 @@ def create_training_data_from_annotations(documents: List,
     Returns:
         List of (candidate, label) tuples
     """
-    from ..types import Document
+    from ..kwe_types import Document
     
     training_data = []
     

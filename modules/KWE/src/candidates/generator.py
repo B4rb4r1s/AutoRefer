@@ -2,7 +2,7 @@
 Candidate generation module
 """
 from typing import List, Set, Optional
-from ..types import Token, Candidate
+from ..kwe_types import Token, Candidate
 from ..config import ExtractionConfig
 
 from src.utils.logging import get_logger

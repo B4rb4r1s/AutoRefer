@@ -9,7 +9,7 @@ from pathlib import Path
 from collections import defaultdict, Counter
 import logging
 
-from ..types import Token, Candidate
+from ..kwe_types import Token, Candidate
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +251,7 @@ def build_corpus_statistics(documents: List, service) -> CorpusStatistics:
     Returns:
         CorpusStatistics object
     """
-    from ..types import Document
+    from ..kwe_types import Document
     
     stats = CorpusStatistics()
     

@@ -3,7 +3,7 @@ Output formatting to JSON
 """
 from typing import List, Dict
 import numpy as np
-from ..types import Candidate, ExtractionOutput, KeywordOutput
+from ..kwe_types import Candidate, ExtractionOutput, KeywordOutput
 
 
 def candidate_to_dict(candidate: Candidate) -> Dict:

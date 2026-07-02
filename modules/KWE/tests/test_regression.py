@@ -23,7 +23,7 @@ os.chdir(MODULE_ROOT)  # сервис использует относитель�
 
 from src.config import ExtractionConfig  # noqa: E402
 from src.service import KeywordExtractionService  # noqa: E402
-from src.types import Document  # noqa: E402
+from src.kwe_types import Document  # noqa: E402
 
 INPUT = TESTS_DIR / "regression_input.txt"
 FIXTURES = TESTS_DIR / "fixtures"

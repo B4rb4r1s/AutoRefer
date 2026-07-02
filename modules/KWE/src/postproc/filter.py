@@ -4,7 +4,7 @@ Post-processing: filtering, deduplication, and semantic merging
 from typing import List, Dict, Optional
 from collections import defaultdict
 import numpy as np
-from ..types import Candidate
+from ..kwe_types import Candidate
 from ..config import ExtractionConfig
 
 from src.utils.logging import get_logger

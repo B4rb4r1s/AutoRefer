@@ -5,7 +5,7 @@ Filters out candidates that don't meet linguistic criteria for valid keywords.
 """
 from typing import List, Tuple, Set
 from dataclasses import dataclass, field
-from ..types import Token, Candidate
+from ..kwe_types import Token, Candidate
 
 from src.utils.logging import get_logger
 logger = get_logger(__name__)

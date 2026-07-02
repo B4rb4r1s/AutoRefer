@@ -8,11 +8,11 @@ from pathlib import Path
 
 # Ensure types can be imported
 if __name__ != '__main__':
-    from ..types import Token
+    from ..kwe_types import Token
 else:
     # For standalone testing
     sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-    from src.types import Token
+    from src.kwe_types import Token
 
 
 def detect_abbr(text: str) -> bool:

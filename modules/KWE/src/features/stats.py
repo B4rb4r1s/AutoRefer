@@ -5,7 +5,7 @@ import math
 import numpy as np
 from typing import List, Dict
 from collections import Counter
-from ..types import Token, Candidate
+from ..kwe_types import Token, Candidate
 
 
 class FeatureComputer:

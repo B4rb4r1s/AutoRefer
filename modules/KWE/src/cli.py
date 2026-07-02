@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from .types import Document
+from .kwe_types import Document
 from .config import load_config
 from .service import KeywordExtractionService
 

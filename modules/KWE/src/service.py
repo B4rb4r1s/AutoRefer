@@ -3,7 +3,7 @@ Main keyword extraction service
 """
 import time
 from typing import Optional, Dict
-from .types import Document, ExtractionOutput
+from .kwe_types import Document, ExtractionOutput
 from .config import ExtractionConfig
 from .preprocess.tokenizer import Tokenizer
 from .linguistics.morph import MorphAnalyzer

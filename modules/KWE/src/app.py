@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from typing import List
 import uuid
 
-from .types import ExtractRequest, ExtractionOutput, Document
+from .kwe_types import ExtractRequest, ExtractionOutput, Document
 from .config import load_config, settings
 from .service import KeywordExtractionService
 

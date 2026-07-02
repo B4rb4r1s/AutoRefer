@@ -10,7 +10,7 @@ __version__ = "0.3.0"  # Phase 3
 __author__ = "KWE Team"
 
 from .service import KeywordExtractionService
-from .types import Document, ExtractionOutput
+from .kwe_types import Document, ExtractionOutput
 from .config import ExtractionConfig, load_config
 
 __all__ = [

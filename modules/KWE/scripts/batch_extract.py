@@ -38,7 +38,7 @@ from db import Database  # noqa: E402
 
 from src.service import KeywordExtractionService  # noqa: E402
 from src.config import ExtractionConfig, load_config  # noqa: E402
-from src.types import Document  # noqa: E402
+from src.kwe_types import Document  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,

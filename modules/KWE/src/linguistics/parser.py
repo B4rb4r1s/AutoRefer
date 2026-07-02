@@ -3,7 +3,7 @@ Dependency parsing using Stanza
 """
 import stanza
 from typing import List, Dict, Optional
-from ..types import Token
+from ..kwe_types import Token
 
 import logging
 logger = logging.getLogger(__name__)

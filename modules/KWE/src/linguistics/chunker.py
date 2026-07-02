@@ -3,7 +3,7 @@ Noun Phrase (NP) chunking
 """
 from typing import List, Set
 from dataclasses import dataclass
-from ..types import Token
+from ..kwe_types import Token
 
 import logging
 logger = logging.getLogger(__name__)

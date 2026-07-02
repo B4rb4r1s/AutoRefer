@@ -3,7 +3,7 @@ Rule-based and ML-based ranking for candidates
 """
 from typing import List, Optional
 import numpy as np
-from ..types import Candidate
+from ..kwe_types import Candidate
 from ..config import WeightsConfig
 
 
