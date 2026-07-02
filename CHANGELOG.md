@@ -3,6 +3,29 @@
 Краткие сводки изменений после каждого обновления (что создано / отредактировано).
 Прежний changelog сохранён в `.old/CHANGELOG.md`.
 
+## 2026-07-03
+
+### KWE · Ф3 — единый интерфейс методов извлечения (§4 брифа)
+- **`src/extractors/`**: `base.py` (интерфейс `BaseExtractor`: текст+параметры →
+  `ExtractedTerm` (термин, нормализованная форма, оценка [0,1], мета);
+  лемматизация pymorphy3), `dep_tree.py` (обёртка над существующим сервисом —
+  логика ядра НЕ дублируется, полный результат без потерь), `baselines.py`
+  (перенос из KWE-evaluation: **tfidf, rake, yake, textrank, spacy, keybert,
+  rutermextract**; ленивая загрузка, параметры per-request; RAKE — сентенизация
+  razdel вместо nltk punkt). BM25 отложен до Ф5 (ценен в корпусном режиме).
+- **API:** `ExtractRequest` + `method`/`top_k`/`params` (`config_overrides` —
+  легаси-синоним params для dep_tree); **`GET /methods`** (доступность +
+  параметры + причина недоступности); ошибки: 404 неизвестный метод,
+  400 недоступный. `/bulk` — метод на каждый запрос. OpenAPI: 6 операций.
+- **Единый формат результата** всех методов = прежний `ExtractionOutput`
+  (surface_form/canonical_lemma_form/score/features/origin) — обратная
+  совместимость GUI/портала сохранена, ответ dep_tree не изменился.
+- **requirements.txt:** + yake, rake-nltk, rutermextract (лёгкие бейзлайны);
+  keybert/spacy — опциональны (комментарий для docker-сборки).
+- **Тесты 33/33** (регрессия не менялась; +13 юнит-тестов интерфейса и API).
+  Проверено вживую на uvicorn:8008: `/methods`, `/extract` method=rake и
+  method=dep_tree (params), 404 для неизвестного метода.
+
 ## 2026-07-02
 
 ### KWE · Ф2 — OpenAPI/Swagger и README

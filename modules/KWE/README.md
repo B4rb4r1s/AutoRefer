@@ -72,25 +72,54 @@ Swagger UI — `http://localhost:8008/docs`; спецификация —
 
 | Эндпоинт | Назначение |
 |---|---|
-| `POST /extract` | Извлечь термины из текста; параметры на запрос — `config_overrides` |
-| `POST /bulk` | То же для списка текстов (синхронно) |
-| `GET /config` | Текущая конфигурация = допустимые ключи `config_overrides` |
+| `POST /extract` | Извлечь термины: `method` (по умолчанию `dep_tree`), `top_k`, `params` |
+| `GET /methods` | Перечень методов извлечения, их доступность и параметры |
+| `POST /bulk` | `/extract` для списка текстов (синхронно; метод — на каждый запрос) |
+| `GET /config` | Конфигурация основного метода = допустимые ключи `params` для dep_tree |
 | `GET /health` | Готовность (`models_loaded`) |
 | `GET /` | Версия сервиса |
 
 ```bash
+# Основной метод (обход дерева зависимостей)
 curl -X POST http://localhost:8008/extract \
   -H "Content-Type: application/json" \
-  -d '{"text": "Автоматическое реферирование научных публикаций опирается на извлечение ключевых терминов.", "config_overrides": {"top_k": 10}}'
+  -d '{"text": "Автоматическое реферирование научных публикаций опирается на извлечение ключевых терминов.", "top_k": 10}'
+
+# Базовый метод для сравнения
+curl -X POST http://localhost:8008/extract \
+  -H "Content-Type: application/json" \
+  -d '{"text": "…", "method": "yake", "top_k": 10, "params": {"max_ngram_size": 2}}'
 ```
 
-Ответ — ранжированный список терминов: `surface_form`,
-`normalized_surface_form`, `canonical_lemma_form`, `score`, `features`
-(значения признаков), `origin` (источники кандидата) + `processing_meta`.
+Формат результата **един для всех методов**: ранжированный список терминов
+(`surface_form` — термин, `canonical_lemma_form` — нормализованная форма,
+`score` — оценка в [0, 1], `features`/`origin` — метаданные) +
+`processing_meta.method`. Основной метод дополнительно отдаёт токены и
+значения признаков ранжирования.
 
-Планируемое развитие API (бриф, фазы 3–5): `method` в `/extract` (выбор
-алгоритма извлечения), `GET /methods`, `POST /batch` (пакетная обработка
-корпуса из БД), эндпоинты оценки методов.
+## Методы извлечения
+
+Выбираются параметром `method` (актуальный перечень и параметры —
+`GET /methods`); при недоступности зависимости метод остаётся в списке
+с причиной, а `/extract` возвращает понятную ошибку 400.
+
+| Метод | Описание | Доступность |
+|---|---|---|
+| `dep_tree` | **основной**: обход дерева зависимостей + 4-признаковое ранжирование | всегда (ядро сервиса) |
+| `tfidf` | TF-IDF по n-граммам (предложения как псевдокорпус) | scikit-learn |
+| `rake` | RAKE с русскими стоп-словами (сентенизация razdel) | rake-nltk |
+| `yake` | YAKE, статистический безкорпусный | yake |
+| `textrank` | PageRank по окну совстречаемости (standalone-экстрактор) | всегда |
+| `spacy` | именные группы + сущности spaCy | spacy + ru_core_news_sm |
+| `keybert` | эмбеддинги документа/кандидатов (sentence-transformers) | keybert (тяжёлый, docker) |
+| `rutermextract` | морфолого-статистическое извлечение терминов | rutermextract |
+
+Не путать уровни (бриф §4): TF-IDF/C-value/TextRank/позиция **внутри**
+`dep_tree` — это признаки ранжирования кандидатов; `tfidf`/`textrank` из
+таблицы — самостоятельные алгоритмы извлечения для сравнения.
+
+Планируемое развитие API (бриф, фазы 4–5): `POST /batch` (пакетная
+обработка корпуса из БД), эндпоинты оценки методов (F1@k, MAP, Coverage).
 
 ## Конфигурация
 
@@ -144,10 +173,11 @@ cd modules/KWE
 ```
 modules/KWE/
   src/
-    app.py              # FastAPI: /extract, /bulk, /config, /health
-    service.py          # оркестрация пайплайна
+    app.py              # FastAPI: /extract, /methods, /bulk, /config, /health
+    service.py          # оркестрация пайплайна основного метода
     config.py           # ExtractionConfig (канонические дефолты)
     kwe_types.py        # структуры данных и API-модели
+    extractors/         # единый интерфейс методов: base, dep_tree, baselines
     preprocess/         # razdel-токенизация
     linguistics/        # pymorphy3, Stanza, NP-chunker
     candidates/         # генерация (обход дерева) и валидация кандидатов

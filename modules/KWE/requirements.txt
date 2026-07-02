@@ -33,6 +33,14 @@ numpy==1.24.3
 scipy==1.11.4
 scikit-learn==1.3.2
 
+# Baseline extraction methods (единый интерфейс методов, бриф §4)
+yake==0.7.3
+rake-nltk==1.0.6
+rutermextract==0.3
+# Опциональные тяжёлые методы (включать в образ по необходимости):
+# keybert
+# spacy  (+ python -m spacy download ru_core_news_sm)
+
 # Utilities
 pyyaml==6.0.1
 click==8.1.7

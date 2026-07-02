@@ -68,20 +68,33 @@ class ExtractRequest(BaseModel):
         description="Идентификатор документа; если не задан — генерируется UUID")
     text: str = Field(
         description="Текст документа (русскоязычный научный текст)")
+    method: str = Field(
+        default="dep_tree",
+        description="Метод извлечения (перечень — GET /methods); "
+                    "по умолчанию основной: обход дерева зависимостей")
+    top_k: Optional[int] = Field(
+        default=None, ge=1,
+        description="Сколько терминов вернуть; для бейзлайнов по умолчанию 20, "
+                    "для dep_tree — все прошедшие порог")
+    params: Optional[Dict] = Field(
+        default=None,
+        description="Параметры выбранного метода (описания — GET /methods); "
+                    "для dep_tree — любые переопределения ExtractionConfig")
     meta: Optional[Dict] = Field(
         default=None, description="Произвольные метаданные документа")
     config_overrides: Optional[Dict] = Field(
         default=None,
-        description="Переопределения полей ExtractionConfig на один запрос "
-                    "(допустимые ключи и текущие значения — GET /config); "
-                    "например top_k, dep_max_depth, semantic_merge_threshold")
+        description="ЛЕГАСИ-синоним params для метода dep_tree "
+                    "(сохранён для обратной совместимости); "
+                    "при конфликте приоритет у params")
 
     model_config = ConfigDict(json_schema_extra={"examples": [{
         "doc_id": "example_001",
         "text": "Автоматическое реферирование научных публикаций опирается "
                 "на извлечение ключевых терминов из дерева синтаксических "
                 "зависимостей предложения.",
-        "config_overrides": {"top_k": 10},
+        "method": "dep_tree",
+        "top_k": 10,
     }]})
 
 
@@ -137,6 +150,33 @@ class BulkResponse(BaseModel):
     results: List[ExtractionOutput] = Field(
         description="Результаты в порядке следования запросов")
     total: int = Field(description="Число обработанных документов")
+
+
+class MethodParam(BaseModel):
+    """Описание параметра метода извлечения."""
+    name: str
+    type: str
+    default: Optional[object] = None
+    description: str
+
+
+class MethodInfo(BaseModel):
+    """Описание метода извлечения в реестре."""
+    name: str = Field(description="Идентификатор (значение `method` в /extract)")
+    title: str = Field(description="Человекочитаемое название")
+    description: str = Field(description="Краткое описание алгоритма")
+    available: bool = Field(description="Доступен ли метод в этом окружении")
+    unavailable_reason: Optional[str] = Field(
+        default=None, description="Причина недоступности (если available=false)")
+    default: bool = Field(description="Метод по умолчанию")
+    params: List[MethodParam] = Field(
+        default_factory=list, description="Параметры метода (ключи `params`)")
+
+
+class MethodsResponse(BaseModel):
+    """Перечень методов извлечения (GET /methods)."""
+    methods: List[MethodInfo]
+    default: str = Field(description="Имя метода по умолчанию")
 
 
 class ServiceInfo(BaseModel):

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "KWE — Keyword Extraction API",
-    "description": "Извлечение ключевых терминов из русскоязычных научных текстов.\n\nОсновной метод — **рекурсивный обход дерева синтаксических зависимостей**\n(Stanza) с многофакторным ранжированием кандидатов по четырём признакам:\nTF-IDF, C-value, TextRank, позиционный. Постобработка: дедупликация по леммам\nи опциональное семантическое слияние близких терминов (fastText или\nрусскоязычный BERT — см. `embedding_backend` в конфигурации).\n\nПараметры извлечения можно переопределить на один запрос через\n`config_overrides` (см. `GET /config` — полный список полей и текущие значения).\n",
+    "description": "Извлечение ключевых терминов из русскоязычных научных текстов.\n\nОсновной метод (`dep_tree`, по умолчанию) — **рекурсивный обход дерева\nсинтаксических зависимостей** (Stanza) с многофакторным ранжированием\nкандидатов по четырём признакам: TF-IDF, C-value, TextRank, позиционный.\nПостобработка: дедупликация по леммам и опциональное семантическое слияние\nблизких терминов (fastText или русскоязычный BERT — см. `embedding_backend`).\n\nДополнительно доступны базовые методы извлечения (линии сравнения Главы 4):\nTF-IDF, RAKE, YAKE, TextRank, SpaCy, KeyBERT, ruTermExtract — выбор\nпараметром `method`, перечень и параметры — `GET /methods`. Формат\nрезультата един для всех методов.\n",
     "version": "0.3.0"
   },
   "paths": {
@@ -55,7 +55,7 @@
           "extraction"
         ],
         "summary": "Извлечь ключевые термины из текста",
-        "description": "Извлечение основным методом (обход дерева зависимостей). Параметры на один запрос — `config_overrides` (например `top_k`, `dep_max_depth`, `semantic_merge_threshold`, `use_semantic_merging`).",
+        "description": "Метод выбирается полем `method` (по умолчанию `dep_tree` — обход дерева зависимостей; перечень — `GET /methods`). Параметры метода — `params`; для dep_tree это переопределения ExtractionConfig (`top_k`, `dep_max_depth`, `semantic_merge_threshold`…).",
         "operationId": "extract_keywords_extract_post",
         "requestBody": {
           "content": {
@@ -78,8 +78,14 @@
               }
             }
           },
+          "400": {
+            "description": "Метод недоступен (нет зависимости)"
+          },
+          "404": {
+            "description": "Неизвестный метод"
+          },
           "422": {
-            "description": "Некорректные config_overrides"
+            "description": "Некорректные params/config_overrides"
           },
           "500": {
             "description": "Ошибка извлечения"
@@ -90,13 +96,35 @@
         }
       }
     },
+    "/methods": {
+      "get": {
+        "tags": [
+          "extraction"
+        ],
+        "summary": "Перечень методов извлечения",
+        "description": "Все зарегистрированные методы с доступностью в текущем окружении и описанием параметров; недоступные методы включены с причиной (`unavailable_reason`).",
+        "operationId": "list_methods_methods_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/bulk": {
       "post": {
         "tags": [
           "extraction"
         ],
         "summary": "Извлечь термины из списка текстов",
-        "description": "Синхронная обработка списка документов тем же пайплайном; порядок результатов соответствует порядку запросов. Для пакетной обработки корпуса из БД планируется отдельный `/batch` (бриф §5).",
+        "description": "Синхронная обработка списка документов; каждый запрос может задавать свой `method`. Для пакетной обработки корпуса из БД планируется отдельный `/batch` (бриф §5).",
         "operationId": "extract_bulk_bulk_post",
         "requestBody": {
           "content": {
@@ -123,8 +151,14 @@
               }
             }
           },
+          "400": {
+            "description": "Метод недоступен (нет зависимости)"
+          },
+          "404": {
+            "description": "Неизвестный метод"
+          },
           "422": {
-            "description": "Некорректные config_overrides"
+            "description": "Некорректные params/config_overrides"
           },
           "500": {
             "description": "Ошибка извлечения"
@@ -203,6 +237,38 @@
             "title": "Text",
             "description": "Текст документа (русскоязычный научный текст)"
           },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "description": "Метод извлечения (перечень — GET /methods); по умолчанию основной: обход дерева зависимостей",
+            "default": "dep_tree"
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K",
+            "description": "Сколько терминов вернуть; для бейзлайнов по умолчанию 20, для dep_tree — все прошедшие порог"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params",
+            "description": "Параметры выбранного метода (описания — GET /methods); для dep_tree — любые переопределения ExtractionConfig"
+          },
           "meta": {
             "anyOf": [
               {
@@ -227,7 +293,7 @@
               }
             ],
             "title": "Config Overrides",
-            "description": "Переопределения полей ExtractionConfig на один запрос (допустимые ключи и текущие значения — GET /config); например top_k, dep_max_depth, semantic_merge_threshold"
+            "description": "ЛЕГАСИ-синоним params для метода dep_tree (сохранён для обратной совместимости); при конфликте приоритет у params"
           }
         },
         "type": "object",
@@ -238,11 +304,10 @@
         "description": "Запрос на извлечение ключевых терминов из одного документа.",
         "examples": [
           {
-            "config_overrides": {
-              "top_k": 10
-            },
             "doc_id": "example_001",
-            "text": "Автоматическое реферирование научных публикаций опирается на извлечение ключевых терминов из дерева синтаксических зависимостей предложения."
+            "method": "dep_tree",
+            "text": "Автоматическое реферирование научных публикаций опирается на извлечение ключевых терминов из дерева синтаксических зависимостей предложения.",
+            "top_k": 10
           }
         ]
       },
@@ -603,6 +668,121 @@
         ],
         "title": "KeywordOutput",
         "description": "Один извлечённый термин ранжированного списка."
+      },
+      "MethodInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Идентификатор (значение `method` в /extract)"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "Человекочитаемое название"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "Краткое описание алгоритма"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "Доступен ли метод в этом окружении"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason",
+            "description": "Причина недоступности (если available=false)"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default",
+            "description": "Метод по умолчанию"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/MethodParam"
+            },
+            "type": "array",
+            "title": "Params",
+            "description": "Параметры метода (ключи `params`)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "description",
+          "available",
+          "default"
+        ],
+        "title": "MethodInfo",
+        "description": "Описание метода извлечения в реестре."
+      },
+      "MethodParam": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "default": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "description"
+        ],
+        "title": "MethodParam",
+        "description": "Описание параметра метода извлечения."
+      },
+      "MethodsResponse": {
+        "properties": {
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/MethodInfo"
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "default": {
+            "type": "string",
+            "title": "Default",
+            "description": "Имя метода по умолчанию"
+          }
+        },
+        "type": "object",
+        "required": [
+          "methods",
+          "default"
+        ],
+        "title": "MethodsResponse",
+        "description": "Перечень методов извлечения (GET /methods)."
       },
       "ServiceInfo": {
         "properties": {
