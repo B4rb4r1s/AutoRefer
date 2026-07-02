@@ -3,7 +3,7 @@
   "info": {
     "title": "KGS — итерационное реферирование локальной LLM",
     "description": "Реферирование научных текстов локальной моделью с диагностической обратной связью от TSM (/diagnose — единственный источник метрики). Единый цикл на все режимы E1–E5 (пресеты поверх трёх флагов), best-so-far, T_max=5. Термины K передаёт portal.",
-    "version": "0.1.7-phase6"
+    "version": "0.2.0-phase8"
   },
   "paths": {
     "/health": {
@@ -27,6 +27,28 @@
         }
       }
     },
+    "/deps": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Deps",
+        "description": "Доступность связанных сервисов для гейтинга полей в UI (Ф8).\n\ntsm_ok=True при dummy-TSM ИЛИ живом TSM. KWE probe — только если задан\nKWE_URL (KGS функционально KWE не зовёт).",
+        "operationId": "deps_deps_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/models": {
       "get": {
         "tags": [
@@ -34,6 +56,24 @@
         ],
         "summary": "Get Models",
         "operationId": "get_models_models_get",
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Backend"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -41,6 +81,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ModelsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -198,6 +248,70 @@
   },
   "components": {
     "schemas": {
+      "DepsResponse": {
+        "properties": {
+          "tsm_url": {
+            "type": "string",
+            "title": "Tsm Url"
+          },
+          "tsm_ok": {
+            "type": "boolean",
+            "title": "Tsm Ok"
+          },
+          "tsm_mode": {
+            "type": "string",
+            "title": "Tsm Mode"
+          },
+          "kwe_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kwe Url"
+          },
+          "kwe_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kwe Ok"
+          },
+          "backends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Backends"
+          },
+          "default_backend": {
+            "type": "string",
+            "title": "Default Backend"
+          },
+          "dummy": {
+            "type": "boolean",
+            "title": "Dummy"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tsm_url",
+          "tsm_ok",
+          "tsm_mode",
+          "backends",
+          "default_backend",
+          "dummy"
+        ],
+        "title": "DepsResponse",
+        "description": "Доступность связанных сервисов для UI (Ф8): гейтинг полей.\n\ntsm_ok=True → доступна итерационная генерация (реальный TSM ИЛИ dummy-TSM).\nkwe_ok=None → probe не выполнялся (KWE_URL не задан) → поле не блокируем."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -351,6 +465,22 @@
             ],
             "title": "Model"
           },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "transformers",
+                  "ollama",
+                  "dummy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
           "publication_id": {
             "anyOf": [
               {
@@ -488,6 +618,21 @@
             "type": "string",
             "title": "Action",
             "default": ""
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds",
+            "default": 0.0
+          },
+          "gen_seconds": {
+            "type": "number",
+            "title": "Gen Seconds",
+            "default": 0.0
+          },
+          "diag_seconds": {
+            "type": "number",
+            "title": "Diag Seconds",
+            "default": 0.0
           }
         },
         "type": "object",
@@ -507,6 +652,22 @@
           "model": {
             "type": "string",
             "title": "Model"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "transformers",
+                  "ollama",
+                  "dummy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
           }
         },
         "type": "object",
@@ -646,6 +807,22 @@
             ],
             "title": "Model"
           },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "transformers",
+                  "ollama",
+                  "dummy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
           "publication_id": {
             "anyOf": [
               {
@@ -756,6 +933,28 @@
               }
             ],
             "title": "Target Words"
+          },
+          "instruction_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction Text"
+          },
+          "format_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Template"
           }
         },
         "type": "object",

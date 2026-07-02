@@ -3,7 +3,36 @@
 Краткие сводки изменений после каждого обновления (что создано / отредактировано).
 Прежний changelog сохранён в `.old/CHANGELOG.md`.
 
+## 2026-07-02
+
+### KGS · Ф8 — доработки UI/UX и мультибэкенд (по замечаниям)
+- **UI** (`web/index.html`): начальные θ0 (ι/f — реестр + «своё»; k/τ/s) и три
+  флага режима + пресеты E1–E5; колонки z-отклонений, времени итерации и
+  разворачиваемых текстов итераций (в т.ч. неудачных).
+- **`GET /deps`** — probe доступности TSM/KWE; UI блокирует поля (без TSM —
+  только однопроходная; без KWE — ключевые слова). KWE probe опционален
+  (`KWE_URL`), функционально KGS KWE не зовёт.
+- **Мультибэкенд:** `backend` — поле запроса `/iterate`/`/summarize`/`/load_model`
+  и `?backend=` у `/models`; `GeneratorService` кэширует по `(backend, model)`.
+- **Кэш Transformers** → `modules/KGS/transformers_models/` (в `.gitignore`).
+- **Контракт (аддитивно):** `Theta.instruction_text`/`format_template` (override
+  θ0), `IterationRecord.seconds/gen_seconds/diag_seconds`, `DepsResponse`,
+  `HealthResponse.backend`. Фикс: `clamp_theta` сохраняет override θ0.
+- **Тесты 68/68**; проверено вживую (превью). version `0.2.0-phase8`, OpenAPI 7 оп.
+
 ## 2026-07-01
+
+### KGS · Ф7 — Docker + сервис в compose (финал)
+- **`docker-compose.yaml`** (доработан заказчиком): `kgs` + отдельный сервис
+  `ollama` (bind-mount весов `./ollama_models`, **GPU через `deploy` nvidia**);
+  TSM снаружи. `Dockerfile` — `ARG WITH_GENERATOR` (образ с torch).
+- **`scripts/demo.sh`** — демо-прогон против живого сервиса (`/health`, `/iterate`
+  E2/E4/E5 с печатью r*, причины останова и сводки траектории).
+- **`.gitignore`:** `modules/KGS/ollama_models/` (GGUF-веса вне VCS).
+- **Приёмка §10 закрыта:** цикл зовёт TSM `/diagnose` на каждой итерации, ведёт
+  H, возвращает best-so-far; E1–E5 — только конфигурация; математики метрики в
+  KGS нет; Swagger/web/Docker-стенд рабочие. Заглушки 63/63. version `0.1.8-phase7`.
+- **Все фазы KGS Ф0–Ф7 выполнены.**
 
 ### KGS · Ф6 — минимальный web-интерфейс
 - **`web/index.html`** (vanilla JS, без сборки): ввод текста/режима/модели/

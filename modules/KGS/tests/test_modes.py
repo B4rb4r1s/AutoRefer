@@ -75,11 +75,13 @@ def test_t_max_default_and_explicit():
 
 def test_passthrough_fields():
     r = resolve_run_config(_req(
-        keywords=["a", "b"], model="qwen2.5:7b-instruct", publication_id=42,
+        keywords=["a", "b"], model="qwen2.5:7b-instruct", backend="ollama",
+        publication_id=42,
     ))
     assert r.original_text == "Документ." and r.profile_id == "p"
     assert r.keywords == ["a", "b"]
-    assert r.model_id == "qwen2.5:7b-instruct" and r.publication_id == 42
+    assert r.model_id == "qwen2.5:7b-instruct" and r.backend == "ollama"
+    assert r.publication_id == 42
 
 
 def main() -> int:

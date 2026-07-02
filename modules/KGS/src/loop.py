@@ -17,6 +17,8 @@ KGS не считает метрики: z/class/Q берутся из TSM. Фл�
 
 from __future__ import annotations
 
+from time import perf_counter
+
 from .config import settings
 from .policy import apply_policy
 from .prompt import build_prompt, build_revise_prompt
@@ -79,15 +81,20 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             messages = build_revise_prompt(theta, run.original_text, keywords, prev_summary)
         else:
             messages = build_prompt(theta, run.original_text, keywords)
+        _t = perf_counter()
         summary = generator.generate(messages, _decoding_for(theta))
+        gen_s = perf_counter() - _t
 
         # 2. Диагностика в TSM (единственный источник метрики).
+        _t = perf_counter()
         diag = tsm_client.diagnose(run.original_text, summary, run.profile_id)
+        diag_s = perf_counter() - _t
 
         # 3. Запись итерации в траекторию H.
         record = IterationRecord(
             iteration=t, theta=theta, summary_text=summary,
             z=diag.z, diag_class=diag.diag_class, q=diag.q,
+            seconds=gen_s + diag_s, gen_seconds=gen_s, diag_seconds=diag_s,
         )
         trajectory.append(record)
         class_history.append(diag.diag_class)

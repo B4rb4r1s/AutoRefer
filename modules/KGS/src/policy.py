@@ -81,7 +81,8 @@ def clamp_theta(theta: Theta) -> Theta:
 
     k ∈ [k_min, k_max], τ ∈ [tau_min, tau_max], s (если задана) — в коридоре
     [max(0.5·s0, floor), 2·s0]. instruction/fmt валидируются схемой Theta.
-    Возвращает НОВЫЙ Theta.
+    Пользовательские override (instruction_text/format_template) сохраняются —
+    clamp применяется к θ0 из запроса. Возвращает НОВЫЙ Theta.
     """
     return Theta(
         instruction=theta.instruction,
@@ -89,6 +90,8 @@ def clamp_theta(theta: Theta) -> Theta:
         k=_clamp_k(theta.k),
         temperature=_clamp_tau(theta.temperature),
         target_words=_clamp_target(theta.target_words),
+        instruction_text=theta.instruction_text,
+        format_template=theta.format_template,
     )
 
 

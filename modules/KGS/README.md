@@ -10,10 +10,13 @@ z-отклонения как сигнал для корректирующей �
 Принцип: **чем проще, тем лучше** — один цикл на все режимы, один клиент метрики
 (TSM), минимум полей в API, синхронные вызовы.
 
-> **Статус: Ф6 (web-демо).** Все эндпоинты рабочие + минимальный web-интерфейс
-> на `GET /` (ввод текста/режима/модели → реферат + сводка траектории). Проверено
-> сквозным прогоном на заглушках (DummyGenerator + DummyTSMClient), без GPU и без
-> поднятого TSM. Осталось: Ф7 (Docker/демо-прогон). См. `CHANGELOG.md`.
+> **Статус: готово (Ф0–Ф7 + Ф8-доработки).** API + web + Docker-стенд
+> (`kgs` + `ollama`, TSM снаружи, GPU) + demo-скрипт. Единый цикл зовёт TSM
+> `/diagnose` на каждой итерации, ведёт траекторию H, возвращает best-so-far и
+> причину останова; E1–E5 — только конфигурация; математики метрики в KGS нет.
+> Ф8 (по замечаниям): в UI — ручные θ0 и флаги, z/время/тексты итераций,
+> переключение бэкенда, гейтинг по доступности TSM/KWE (`/deps`). Проверено на
+> заглушках (68/68) и живьём (web-превью). См. `CHANGELOG.md`.
 
 ## Структура
 
@@ -42,19 +45,23 @@ Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM —
 
 | Метод | Путь | Вход | Выход |
 |------|------|------|-------|
-| POST | `/summarize` | `original_text, keywords, profile_id, [theta, model, publication_id]` | `summary, class, q, z, model, [abstract_id]` |
-| POST | `/iterate` | `original_text, keywords, profile_id, [mode E1–E5 \| use_keywords/use_feedback/revise, theta0, t_max, model, publication_id]` | `best_summary (r*), best_q (Q*), stop_reason, trajectory (H), resolved, model, [abstract_id, trajectory_file]` |
-| GET  | `/models` · POST `/load_model` | — / `model` | перечень / загрузка модели |
+| POST | `/summarize` | `original_text, keywords, profile_id, [theta, model, backend, publication_id]` | `summary, class, q, z, model, [abstract_id]` |
+| POST | `/iterate` | `original_text, keywords, profile_id, [mode E1–E5 \| use_keywords/use_feedback/revise, theta0, t_max, model, backend, publication_id]` | `best_summary (r*), best_q (Q*), stop_reason, trajectory (H; class, q, z, seconds, theta), resolved, model, [abstract_id, trajectory_file]` |
+| GET  | `/models?backend=` · POST `/load_model` | — / `model, [backend]` | перечень / загрузка модели (по бэкенду) |
 | GET  | `/registries` | — | id инструкций (6) и форматов (6) |
-| GET  | `/health` | — | `status, model, dummy, tsm_url, db` |
+| GET  | `/deps` | — | доступность TSM/KWE + список бэкендов (для UI) |
+| GET  | `/health` | — | `status, backend, model, dummy, tsm_url, db` |
 
 **Режимы E1–E5 — пресеты поверх трёх флагов** (`use_keywords`, `use_feedback`,
 `revise`); флаги можно задавать вручную, явные значения перекрывают пресет
-(`modes.resolve_flags`). Стартовый θ=(k,f,ι,τ,s) и выбор модели — тоже вручную.
+(`modes.resolve_flags`). Стартовый θ, модель и **бэкенд** (`transformers`|
+`ollama`|`dummy`) — на запрос.
 
 **θ = (k, f, ι, τ, s)** (бриф §2): `k∈[5,30]` (15), `f`/`ι` из реестров (6/6),
 `τ∈[0.1,0.9]` (0.3), `s` — коридор `[0.5·s₀, 2·s₀]≥50`, `s₀=150`. Границы держит
-`policy.clamp_theta`.
+`policy.clamp_theta`. Для θ0 доступны override `instruction_text` (свой текст ι) и
+`format_template` (свой шаблон f с `{keywords}`); при коррекции политика
+использует штатные реестры.
 
 Swagger — `/docs`; экспорт схемы — `python scripts/export_openapi.py` →
 `docs/api/kgs.openapi.json`.
@@ -83,21 +90,28 @@ pip install -r requirements.txt
 KGS_DUMMY=true KGS_TSM_DUMMY=true uvicorn src.api:app --reload --port 8010   # из modules/KGS
 ```
 
-**Автономный стенд (Docker; Ollama рядом, TSM — снаружи):**
+**Автономный стенд (Docker; Ollama рядом, TSM — снаружи), бэкенд Ollama:**
 ```bash
-TSM_URL=http://host.docker.internal:8020 docker compose up --build
-docker compose exec ollama ollama pull qwen2.5:7b-instruct    # один раз
+docker compose up -d --build                              # kgs (:8010) + ollama (:11434)
+docker compose exec ollama ollama pull qwen2.5:7b-instruct  # один раз, качает веса
+curl -s localhost:8010/health                            # backend/model/tsm_url/db
+# Демо-прогон (E2/E4/E5) против живого сервиса:
+bash scripts/demo.sh http://localhost:8010 <profile_id>
 ```
-Поднимает `kgs` (:8010) + `ollama` (:11434). TSM запускается отдельно (`TSM_URL`).
-Для скорости Ollama нужен GPU (раскомментировать `deploy` в compose).
+GPU для Ollama — секция `deploy` в compose (нужен nvidia-container-toolkit).
+Веса Ollama персистятся в `./ollama_models` (bind-mount, вне VCS).
 
-Вариант «Transformers в образе KGS» (без сервиса Ollama): собрать образ с
-`--build-arg WITH_GENERATOR=1` (CUDA-индекс torch через `TORCH_INDEX_URL`) и
-задать `KGS_BACKEND=transformers`.
+Для `/iterate` KGS должен достучаться до TSM `/diagnose` с профилем `profile_id`.
+Офлайн-демо цикла **без TSM**: поднять KGS c `KGS_TSM_DUMMY=true`. Веб-интерфейс —
+`http://<host>:8010/`.
 
-**Контрактные тесты (pytest не нужен):**
+Вариант «Transformers в образе KGS» (без сервиса Ollama): образ уже собирается с
+`WITH_GENERATOR=1` (CUDA-индекс torch через `TORCH_INDEX_URL`) — задать
+`KGS_BACKEND=transformers`.
+
+**Тесты (pytest не нужен; через venv `.auref` в WSL):**
 ```bash
-python tests/test_contracts.py
+for t in contracts generator prompt policy loop modes; do python tests/test_$t.py; done
 ```
 
 ## Важные заметки
@@ -115,7 +129,8 @@ python tests/test_contracts.py
   `DummyTSMClient` (детерминированная имитация `/diagnose`) — проверка логики
   цикла без GPU и без поднятого TSM.
 
-## Фазы (бриф §10)
+## Фазы (бриф §10) — все выполнены
 
-Ф0 каркас+контракт **(сейчас)** → Ф1 интерфейс генератора → Ф2 шаблон и реестры
-→ Ф3 политика и цикл → Ф4 пресеты E1–E5 → Ф5 API целиком → Ф6 web → Ф7 Docker/демо.
+Ф0 каркас+контракт ✓ → Ф1 интерфейс генератора ✓ (+Ф1.5 бэкенд Ollama) → Ф2 шаблон
+и реестры ✓ → Ф3 политика и цикл ✓ → Ф4 пресеты E1–E5 ✓ → Ф5 API целиком ✓ →
+Ф6 web ✓ → Ф7 Docker/демо ✓.

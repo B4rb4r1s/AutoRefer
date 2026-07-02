@@ -19,9 +19,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      # args:
-      #   WITH_GENERATOR: "1"     # только для KGS_BACKEND=transformers (тянет torch)
-      #   TORCH_INDEX_URL: https://download.pytorch.org/whl/cu121
+      args:
+        WITH_GENERATOR: "1"     # только для KGS_BACKEND=transformers (тянет torch)
+        TORCH_INDEX_URL: https://download.pytorch.org/whl/cu121
     environment:
       # TSM снаружи: на локальной машине это host.docker.internal:8020.
       TSM_URL: ${TSM_URL:-http://host.docker.internal:8020}
@@ -32,7 +32,7 @@ services:
       KGS_MODEL_NAME: ${KGS_MODEL_NAME:-Qwen/Qwen2.5-7B-Instruct}
       # Заглушки для проверки без сервисов.
       KGS_DUMMY: ${KGS_DUMMY:-false}
-      KGS_TSM_DUMMY: ${KGS_TSM_DUMMY:-false}
+      KGS_TSM_DUMMY: ${KGS_TSM_DUMMY:-true}
       # Запись рефератов r* в общую БД — опционально, строго по DSN.
       # DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
     ports:
@@ -51,15 +51,15 @@ services:
     ports:
       - "11434:11434"           # можно убрать, если наружу не нужен
     volumes:
-      - ollama_models:/root/.ollama   # кэш скачанных моделей (persist)
+      - ./ollama_models:/root/.ollama   # кэш скачанных моделей (persist)
     # GPU (для приемлемой скорости): раскомментировать на машине с nvidia.
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
-volumes:
-  ollama_models:
+# volumes:
+#   ollama_models:

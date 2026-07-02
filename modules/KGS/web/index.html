@@ -8,16 +8,23 @@
     :root { --bg:#0f1216; --card:#191d24; --line:#2a2f3a; --fg:#e6e9ef; --mut:#9aa4b2; --acc:#4c8bf5; --best:#1e2d1e; }
     * { box-sizing: border-box; }
     body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
-    .wrap { max-width: 940px; margin: 0 auto; padding: 24px 16px 64px; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
     h1 { font-size: 20px; margin: 0 0 4px; }
-    .sub { color:var(--mut); font-size:13px; margin-bottom:20px; }
+    .sub { color:var(--mut); font-size:13px; margin-bottom:16px; }
     .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
-    label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
+    fieldset { border:1px solid var(--line); border-radius:8px; margin:14px 0 0; padding:10px 12px 14px; }
+    legend { color:var(--mut); font-size:12px; padding:0 6px; }
+    label { display:block; font-size:13px; color:var(--mut); margin:8px 0 4px; }
     textarea, input, select { width:100%; background:#0d1015; color:var(--fg); border:1px solid var(--line);
       border-radius:8px; padding:9px 10px; font: inherit; }
-    textarea { min-height:150px; resize:vertical; }
+    textarea#text { min-height:140px; resize:vertical; }
+    textarea.small { min-height:60px; resize:vertical; }
     .row { display:flex; gap:12px; flex-wrap:wrap; }
-    .row > div { flex:1; min-width:150px; }
+    .row > div { flex:1; min-width:140px; }
+    .flags { display:flex; gap:20px; flex-wrap:wrap; margin-top:6px; }
+    .flags label { display:flex; align-items:center; gap:7px; color:var(--fg); margin:0; }
+    .flags input { width:auto; }
+    .note { color:#e0a94c; font-size:12px; margin-top:6px; }
     button { margin-top:16px; background:var(--acc); color:#fff; border:0; border-radius:8px; padding:11px 20px;
       font:inherit; font-weight:600; cursor:pointer; }
     button:disabled { opacity:.55; cursor:default; }
@@ -26,11 +33,15 @@
     .summary { white-space:pre-wrap; background:#0d1015; border:1px solid var(--line); border-radius:8px; padding:14px; }
     .meta { color:var(--mut); font-size:13px; margin:8px 0 14px; }
     table { width:100%; border-collapse:collapse; font-size:13px; }
-    th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
     th { color:var(--mut); font-weight:600; }
     tr.best td { background:var(--best); }
+    td.num { text-align:right; font-variant-numeric:tabular-nums; }
     .pill { display:inline-block; padding:1px 8px; border:1px solid var(--line); border-radius:20px; font-size:12px; }
+    details { margin:0; } details > summary { cursor:pointer; color:var(--acc); font-size:12px; }
+    details .txt { white-space:pre-wrap; margin-top:6px; color:var(--fg); }
     [hidden] { display:none; }
+    .hint { color:var(--mut); font-size:12px; }
   </style>
 </head>
 <body>
@@ -44,32 +55,86 @@
 
       <label for="kw">Ключевые термины (через запятую; обычно передаёт portal)</label>
       <input id="kw" placeholder="метод, результат, данные">
+      <div class="note" id="kwNote" hidden></div>
 
-      <div class="row">
-        <div>
-          <label for="mode">Режим</label>
-          <select id="mode">
-            <option value="">— (по умолчанию: с КС, итерационный)</option>
-            <option value="E1">E1 — без КС, однопроходный</option>
-            <option value="E2">E2 — с КС, однопроходный</option>
-            <option value="E3">E3 — без КС, итерационный</option>
-            <option value="E4" selected>E4 — с КС, итерационный</option>
-            <option value="E5">E5 — с КС, итерационный, ревизия</option>
-          </select>
+      <fieldset>
+        <legend>Бэкенд и модель</legend>
+        <div class="row">
+          <div>
+            <label for="backend">Бэкенд генерации</label>
+            <select id="backend"></select>
+          </div>
+          <div>
+            <label for="model">Модель</label>
+            <select id="model"></select>
+          </div>
+          <div>
+            <label for="profile">Профиль калибровки TSM</label>
+            <input id="profile" value="default">
+          </div>
+          <div>
+            <label for="tmax">T_max</label>
+            <input id="tmax" type="number" min="1" placeholder="5">
+          </div>
         </div>
-        <div>
-          <label for="model">Модель</label>
-          <select id="model"></select>
+      </fieldset>
+
+      <fieldset>
+        <legend>Режим генерации</legend>
+        <div class="row">
+          <div>
+            <label for="mode">Пресет</label>
+            <select id="mode">
+              <option value="manual">— ручной (флаги ниже) —</option>
+              <option value="E1">E1 — без КС, однопроходный</option>
+              <option value="E2">E2 — с КС, однопроходный</option>
+              <option value="E3">E3 — без КС, итерационный</option>
+              <option value="E4" selected>E4 — с КС, итерационный</option>
+              <option value="E5">E5 — с КС, итерационный, ревизия</option>
+            </select>
+          </div>
         </div>
-        <div>
-          <label for="profile">Профиль калибровки TSM</label>
-          <input id="profile" value="default">
+        <div class="flags">
+          <label><input type="checkbox" id="f_kw" checked> с ключевыми словами</label>
+          <label><input type="checkbox" id="f_fb" checked> итерационный (обратная связь)</label>
+          <label><input type="checkbox" id="f_rev"> ревизия (передавать предыдущий реферат)</label>
         </div>
-        <div>
-          <label for="tmax">T_max</label>
-          <input id="tmax" type="number" min="1" placeholder="5">
+        <div class="note" id="fbNote" hidden></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Начальные параметры θ₀</legend>
+        <div class="row">
+          <div>
+            <label for="inst">Инструкция ι</label>
+            <select id="inst"></select>
+          </div>
+          <div>
+            <label for="fmt">Формат подачи f</label>
+            <select id="fmt"></select>
+          </div>
+          <div>
+            <label for="k">k (терминов)</label>
+            <input id="k" type="number" min="5" max="30" value="15">
+          </div>
+          <div>
+            <label for="tau">τ (температура)</label>
+            <input id="tau" type="number" min="0.1" max="0.9" step="0.05" value="0.3">
+          </div>
+          <div>
+            <label for="s">s (слов, пусто = дефолт)</label>
+            <input id="s" type="number" min="50" placeholder="из инструкции">
+          </div>
         </div>
-      </div>
+        <div id="instCustom" hidden>
+          <label for="inst_text">Своя инструкция (текст системного сообщения)</label>
+          <textarea id="inst_text" class="small" placeholder="Ты — научный референт…"></textarea>
+        </div>
+        <div id="fmtCustom" hidden>
+          <label for="fmt_text">Свой шаблон формата (плейсхолдер {keywords})</label>
+          <input id="fmt_text" placeholder="Ключевые понятия: {keywords}.">
+        </div>
+      </fieldset>
 
       <button id="run">Реферировать</button>
       <span id="status"></span>
@@ -81,9 +146,12 @@
       <label>Реферат (best-so-far, r*)</label>
       <div class="summary" id="summary"></div>
       <div class="meta" id="meta"></div>
-      <label>Траектория (значения класса и Q — от TSM)</label>
+      <label>Траектория (класс, Q, z — от TSM; θ и действие π — из KGS)</label>
       <table id="traj">
-        <thead><tr><th>#</th><th>Класс</th><th>Q</th><th>θ (ι / f / k / τ / s)</th><th>Действие π</th></tr></thead>
+        <thead><tr>
+          <th>#</th><th>Класс</th><th>Q</th><th>z (lex/sem/comp)</th><th>t, с</th>
+          <th>θ (ι / f / k / τ / s)</th><th>Действие π</th><th>Текст</th>
+        </tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -91,57 +159,117 @@
 
   <script>
     const $ = (s) => document.querySelector(s);
+    const PRESETS = { E1:[0,0,0], E2:[1,0,0], E3:[0,1,0], E4:[1,1,0], E5:[1,1,1] };
+    let DEPS = null;
 
     async function api(url, opts) {
       const r = await fetch(url, opts);
       if (!r.ok) throw new Error((await r.text()) || ("HTTP " + r.status));
       return r.json();
     }
+    const opt = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; };
 
     async function init() {
+      // Реестры ι/f (+ «своё»).
       try {
-        const h = await api("/health");
+        const reg = await api("/registries");
+        const inst = $("#inst"), fmt = $("#fmt");
+        reg.instructions.forEach((x) => inst.appendChild(opt(x, x)));
+        inst.appendChild(opt("__custom__", "— своя инструкция —"));
+        reg.formats.forEach((x) => fmt.appendChild(opt(x, x)));
+        fmt.appendChild(opt("__custom__", "— свой шаблон —"));
+      } catch (e) {}
+      // Доступность сервисов + бэкенды.
+      try {
+        DEPS = await api("/deps");
+        const bsel = $("#backend");
+        DEPS.backends.forEach((b) => bsel.appendChild(opt(b, b)));
+        bsel.value = DEPS.default_backend;
         $("#health").textContent =
-          `backend: ${h.backend} · модель: ${h.model} · TSM: ${h.tsm_url} · БД: ${h.db}`;
+          `бэкенд по умолч.: ${DEPS.default_backend} · TSM: ${DEPS.tsm_url} (${DEPS.tsm_mode}, ` +
+          `${DEPS.tsm_ok ? "доступен" : "недоступен"})` +
+          (DEPS.kwe_ok === null ? "" : ` · KWE: ${DEPS.kwe_ok ? "доступен" : "недоступен"}`);
       } catch (e) { $("#health").textContent = "сервис недоступен"; }
+      await loadModels();
+      enforceGating();
+    }
+
+    async function loadModels() {
+      const b = $("#backend").value;
+      const sel = $("#model");
+      sel.innerHTML = "";
       try {
-        const m = await api("/models");
-        const sel = $("#model");
-        m.models.forEach((x) => {
-          const o = document.createElement("option");
-          o.value = x.id; o.textContent = x.id + (x.loaded ? " ✓" : "");
-          sel.appendChild(o);
-        });
+        const m = await api("/models?backend=" + encodeURIComponent(b));
+        m.models.forEach((x) => sel.appendChild(opt(x.id, x.id + (x.loaded ? " ✓" : ""))));
         sel.value = m.default;
-      } catch (e) { /* модели опциональны */ }
+      } catch (e) {}
+    }
+
+    function enforceGating() {
+      const d = DEPS || {};
+      // KWE недоступен → без ключевых слов.
+      const kwOff = d.kwe_ok === false;
+      $("#f_kw").disabled = kwOff; $("#kw").disabled = kwOff;
+      if (kwOff) $("#f_kw").checked = false;
+      $("#kwNote").hidden = !kwOff;
+      $("#kwNote").textContent = kwOff ? "KWE недоступен — ключевые слова отключены." : "";
+      // TSM недоступен → только однопроходная (без обратной связи и ревизии).
+      const tsmOff = d.tsm_ok === false;
+      $("#f_fb").disabled = tsmOff; if (tsmOff) $("#f_fb").checked = false;
+      // Ревизия имеет смысл только при обратной связи.
+      $("#f_rev").disabled = tsmOff || !$("#f_fb").checked;
+      if ($("#f_rev").disabled) $("#f_rev").checked = false;
+      $("#fbNote").hidden = !tsmOff;
+      $("#fbNote").textContent = tsmOff
+        ? "TSM недоступен — доступна только однопроходная генерация (без оценки/итераций)." : "";
+    }
+
+    function applyPreset() {
+      const v = $("#mode").value;
+      if (PRESETS[v]) {
+        const [kw, fb, rev] = PRESETS[v];
+        $("#f_kw").checked = !!kw; $("#f_fb").checked = !!fb; $("#f_rev").checked = !!rev;
+      }
+      enforceGating();
     }
 
     const parseKw = (s) => s.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+
+    function buildTheta() {
+      const t = { k: parseInt($("#k").value || "15", 10),
+                  temperature: parseFloat($("#tau").value || "0.3") };
+      const s = $("#s").value; if (s) t.target_words = parseInt(s, 10);
+      if ($("#inst").value === "__custom__") { t.instruction = "INSTR_NEUTRAL"; t.instruction_text = $("#inst_text").value; }
+      else t.instruction = $("#inst").value;
+      if ($("#fmt").value === "__custom__") { t.fmt = "FMT_LIST"; t.format_template = $("#fmt_text").value; }
+      else t.fmt = $("#fmt").value;
+      return t;
+    }
 
     async function run() {
       const btn = $("#run");
       btn.disabled = true; $("#status").textContent = "Генерация…";
       $("#result").hidden = true; $("#error").hidden = true;
-
-      const payload = {
+      const p = {
         original_text: $("#text").value,
         profile_id: $("#profile").value || "default",
         keywords: parseKw($("#kw").value),
+        theta0: buildTheta(),
+        use_keywords: $("#f_kw").checked,
+        use_feedback: $("#f_fb").checked,
+        revise: $("#f_rev").checked,
+        backend: $("#backend").value || undefined,
+        model: $("#model").value || undefined,
       };
-      if ($("#mode").value) payload.mode = $("#mode").value;
-      if ($("#model").value) payload.model = $("#model").value;
-      if ($("#tmax").value) payload.t_max = parseInt($("#tmax").value, 10);
-
+      if ($("#mode").value !== "manual") p.mode = $("#mode").value;
+      if ($("#tmax").value) p.t_max = parseInt($("#tmax").value, 10);
       try {
-        const r = await api("/iterate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        render(r);
+        render(await api("/iterate", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(p),
+        }));
       } catch (e) {
-        $("#error").textContent = "Ошибка: " + e.message;
-        $("#error").hidden = false;
+        $("#error").textContent = "Ошибка: " + e.message; $("#error").hidden = false;
       } finally {
         btn.disabled = false; $("#status").textContent = "";
       }
@@ -149,28 +277,46 @@
 
     function render(r) {
       $("#summary").textContent = r.best_summary;
+      const total = r.trajectory.reduce((a, it) => a + (it.seconds || 0), 0);
       $("#meta").textContent =
-        `Q* = ${r.best_q.toFixed(3)} · лучшая итерация ${r.best_iteration + 1}/${r.total_iterations}` +
-        ` · останов: ${r.stop_reason} · модель: ${r.model}`;
-      const tb = $("#traj tbody");
-      tb.innerHTML = "";
+        `бэкенд: ${r.resolved.backend} · Q* = ${r.best_q.toFixed(3)}` +
+        ` · лучшая итерация ${r.best_iteration + 1}/${r.total_iterations}` +
+        ` · останов: ${r.stop_reason} · Σt = ${total.toFixed(2)} с · модель: ${r.model}`;
+      const tb = $("#traj tbody"); tb.innerHTML = "";
       r.trajectory.forEach((it, i) => {
         const tr = document.createElement("tr");
         if (i === r.best_iteration) tr.className = "best";
-        const th = it.theta;
-        const s = th.target_words == null ? "—" : th.target_words;
+        const th = it.theta, z = it.z, s = th.target_words == null ? "—" : th.target_words;
+        const iota = th.instruction_text ? "своя" : th.instruction;
+        const f = th.format_template ? "свой" : th.fmt;
+        const cells = [
+          it.iteration + 1,
+          `<span class="pill">${it["class"]}</span>`,
+          it.q.toFixed(3),
+          `${z.lex.toFixed(2)} / ${z.sem.toFixed(2)} / ${z.comp.toFixed(2)}`,
+          (it.seconds || 0).toFixed(2),
+          `${iota} / ${f} / k=${th.k} / τ=${th.temperature} / s=${s}`,
+          it.action || "",
+          `<details><summary>показать</summary><div class="txt"></div></details>`,
+        ];
         tr.innerHTML =
-          `<td>${it.iteration + 1}</td>` +
-          `<td><span class="pill">${it["class"]}</span></td>` +
-          `<td>${it.q.toFixed(3)}</td>` +
-          `<td>${th.instruction} / ${th.fmt} / k=${th.k} / τ=${th.temperature} / s=${s}</td>` +
-          `<td>${it.action || ""}</td>`;
+          `<td class="num">${cells[0]}</td><td>${cells[1]}</td><td class="num">${cells[2]}</td>` +
+          `<td class="num">${cells[3]}</td><td class="num">${cells[4]}</td>` +
+          `<td>${cells[5]}</td><td>${cells[6]}</td><td>${cells[7]}</td>`;
+        tr.querySelector(".txt").textContent = it.summary_text;   // textContent — без XSS
         tb.appendChild(tr);
       });
       $("#result").hidden = false;
     }
 
+    // Слушатели
     $("#run").addEventListener("click", run);
+    $("#mode").addEventListener("change", applyPreset);
+    ["f_kw", "f_fb", "f_rev"].forEach((id) =>
+      $("#" + id).addEventListener("change", () => { $("#mode").value = "manual"; enforceGating(); }));
+    $("#backend").addEventListener("change", loadModels);
+    $("#inst").addEventListener("change", () => $("#instCustom").hidden = $("#inst").value !== "__custom__");
+    $("#fmt").addEventListener("change", () => $("#fmtCustom").hidden = $("#fmt").value !== "__custom__");
     init();
   </script>
 </body>

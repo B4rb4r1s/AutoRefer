@@ -36,7 +36,9 @@ class Settings(BaseSettings):
     device: str = "cuda"        # конфигурируемо; для CPU/демо — cpu
     torch_dtype: str = "bfloat16"
     max_seq_len: int = 32768
-    hf_cache_dir: str = ".hf_cache"
+    # Кэш весов Transformers — в папке проекта (аналог ./ollama_models), чтобы
+    # веса персистились на хосте через bind-mount ./:/app и не тянулись заново.
+    hf_cache_dir: str = str(_KGS_ROOT / "transformers_models")
     enable_thinking: bool = False
 
     # ── Бэкенд генерации (Ф1.5) ─────────────────────────────────────────
@@ -71,6 +73,14 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("TSM_URL", "KGS_TSM_URL"),
     )
     tsm_timeout_s: float = 120.0
+
+    # KWE — KGS его функционально НЕ зовёт (термины K даёт portal). Адрес нужен
+    # только для UI-проверки доступности (/deps); probe включается, если задан.
+    kwe_url: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("KWE_URL", "KGS_KWE_URL"),
+    )
+    deps_timeout_s: float = 2.0   # таймаут health-probe связанных сервисов
 
     # ── Хранилище (бриф §7) ─────────────────────────────────────────────
     # Строго этот DSN (без remote-first логики data/db.py). None → запись

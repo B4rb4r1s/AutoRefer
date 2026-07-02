@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Опциональный реальный генератор (Ф1). По умолчанию выключено, torch не тянется.
 #   docker build --build-arg WITH_GENERATOR=1 .
-ARG WITH_GENERATOR=0
+ARG WITH_GENERATOR=1
 ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
 COPY requirements-generator.txt ./
 RUN if [ "$WITH_GENERATOR" = "1" ]; then \

@@ -192,7 +192,7 @@ def test_ollama_inherits_retry():
 def test_generator_service_ollama_lists_lazily():
     s_ol = _settings_with(KGS_DUMMY="false", KGS_BACKEND="ollama")
     svc = GeneratorService(s_ol)
-    assert svc.backend == "ollama"
+    assert svc.default_backend == "ollama"
     assert svc.default_model == s_ol.ollama_model
     listed = svc.list()
     assert s_ol.ollama_model in [m["id"] for m in listed]
@@ -210,6 +210,17 @@ def test_service_rejects_unknown_backend():
         pass
     else:
         raise AssertionError("ожидался ValueError на неизвестном backend")
+
+
+def test_service_multibackend_cache_keyed_by_backend():
+    # Один сервис держит несколько бэкендов; кэш по (backend, model).
+    s = _settings_with(KGS_DUMMY="false", KGS_BACKEND="transformers")
+    svc = GeneratorService(s)
+    assert svc.resolve_backend("ollama") == "ollama"          # per-request override
+    assert svc.resolve_backend(None) == "transformers"        # дефолт
+    assert [m["backend"] for m in svc.list("ollama")][0] == "ollama"
+    assert svc.default_model_for("ollama") == s.ollama_model
+    assert svc.default_model_for("transformers") == s.model_name
 
 
 def main() -> int:

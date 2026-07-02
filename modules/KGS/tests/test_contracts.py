@@ -48,6 +48,7 @@ client = TestClient(app)
 
 EXPECTED_PATHS = {
     "/health",
+    "/deps",
     "/models",
     "/registries",
     "/load_model",
@@ -195,10 +196,50 @@ def test_iterate_live():
     body = r.json()
     assert body["best_summary"] and isinstance(body["trajectory"], list)
     assert len(body["trajectory"]) >= 1
-    assert body["trajectory"][0]["class"] in _CLASSES
+    rec = body["trajectory"][0]
+    assert rec["class"] in _CLASSES
+    assert set(rec["z"]) == {"lex", "sem", "comp"}       # z по итерации (п.4)
+    assert "seconds" in rec and rec["seconds"] >= 0.0     # тайминг (п.3)
+    assert "summary_text" in rec                          # текст итерации (п.5)
     assert body["stop_reason"] and body["resolved"]["use_feedback"] is True
     assert body["trajectory_file"]        # траектория экспортирована в файл
     assert body["abstract_id"] is None    # БД не настроена → не пишем
+
+
+def test_iterate_custom_theta_and_manual_flags():
+    # Кастомная ι/f (override) + ручные флаги вместо пресета.
+    r = client.post("/iterate", json={
+        "original_text": "Текст про метод и данные исследования.",
+        "profile_id": "p", "keywords": ["метод", "данные"],
+        "use_keywords": True, "use_feedback": False, "revise": False,
+        "theta0": {"instruction": "INSTR_NEUTRAL", "instruction_text": "Ты — краткий референт.",
+                   "fmt": "FMT_LIST", "format_template": "Термины: {keywords}.",
+                   "k": 8, "temperature": 0.5, "target_words": 120},
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total_iterations"] == 1                  # use_feedback=False → однопроходно
+    assert body["resolved"]["use_feedback"] is False
+    # Кастомные override сохраняются в θ0 (clamp их не теряет).
+    th0 = body["resolved"]["theta0"]
+    assert th0["instruction_text"] == "Ты — краткий референт."
+    assert th0["format_template"] == "Термины: {keywords}." and th0["k"] == 8
+
+
+def test_deps():
+    r = client.get("/deps")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["tsm_ok"] is True and body["tsm_mode"] == "dummy"   # KGS_TSM_DUMMY=true
+    assert body["kwe_ok"] is None                                    # KWE_URL не задан
+    assert body["backends"] == ["dummy"]                            # KGS_DUMMY=true
+    assert body["default_backend"] == "dummy"
+
+
+def test_models_backend_query():
+    r = client.get("/models?backend=dummy")
+    assert r.status_code == 200
+    assert r.json()["default"] == "dummy"
 
 
 def test_clamp_theta():

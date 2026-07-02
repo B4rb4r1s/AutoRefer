@@ -65,6 +65,14 @@ def test_target_words_from_theta_and_default():
     assert "100" in msgs[1]["content"]
 
 
+def test_custom_instruction_and_format():
+    th = Theta(instruction_text="Своя инструкция.",
+               format_template="Понятия: {keywords}.", k=5)
+    msgs = build_prompt(th, _DOC, _KWS)
+    assert msgs[0]["content"] == "Своя инструкция."          # override ι
+    assert "Понятия: kw0; kw1; kw2; kw3; kw4." in msgs[1]["content"]  # override f
+
+
 def test_revise_prompt():
     draft = "Предыдущий черновик реферата."
     msgs = build_revise_prompt(Theta(), _DOC, _KWS, previous_summary=draft)

@@ -15,7 +15,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+import httpx
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from . import db
@@ -26,6 +27,7 @@ from .modes import ResolvedRun, default_theta, resolve_run_config
 from .policy import clamp_theta
 from .registries import FORMAT_IDS, INSTRUCTION_IDS
 from .schemas import (
+    DepsResponse,
     HealthResponse,
     IterateRequest,
     IterateResponse,
@@ -41,7 +43,7 @@ from .tsm_client import TSMError, build_tsm_client
 
 app = FastAPI(
     title="KGS — итерационное реферирование локальной LLM",
-    version="0.1.7-phase6",
+    version="0.2.0-phase8",
     description=(
         "Реферирование научных текстов локальной моделью с диагностической "
         "обратной связью от TSM (/diagnose — единственный источник метрики). "
@@ -68,7 +70,7 @@ def index():
 def health() -> HealthResponse:
     return HealthResponse(
         status="ok",
-        backend=_gen_service.backend,
+        backend=_gen_service.default_backend,
         model=_gen_service.default_model,
         dummy=settings.dummy,
         tsm_url=settings.tsm_url,
@@ -76,11 +78,46 @@ def health() -> HealthResponse:
     )
 
 
+def _probe(base_url: str) -> bool:
+    """Доступен ли сервис (GET {base_url}/health, короткий таймаут)."""
+    try:
+        return httpx.get(f"{base_url.rstrip('/')}/health",
+                         timeout=settings.deps_timeout_s).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+@app.get("/deps", response_model=DepsResponse, tags=["service"])
+def deps() -> DepsResponse:
+    """Доступность связанных сервисов для гейтинга полей в UI (Ф8).
+
+    tsm_ok=True при dummy-TSM ИЛИ живом TSM. KWE probe — только если задан
+    KWE_URL (KGS функционально KWE не зовёт).
+    """
+    tsm_ok = settings.tsm_dummy or _probe(settings.tsm_url)
+    kwe_ok = _probe(settings.kwe_url) if settings.kwe_url else None
+    return DepsResponse(
+        tsm_url=settings.tsm_url,
+        tsm_ok=tsm_ok,
+        tsm_mode="dummy" if settings.tsm_dummy else "live",
+        kwe_url=settings.kwe_url,
+        kwe_ok=kwe_ok,
+        backends=_gen_service.known_backends(),
+        default_backend=_gen_service.default_backend,
+        dummy=settings.dummy,
+    )
+
+
 @app.get("/models", response_model=ModelsResponse, tags=["models"])
-def get_models() -> ModelsResponse:
+def get_models(backend: Optional[str] = Query(None)) -> ModelsResponse:
+    try:
+        b = _gen_service.resolve_backend(backend)
+        models = _gen_service.list(b)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return ModelsResponse(
-        default=_gen_service.default_model,
-        models=[ModelInfo(**m) for m in _gen_service.list()],
+        default=_gen_service.default_model_for(b),
+        models=[ModelInfo(**m) for m in models],
     )
 
 
@@ -96,7 +133,9 @@ def get_registries() -> RegistriesResponse:
 @app.post("/load_model", response_model=LoadModelResponse, tags=["models"])
 def load_model(req: LoadModelRequest) -> LoadModelResponse:
     try:
-        gen = _gen_service.load(req.model)
+        gen = _gen_service.load(req.model, req.backend)
+    except ValueError as exc:  # неизвестный backend
+        raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 — загрузка весов может упасть по-разному
         raise HTTPException(502, f"Не удалось загрузить модель {req.model!r}: {exc}")
     return LoadModelResponse(status="ok", model=gen.id, backend=gen.backend)
@@ -165,9 +204,10 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         revise=False,
         keywords=list(req.keywords),
         model_id=req.model,
+        backend=req.backend,
         publication_id=req.publication_id,
     )
-    generator = _gen_service.ensure(req.model)
+    generator = _gen_service.ensure(req.model, req.backend)
     resp = _run(generator, run)
     rec = resp.trajectory[0]
     abstract_id = _persist_best(run, resp, generator)
@@ -185,7 +225,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
 def iterate(req: IterateRequest) -> IterateResponse:
     """Итерационное реферирование: цикл, best-so-far, полная траектория (бриф §6)."""
     run = resolve_run_config(req, settings)
-    generator = _gen_service.ensure(req.model)
+    generator = _gen_service.ensure(req.model, req.backend)
     resp = _run(generator, run)
     # Запись r* в БД (при publication_id) + экспорт траектории H в файл.
     resp.abstract_id = _persist_best(run, resp, generator)

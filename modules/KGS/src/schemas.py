@@ -23,6 +23,8 @@ from .registries import FORMAT_IDS, INSTRUCTION_IDS
 DiagClass = Literal["c1", "c2", "c3", "c4", "c5", "c6", "c7"]
 # Пресеты режимов генерации (бриф §5).
 RunMode = Literal["E1", "E2", "E3", "E4", "E5"]
+# Бэкенды генерации (Ф1/Ф1.5); выбираются на запрос.
+Backend = Literal["transformers", "ollama", "dummy"]
 
 
 # ── Диагностика (зеркало ответа TSM /diagnose) ───────────────────────────
@@ -51,6 +53,12 @@ class Theta(BaseModel):
     temperature: float = Field(default=0.3, ge=0.1, le=0.9)  # τ
     # s — целевая длина в словах; None → берётся дефолт инструкции.
     target_words: Optional[int] = Field(default=None, ge=50)
+    # Пользовательские переопределения (только для стартового θ0; при коррекции
+    # политика использует штатные реестры). instruction_text — сырой текст
+    # системной инструкции вместо ключа; format_template — шаблон блока терминов
+    # с плейсхолдером {keywords} (иначе — штатный формат f).
+    instruction_text: Optional[str] = None
+    format_template: Optional[str] = None
 
     @field_validator("instruction")
     @classmethod
@@ -77,6 +85,7 @@ class SummarizeRequest(BaseModel):
     profile_id: str                                  # профиль калибровки TSM
     theta: Optional[Theta] = None                    # θ (None → θ0 из конфига)
     model: Optional[str] = None                      # какую загруженную модель
+    backend: Optional[Backend] = None                # бэкенд (None → дефолт сервиса)
     publication_id: Optional[int] = None             # для записи реферата в БД
 
 
@@ -114,6 +123,7 @@ class IterateRequest(BaseModel):
     theta0: Optional[Theta] = None                   # стартовые (k,f,ι,τ,s)
     t_max: Optional[int] = Field(default=None, ge=1)  # None → из конфига (5)
     model: Optional[str] = None                      # какую загруженную модель
+    backend: Optional[Backend] = None                # бэкенд (None → дефолт сервиса)
     publication_id: Optional[int] = None
 
 
@@ -128,6 +138,9 @@ class IterationRecord(BaseModel):
     diag_class: DiagClass = Field(alias="class")
     q: float
     action: str = ""                                 # применённое действие π(c)
+    seconds: float = 0.0                             # время итерации (генерация+диагноз)
+    gen_seconds: float = 0.0                         # из них — генерация
+    diag_seconds: float = 0.0                        # из них — вызов TSM /diagnose
 
 
 class IterateResponse(BaseModel):
@@ -170,6 +183,7 @@ class ModelsResponse(BaseModel):
 class LoadModelRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
     model: str
+    backend: Optional[Backend] = None
 
 
 class LoadModelResponse(BaseModel):
@@ -177,6 +191,22 @@ class LoadModelResponse(BaseModel):
     status: str
     model: str
     backend: str
+
+
+class DepsResponse(BaseModel):
+    """Доступность связанных сервисов для UI (Ф8): гейтинг полей.
+
+    tsm_ok=True → доступна итерационная генерация (реальный TSM ИЛИ dummy-TSM).
+    kwe_ok=None → probe не выполнялся (KWE_URL не задан) → поле не блокируем.
+    """
+    tsm_url: str
+    tsm_ok: bool
+    tsm_mode: str                 # "live" | "dummy"
+    kwe_url: Optional[str] = None
+    kwe_ok: Optional[bool] = None
+    backends: list[str]           # доступные для выбора в UI
+    default_backend: str
+    dummy: bool
 
 
 class RegistriesResponse(BaseModel):

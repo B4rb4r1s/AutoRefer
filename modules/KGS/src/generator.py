@@ -292,76 +292,94 @@ class OllamaGenerator(_RetryingGenerator):
         return self._parse_chat(resp.json())
 
 
+_BACKENDS = ("dummy", "transformers", "ollama")
+
+
 class GeneratorService:
     """Загрузка/выбор модели с учётом бэкенда (для /models и /load_model).
 
-    Ленивая: веса грузятся только при первом обращении. Бэкенд — из
-    `settings.backend` ("transformers"|"ollama"), либо dummy при `KGS_DUMMY`.
+    Мультибэкенд: бэкенд выбирается НА ЗАПРОС; кэш генераторов ключуется парой
+    (backend, model_id), веса грузятся лениво при первом обращении. `KGS_DUMMY`
+    форсирует бэкенд `dummy` (для тестов/офлайна) независимо от запроса.
     """
 
     def __init__(self, settings):
         self.settings = settings
         self.dummy = settings.dummy
-        self.backend = "dummy" if settings.dummy else settings.backend
-        if self.backend not in ("dummy", "transformers", "ollama"):
+        self.default_backend = "dummy" if settings.dummy else settings.backend
+        if self.default_backend not in _BACKENDS:
             raise ValueError(
-                f"Неизвестный backend {self.backend!r} "
+                f"Неизвестный backend {self.default_backend!r} "
                 f"(ожидается 'transformers' | 'ollama' | 'dummy')"
             )
-        self.default_model = self._default_for_backend()
-        self._cache: Dict[str, Generator] = {}
-        self._current: Optional[str] = None
+        self._cache: Dict[tuple, Generator] = {}
 
-    def _default_for_backend(self) -> str:
-        if self.backend == "dummy":
+    def known_backends(self) -> List[str]:
+        return ["dummy"] if self.dummy else list(_BACKENDS)
+
+    def resolve_backend(self, backend: Optional[str] = None) -> str:
+        if self.dummy:
+            return "dummy"                    # KGS_DUMMY форсирует dummy
+        b = backend or self.default_backend
+        if b not in _BACKENDS:
+            raise ValueError(f"Неизвестный backend {b!r} (ожидается {_BACKENDS})")
+        return b
+
+    def default_model_for(self, backend: str) -> str:
+        if backend == "dummy":
             return "dummy"
-        if self.backend == "ollama":
+        if backend == "ollama":
             return self.settings.ollama_model
         return self.settings.model_name
 
-    def _known_ids(self) -> List[str]:
-        if self.backend == "dummy":
+    @property
+    def default_model(self) -> str:
+        return self.default_model_for(self.default_backend)
+
+    def _known_ids(self, backend: str) -> List[str]:
+        if backend == "dummy":
             base = ["dummy"]
-        elif self.backend == "ollama":
+        elif backend == "ollama":
             base = list(DEFAULT_OLLAMA_MODELS)
         else:
             base = list(DEFAULT_AVAILABLE_MODELS)
-        if self.default_model not in base:
-            base.append(self.default_model)
-        for mid in self._cache:  # уже загруженные кастомные модели
-            if mid not in base:
+        d = self.default_model_for(backend)
+        if d not in base:
+            base.append(d)
+        for (b, mid) in self._cache:  # уже загруженные кастомные модели
+            if b == backend and mid not in base:
                 base.append(mid)
         return base
 
-    def list(self) -> List[Dict[str, object]]:
+    def list(self, backend: Optional[str] = None) -> List[Dict[str, object]]:
+        b = self.resolve_backend(backend)
         return [
-            {"id": mid, "loaded": mid in self._cache, "backend": self.backend}
-            for mid in self._known_ids()
+            {"id": mid, "loaded": (b, mid) in self._cache, "backend": b}
+            for mid in self._known_ids(b)
         ]
 
-    def is_loaded(self, model_id: str) -> bool:
-        return model_id in self._cache
+    def is_loaded(self, model_id: str, backend: Optional[str] = None) -> bool:
+        return (self.resolve_backend(backend), model_id) in self._cache
 
-    def _build(self, model_id: str) -> Generator:
-        if self.backend == "dummy":
+    def _build(self, backend: str, model_id: str) -> Generator:
+        if backend == "dummy":
             return DummyGenerator(model_id)
-        if self.backend == "ollama":
+        if backend == "ollama":
             return OllamaGenerator(self.settings, model_id).load()
         return TransformersGenerator(self.settings, model_id).load()
 
-    def ensure(self, model_id: Optional[str] = None) -> Generator:
-        """Вернуть генератор для модели (загрузив при необходимости) и сделать текущим."""
-        mid = model_id or self._current or self.default_model
-        gen = self._cache.get(mid)
+    def ensure(self, model_id: Optional[str] = None,
+               backend: Optional[str] = None) -> Generator:
+        """Вернуть генератор для (backend, model), загрузив при необходимости."""
+        b = self.resolve_backend(backend)
+        mid = model_id or self.default_model_for(b)
+        key = (b, mid)
+        gen = self._cache.get(key)
         if gen is None:
-            gen = self._build(mid)
-            self._cache[mid] = gen
-        self._current = mid
+            gen = self._build(b, mid)
+            self._cache[key] = gen
         return gen
 
-    def current(self) -> Generator:
-        return self.ensure()
-
-    def load(self, model_id: str) -> Generator:
-        """Загрузить конкретную модель и сделать её текущей (для /load_model, Ф5)."""
-        return self.ensure(model_id)
+    def load(self, model_id: str, backend: Optional[str] = None) -> Generator:
+        """Загрузить конкретную модель выбранного бэкенда (для /load_model)."""
+        return self.ensure(model_id, backend)

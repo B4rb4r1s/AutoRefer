@@ -23,7 +23,7 @@ modules/**/error*.log
 venv/
 .obsidian/
 .agents/
-.claude/settings.local.json
+.claude/
 data/load_*_progress.json
 __pycache__/
 *.pyc
@@ -57,3 +57,7 @@ results/tables/
 
 # --- KGS: экспорт траекторий итераций (runtime; не версионируем) ---
 modules/KGS/runs/
+# Веса Ollama (bind-mount из docker-compose) — GGUF-блобы, вне VCS.
+modules/KGS/ollama_models/
+# Кэш весов Transformers (папка проекта, аналог ollama_models) — вне VCS.
+modules/KGS/transformers_models/

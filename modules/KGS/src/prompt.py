@@ -59,6 +59,23 @@ def _target_words(theta: Theta) -> int:
     return theta.target_words or default_length_for(theta.instruction)
 
 
+def _system(theta: Theta) -> str:
+    """Системная инструкция ι: пользовательский текст (override) или из реестра."""
+    return theta.instruction_text or get_instruction(theta.instruction)
+
+
+def _render_block(theta: Theta, selected: List[str]) -> str:
+    """Блок терминов: пользовательский шаблон ({keywords}) или штатный формат f."""
+    if not selected:
+        return ""
+    if theta.format_template:
+        joined = "; ".join(selected)
+        tpl = theta.format_template
+        return tpl.replace("{keywords}", joined) if "{keywords}" in tpl \
+            else f"{tpl.rstrip()} {joined}"
+    return render_keywords(theta.fmt, selected)
+
+
 def _messages(system: str, user_head: str, keywords_block: str, **fmt) -> List[Dict[str, str]]:
     user = user_head.format(**fmt)
     if keywords_block:
@@ -75,9 +92,9 @@ def build_prompt(
     keywords: List[str],
 ) -> List[Dict[str, str]]:
     """T(d, K, θ) → чат-сообщения [system, user] (однопроходная генерация)."""
-    keywords_block = render_keywords(theta.fmt, _select_keywords(theta, keywords))
+    keywords_block = _render_block(theta, _select_keywords(theta, keywords))
     return _messages(
-        system=get_instruction(theta.instruction),
+        system=_system(theta),
         user_head=_USER_HEAD,
         keywords_block=keywords_block,
         target_words=_target_words(theta),
@@ -94,9 +111,9 @@ def build_revise_prompt(
     """Запрос режима ревизии (E5): правка предыдущего реферата (бриф §5)."""
     if not previous_summary or not previous_summary.strip():
         raise ValueError("previous_summary не должен быть пустым в режиме ревизии")
-    keywords_block = render_keywords(theta.fmt, _select_keywords(theta, keywords))
+    keywords_block = _render_block(theta, _select_keywords(theta, keywords))
     return _messages(
-        system=get_instruction(theta.instruction),
+        system=_system(theta),
         user_head=_REVISE_HEAD,
         keywords_block=keywords_block,
         target_words=_target_words(theta),
