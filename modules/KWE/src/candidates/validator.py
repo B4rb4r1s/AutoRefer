@@ -7,7 +7,7 @@ from typing import List, Tuple, Set
 from dataclasses import dataclass, field
 from ..kwe_types import Token, Candidate
 
-from src.utils.logging import get_logger
+from ..utils.logging import get_logger
 logger = get_logger(__name__)
 
 

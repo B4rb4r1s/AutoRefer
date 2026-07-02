@@ -5,7 +5,7 @@ from typing import List, Set, Optional
 from ..kwe_types import Token, Candidate
 from ..config import ExtractionConfig
 
-from src.utils.logging import get_logger
+from ..utils.logging import get_logger
 logger = get_logger(__name__)
 
 # Allowed dependency relations for term extraction
