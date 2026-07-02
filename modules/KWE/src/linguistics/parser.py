@@ -6,7 +6,8 @@ from typing import List, Dict, Optional
 from ..kwe_types import Token
 
 import logging
-logger = logging.getLogger(__name__)
+from ..utils.logging import get_logger
+logger = get_logger(__name__)
 # ==========================================
 # Убраны все предупреждения от модуля Stanza
 import warnings
@@ -52,7 +53,10 @@ class DependencyParser:
         }
 
         if self.model_dir:
+            # Оффлайн: модели уже лежат в model_dir, в сеть за resources.json
+            # не ходим (иначе падение без сети или без прав на запись в model_dir)
             kwargs['dir'] = self.model_dir
+            kwargs['download_method'] = None
 
         self.pipeline = stanza.Pipeline(**kwargs)
         logger.info(f"Stanza initialized (GPU: {use_gpu})")

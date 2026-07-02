@@ -1,16 +1,19 @@
 """
 Machine Learning-based ranking using LightGBM
+
+Опциональный компонент (канон Главы 4 — rule-based ранжер): lightgbm/joblib
+импортируются лениво, при их отсутствии сервис работает, а ранжер деградирует
+в is_available() == False с понятным сообщением в логе.
 """
 import numpy as np
-import lightgbm as lgb
 from typing import List, Optional, Dict, Tuple
 from pathlib import Path
-import joblib
 import logging
 
 from ..kwe_types import Candidate
 
-logger = logging.getLogger(__name__)
+from ..utils.logging import get_logger
+logger = get_logger(__name__)
 
 
 class MLRanker:
@@ -40,16 +43,22 @@ class MLRanker:
         """Lazy load model"""
         if self._initialized:
             return
-        
+
+        self.model = None
         if self.model_path and Path(self.model_path).exists():
-            logger.info(f"Loading ML ranker from {self.model_path}")
-            self.model = joblib.load(self.model_path)
-            logger.info("✓ ML ranker loaded")
+            try:
+                import joblib
+            except ImportError:
+                logger.error("Пакет joblib не установлен — ML-ранжер недоступен, "
+                             "используется rule-based ранжер")
+            else:
+                logger.info(f"Loading ML ranker from {self.model_path}")
+                self.model = joblib.load(self.model_path)
+                logger.info("ML ranker loaded")
         else:
-            logger.warning(f"ML model not found at {self.model_path}")
-            logger.warning("ML ranking will not be available")
-            self.model = None
-        
+            logger.warning(f"ML model not found at {self.model_path} — "
+                           "ML ranking will not be available")
+
         self._initialized = True
     
     def extract_features(self, candidate: Candidate) -> np.ndarray:
@@ -191,9 +200,18 @@ def train_ml_ranker(train_data: List[Tuple[Candidate, float]],
     Returns:
         Trained MLRanker instance
     """
+    try:
+        import joblib
+        import lightgbm as lgb
+    except ImportError as e:
+        raise RuntimeError(
+            "Для обучения ML-ранжера нужны пакеты lightgbm и joblib "
+            f"(pip install lightgbm joblib): {e}"
+        ) from e
+
     if not train_data:
         raise ValueError("Training data is empty")
-    
+
     # Extract features and labels
     ranker = MLRanker()
     X = ranker.extract_features_batch([item[0] for item in train_data])

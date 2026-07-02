@@ -1,33 +1,40 @@
 """
 FastAPI REST API for keyword extraction
 """
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from contextlib import asynccontextmanager
 from typing import List
 import uuid
 
+from fastapi import FastAPI, HTTPException
+
+from . import __version__
 from .kwe_types import ExtractRequest, ExtractionOutput, Document
 from .config import load_config, settings
 from .service import KeywordExtractionService
+from .utils.logging import get_logger
 
-# Initialize FastAPI app
-app = FastAPI(
-    title="Keyword Extraction API",
-    description="Extract keywords and key phrases from Russian scientific texts",
-    version="0.1.0"
-)
+logger = get_logger(__name__)
 
 # Global service instance (initialized on startup)
 extraction_service: KeywordExtractionService = None
 
 
-@app.on_event("startup")
-async def startup_event():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     """Initialize service on startup"""
     global extraction_service
     config = load_config()
     extraction_service = KeywordExtractionService(config)
-    print("Keyword Extraction Service initialized")
+    logger.info("Keyword Extraction Service initialized")
+    yield
+
+
+app = FastAPI(
+    title="Keyword Extraction API",
+    description="Extract keywords and key phrases from Russian scientific texts",
+    version=__version__,
+    lifespan=lifespan,
+)
 
 
 @app.get("/")
@@ -35,7 +42,7 @@ async def root():
     """Root endpoint"""
     return {
         "service": "Keyword Extraction API",
-        "version": "0.1.0",
+        "version": __version__,
         "status": "ready"
     }
 

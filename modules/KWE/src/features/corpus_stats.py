@@ -11,7 +11,8 @@ import logging
 
 from ..kwe_types import Token, Candidate
 
-logger = logging.getLogger(__name__)
+from ..utils.logging import get_logger
+logger = get_logger(__name__)
 
 
 class CorpusStatistics:

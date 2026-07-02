@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from ..kwe_types import Token
 
 import logging
-logger = logging.getLogger(__name__)
+from ..utils.logging import get_logger
+logger = get_logger(__name__)
 
 
 @dataclass

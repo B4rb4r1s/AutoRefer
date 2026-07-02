@@ -1,13 +1,12 @@
 """
 Post-processing: filtering, deduplication, and semantic merging
 """
-from typing import List, Dict, Optional
+from typing import List, Dict
 from collections import defaultdict
-import numpy as np
 from ..kwe_types import Candidate
 from ..config import ExtractionConfig
 
-from src.utils.logging import get_logger
+from ..utils.logging import get_logger
 logger = get_logger(__name__)
 
 
@@ -69,20 +68,23 @@ class PostProcessor:
     def __init__(self, config: ExtractionConfig):
         self.config = config
     
-    def semantic_merge(self, candidates: List[Candidate], 
+    def semantic_merge(self, candidates: List[Candidate],
                       embedding_model=None,
-                      threshold: float = 0.85) -> List[Candidate]:
+                      threshold: float = None) -> List[Candidate]:
         """
         Merge semantically similar candidates
-        
+
         Args:
             candidates: List of candidates
             embedding_model: EmbeddingModel instance (optional)
-            threshold: Cosine similarity threshold for merging
-            
+            threshold: Cosine similarity threshold for merging;
+                       по умолчанию — из конфига (канон 0.95)
+
         Returns:
             Merged candidates
         """
+        if threshold is None:
+            threshold = self.config.semantic_merge_threshold
         if not embedding_model or not embedding_model.is_available():
             return candidates
         
@@ -205,5 +207,6 @@ class PostProcessor:
         if self.config.top_k:
             merged = merged[:self.config.top_k]
         
-        logger.info(f"Step 8: Filters applied:\n\tScore threshold is set to {self.config.score_threshold}.\n\tMax stopword ratio in phrase is set to {self.config.stopword_ratio_threshold}")
+        logger.info(f"Post-process filters applied (score >= {self.config.score_threshold}, "
+                    f"stopword ratio <= {self.config.stopword_ratio_threshold})")
         return merged
