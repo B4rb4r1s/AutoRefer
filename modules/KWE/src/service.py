@@ -20,7 +20,7 @@ from .ranking.ml_ranker import MLRanker
 from .postproc.filter import PostProcessor
 from .outputs.json_exporter import build_output
 
-from src.utils.logging import get_logger
+from .utils.logging import get_logger
 logger = get_logger(__name__)
 
 
@@ -35,8 +35,7 @@ class KeywordExtractionService:
         # Initialize components
         self.tokenizer = Tokenizer()
         self.morph = MorphAnalyzer(stopwords=set(config.stopwords))
-        # logger.warning("")
-        
+
         # Advanced components (lazy initialization)
         self.parser = None
         self.chunker = None
@@ -44,20 +43,20 @@ class KeywordExtractionService:
         self.embedding_model = None
         self.corpus_stats = None
         self.ml_ranker = None
-        
+
         # Phase 2 components
         if config.use_dependency_parsing:
             self.parser = DependencyParser(model_dir='./MODELS/stanza')
             logger.info("Dependency Parser is loaded.")
         else:
-            logger.warning("Dependency Parser is not required.")
-        
+            logger.info("Dependency Parser is disabled.")
+
         if config.use_np_chunking:
             self.chunker = NPChunker(max_depth=config.dep_max_depth)
             logger.info("NP chunker is loaded.")
         else:
-            logger.warning("NP chunker is not required.")
-        
+            logger.info("NP chunker is disabled.")
+
         if config.use_textrank:
             self.textrank = TextRank(
                 window_size=config.textrank_window_size,
@@ -65,34 +64,29 @@ class KeywordExtractionService:
             )
             logger.info("Custom TextRank is loaded.")
         else:
-            logger.warning("Custom TextRank is not required.")
-        
-        # Phase 3 components
-        if config.use_semantic_merging and config.embedding_model_path:
-            try:
-                self.embedding_model = EmbeddingModel(
-                    model_path=config.embedding_model_path,
-                    model_type='fasttext'
-                )
-            except Exception as error:
-                logger.error(f"Failed to load embedding model. {error}")
+            logger.info("Custom TextRank is disabled.")
 
-            logger.info("Semantic merging is loaded.")
+        # Опциональные компоненты (Phase 3): семантическое слияние — бэкенд
+        # по конфигу (fasttext | transformers); загрузка ленивая, при
+        # недоступности зависимостей — деградация без падения сервиса.
+        if config.use_semantic_merging:
+            self.embedding_model = EmbeddingModel.from_config(config)
+            logger.info(f"Semantic merging enabled (backend: {config.embedding_backend}).")
         else:
-            logger.warning("Semantic merging is not required.")
-        
+            logger.info("Semantic merging is disabled.")
+
         if config.corpus_stats_path:
             self.corpus_stats = CorpusStatistics.load(config.corpus_stats_path)
             logger.info("Corpus IDF is loaded.")
         else:
-            logger.warning("Corpus IDF is not required.")
-        
+            logger.info("Corpus IDF is disabled.")
+
         if config.use_ml_ranker and config.ml_model_path:
             self.ml_ranker = MLRanker(model_path=config.ml_model_path)
             logger.info("ML ranker is loaded.")
         else:
-            logger.warning("ML ranker is not required.")
-        
+            logger.info("ML ranker is disabled (rule-based ranking is used).")
+
         self.generator = CandidateGenerator(config)
         self.validator = None
         if config.use_candidate_validation:
@@ -103,7 +97,7 @@ class KeywordExtractionService:
             )
             logger.info("Candidate validator is loaded.")
         else:
-            logger.warning("Candidate validator is not required.")
+            logger.info("Candidate validator is disabled.")
         self.feature_computer = FeatureComputer()
         self.ranker = RuleBasedRanker(config.weights)
         self.postprocessor = PostProcessor(config)
@@ -142,16 +136,14 @@ class KeywordExtractionService:
         # Step 2: Morphological analysis
         analyzed_sentences = self.morph.analyze_sentences(sentences_tokens)
         logger.info("Step 2: Morphological analysis")
-        # print("2. morth.", analyzed_sentences)
-        
+
         # Step 3: Dependency parsing (optional)
         if self.parser and config.use_dependency_parsing:
             analyzed_sentences = self.parser.parse_sentences(analyzed_sentences)
             logger.info("Step 3: Dependency parsing")
         else:
             logger.info("Step 3: [Skipped] Dependency parsing")
-        # print("3. dpars.", analyzed_sentences)
-        
+
         # Step 4: NP chunking (optional)
         sentence_chunks = None
         if self.chunker and config.use_np_chunking:

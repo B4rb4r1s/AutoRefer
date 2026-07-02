@@ -1,9 +1,9 @@
 """
 Configuration module for Keyword Extraction system
 """
-from typing import Dict, Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 import yaml
 
 
@@ -40,9 +40,11 @@ class ExtractionConfig(BaseModel):
     
     # Parsing options
     ## Dependency parsing
-    ## default=2
     use_dependency_parsing: bool = Field(default=True, description="Use dependency parsing")
-    dep_max_depth: int = Field(default=6, description="Max depth for dependency traversal")
+    ## Глубина рекурсивного обхода дерева зависимостей (бриф §3.1): рабочий
+    ## диапазон 1–10; исторически была жёстко зашита =2, канонический дефолт 6.
+    dep_max_depth: int = Field(default=6, ge=1, le=10,
+                               description="Max depth for dependency traversal (1-10)")
     ## NP chunking
     use_np_chunking: bool = Field(default=False, description="Use NP chunking")
     
@@ -60,9 +62,15 @@ class ExtractionConfig(BaseModel):
     ## Опционально. semantic_merge_threshold — порог косинусной близости: термины
     ## с cos-sim ≥ threshold считаются дубликатами и сливаются (0.95 — консервативно,
     ## сливает только почти-идентичные формы; ниже порог — агрессивнее слияние).
-    use_semantic_merging: bool = Field(default=True, description="fastText semantic merge (optional)")
-    embedding_model_path: Optional[str] = Field(default='./MODELS/cc.ru.300.bin', description="Path to FastText model")
-    semantic_merge_threshold: float = Field(default=0.95, description="Cosine sim threshold for merging near-duplicate terms")
+    use_semantic_merging: bool = Field(default=True, description="Semantic merge of near-duplicate terms (optional)")
+    ## Бэкенд эмбеддингов: 'fasttext' (канон, cc.ru.300.bin по embedding_model_path)
+    ## или 'transformers' (русскоязычный BERT по embedding_model_name, напр.
+    ## cointegrated/rubert-tiny2 / ai-forever/ruBert-base). Выбор — при запуске.
+    embedding_backend: Literal['fasttext', 'transformers'] = Field(
+        default='fasttext', description="Embedding backend for semantic merge")
+    embedding_model_path: Optional[str] = Field(default='./MODELS/cc.ru.300.bin', description="Path to FastText model (fasttext backend)")
+    embedding_model_name: str = Field(default='cointegrated/rubert-tiny2', description="HF model name (transformers backend)")
+    semantic_merge_threshold: float = Field(default=0.95, ge=0.0, le=1.0, description="Cosine sim threshold for merging near-duplicate terms (canon 0.95)")
     ## ML-ранжировщик: ОПЦИОНАЛЬНАЯ замена rule-based ранжера (LightGBM). По умолчанию
     ## ВЫКЛ — канон Главы 4 = 4-признаковый rule-based ранжер. Включается явно вместе
     ## с валидным ml_model_path (иначе сервис всё равно откатывается на rule-based).
@@ -109,10 +117,8 @@ class Settings(BaseSettings):
     embedding_model_path: Optional[str] = None
     ml_model_path: Optional[str] = None
     corpus_stats_path: Optional[str] = None
-    
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 
 def load_config(config_path: Optional[str] = None) -> ExtractionConfig:

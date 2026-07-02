@@ -1,211 +1,219 @@
 """
-Word embeddings for semantic similarity
-Supports FastText and Word2Vec
-"""
-import numpy as np
-import fasttext
-import fasttext.util
-from typing import Optional, List
-from pathlib import Path
+Эмбеддинги для семантического слияния терминов (опциональный компонент).
 
-import logging
-logger = logging.getLogger(__name__)
+Два бэкенда, выбор — `ExtractionConfig.embedding_backend` (при запуске):
+- 'fasttext'     — модель cc.ru.300.bin (`embedding_model_path`); вектор фразы
+                   = среднее векторов токенов (лемма, при неудаче — форма);
+- 'transformers' — русскоязычный BERT (`embedding_model_name`, напр.
+                   cointegrated/rubert-tiny2 или ai-forever/ruBert-base);
+                   вектор фразы = mean-pooling скрытых состояний.
+
+Зависимости импортируются лениво: при отсутствии пакета/модели
+is_available() == False, сервис продолжает работу без слияния
+(понятная ошибка в логе, не падение).
+"""
+from pathlib import Path
+from typing import List, Optional
+
+import numpy as np
 
 from ..kwe_types import Token, Candidate
+from ..utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 
+class _FastTextBackend:
+    """fastText: пословные векторы, фраза — агрегация по токенам."""
 
-class EmbeddingModel:
-    """
-    Wrapper for word embedding models (FastText, Word2Vec)
-    """
-    
-    def __init__(self, model_path: Optional[str] = None, model_type: str = 'fasttext'):
-        """
-        Args:
-            model_path: Path to pre-trained model
-            model_type: 'fasttext' or 'word2vec'
-        """
+    name = 'fasttext'
+
+    def __init__(self, model_path: Optional[str]):
         self.model_path = model_path
-        self.model_type = model_type
         self.model = None
-        self.vector_size = 300  # Default
-        self._initialized = False
-    
-    def _lazy_init(self):
-        """Lazy initialization of embedding model"""
-        if self._initialized:
-            return
-        
-        if self.model_path and Path(self.model_path).exists():
-            logger.info(f"Loading embeddings from {self.model_path}")
-            if self.model_type == 'fasttext':
-                self.model = fasttext.load_model(str(self.model_path))
-                self.vector_size = self.model.get_dimension()
-            else:
-                raise ValueError(f"Unsupported model type: {self.model_type}")
-        else:
-            # Download compact Russian model if not provided
-            logger.info("Downloading FastText Russian model (this may take a few minutes)...")
-            try:
-                fasttext.util.download_model('ru', if_exists='ignore')
-                self.model = fasttext.load_model('cc.ru.300.bin')
-                self.vector_size = 300
-                logger.info("✓ Model loaded successfully")
-            except Exception as e:
-                logger.warning(f"Could not load FastText model: {e}")
-                logger.warning("Embeddings will not be available")
-                self.model = None
-        
-        self._initialized = True
-    
-    def get_word_vector(self, word: str) -> Optional[np.ndarray]:
-        """
-        Get vector for a single word
-        
-        Args:
-            word: Word to get vector for
-            
-        Returns:
-            Numpy array of shape (vector_size,) or None
-        """
-        self._lazy_init()
-        
-        if self.model is None:
-            return None
-        
+        self.load_error: Optional[str] = None
+
+    def load(self) -> bool:
         try:
-            if self.model_type == 'fasttext':
-                return self.model.get_word_vector(word.lower())
+            import fasttext
+        except ImportError:
+            self.load_error = "пакет fasttext не установлен (pip install fasttext-wheel)"
+            return False
+        if not self.model_path or not Path(self.model_path).exists():
+            self.load_error = f"файл модели не найден: {self.model_path}"
+            return False
+        logger.info(f"Loading fastText embeddings from {self.model_path}")
+        self.model = fasttext.load_model(str(self.model_path))
+        return True
+
+    def get_word_vector(self, word: str) -> Optional[np.ndarray]:
+        try:
+            return self.model.get_word_vector(word.lower())
         except Exception as e:
             logger.debug(f"Could not get vector for '{word}': {e}")
             return None
-    
+
     def get_token_vector(self, token: Token) -> Optional[np.ndarray]:
-        """
-        Get vector for a token (uses lemma preferably)
-        
-        Args:
-            token: Token object
-            
-        Returns:
-            Vector or None
-        """
-        # Try lemma first, then original text
+        # Сначала лемма, при неудаче — исходная форма
         vec = self.get_word_vector(token.lemma)
         if vec is None:
             vec = self.get_word_vector(token.text)
         return vec
-    
+
     def get_phrase_vector(self, candidate: Candidate, method: str = 'mean') -> Optional[np.ndarray]:
-        """
-        Get vector representation for a phrase
-        
-        Args:
-            candidate: Candidate phrase
-            method: 'mean', 'sum', or 'weighted_mean'
-            
-        Returns:
-            Averaged vector or None
-        """
         vectors = []
-        
         for token in candidate.tokens:
             vec = self.get_token_vector(token)
             if vec is not None:
                 vectors.append(vec)
-        
+
         if not vectors:
             return None
-        
+
         vectors = np.array(vectors)
-        
-        if method == 'mean':
-            return np.mean(vectors, axis=0)
-        elif method == 'sum':
+        if method == 'sum':
             return np.sum(vectors, axis=0)
-        elif method == 'weighted_mean':
-            # Weight by inverse position (first words more important)
+        if method == 'weighted_mean':
+            # Вес обратно пропорционален позиции (первые слова важнее)
             weights = 1.0 / (np.arange(len(vectors)) + 1)
             weights = weights / weights.sum()
             return np.average(vectors, axis=0, weights=weights)
+        return np.mean(vectors, axis=0)
+
+
+class _TransformersBackend:
+    """Русскоязычный BERT (HF transformers): контекстный вектор всей фразы."""
+
+    name = 'transformers'
+
+    def __init__(self, model_name: str):
+        self.model_name = model_name
+        self.tokenizer = None
+        self.model = None
+        self.load_error: Optional[str] = None
+
+    def load(self) -> bool:
+        try:
+            import torch  # noqa: F401
+            from transformers import AutoModel, AutoTokenizer
+        except ImportError:
+            self.load_error = "пакеты transformers/torch не установлены"
+            return False
+        try:
+            logger.info(f"Loading transformers embeddings: {self.model_name}")
+            self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+            self.model = AutoModel.from_pretrained(self.model_name)
+            self.model.eval()
+        except Exception as e:  # нет сети/кэша, битые веса и т.п.
+            self.load_error = f"не удалось загрузить модель '{self.model_name}': {e}"
+            self.tokenizer = None
+            self.model = None
+            return False
+        return True
+
+    def _encode(self, text: str) -> Optional[np.ndarray]:
+        if not text or not text.strip():
+            return None
+        import torch
+        with torch.no_grad():
+            enc = self.tokenizer(text, return_tensors='pt',
+                                 truncation=True, max_length=64)
+            hidden = self.model(**enc).last_hidden_state[0]        # (seq, dim)
+            mask = enc['attention_mask'][0].unsqueeze(-1)           # (seq, 1)
+            vec = (hidden * mask).sum(dim=0) / mask.sum()
+        return vec.numpy()
+
+    def get_word_vector(self, word: str) -> Optional[np.ndarray]:
+        return self._encode(word)
+
+    def get_token_vector(self, token: Token) -> Optional[np.ndarray]:
+        return self._encode(token.lemma or token.text)
+
+    def get_phrase_vector(self, candidate: Candidate, method: str = 'mean') -> Optional[np.ndarray]:
+        # Контекстная модель кодирует фразу целиком; method не используется
+        return self._encode(candidate.normalized_surface)
+
+
+class EmbeddingModel:
+    """
+    Фасад над бэкендами эмбеддингов. Публичный интерфейс не зависит от бэкенда:
+    get_word_vector / get_token_vector / get_phrase_vector / cosine_similarity /
+    compute_embeddings_for_candidates / is_available.
+    """
+
+    def __init__(self, backend: str = 'fasttext',
+                 model_path: Optional[str] = None,
+                 model_name: str = 'cointegrated/rubert-tiny2'):
+        if backend == 'fasttext':
+            self.backend = _FastTextBackend(model_path)
+        elif backend == 'transformers':
+            self.backend = _TransformersBackend(model_name)
         else:
-            return np.mean(vectors, axis=0)
-    
+            raise ValueError(f"Unknown embedding backend: {backend!r} "
+                             "(ожидается 'fasttext' или 'transformers')")
+        self._initialized = False
+        self._available = False
+
+    @classmethod
+    def from_config(cls, config) -> 'EmbeddingModel':
+        return cls(backend=config.embedding_backend,
+                   model_path=config.embedding_model_path,
+                   model_name=config.embedding_model_name)
+
+    def _lazy_init(self):
+        if self._initialized:
+            return
+        self._initialized = True
+        try:
+            self._available = self.backend.load()
+        except Exception as e:
+            self.backend.load_error = str(e)
+            self._available = False
+        if self._available:
+            logger.info(f"Embedding backend '{self.backend.name}' loaded")
+        else:
+            logger.error(f"Эмбеддинги недоступны (бэкенд {self.backend.name}): "
+                         f"{self.backend.load_error} — семантическое слияние пропускается")
+
+    def is_available(self) -> bool:
+        self._lazy_init()
+        return self._available
+
+    def get_word_vector(self, word: str) -> Optional[np.ndarray]:
+        if not self.is_available():
+            return None
+        return self.backend.get_word_vector(word)
+
+    def get_token_vector(self, token: Token) -> Optional[np.ndarray]:
+        if not self.is_available():
+            return None
+        return self.backend.get_token_vector(token)
+
+    def get_phrase_vector(self, candidate: Candidate, method: str = 'mean') -> Optional[np.ndarray]:
+        if not self.is_available():
+            return None
+        return self.backend.get_phrase_vector(candidate, method)
+
     def cosine_similarity(self, vec1: np.ndarray, vec2: np.ndarray) -> float:
-        """
-        Compute cosine similarity between two vectors
-        
-        Args:
-            vec1, vec2: Vectors to compare
-            
-        Returns:
-            Similarity score in [0, 1]
-        """
+        """Косинусная близость, отображённая в [0, 1]: (cos + 1) / 2."""
         if vec1 is None or vec2 is None:
             return 0.0
-        
-        # Normalize
+
         norm1 = np.linalg.norm(vec1)
         norm2 = np.linalg.norm(vec2)
-        
         if norm1 == 0 or norm2 == 0:
             return 0.0
-        
+
         similarity = np.dot(vec1, vec2) / (norm1 * norm2)
-        
-        # Clip to [0, 1] (cosine can be negative, but we want similarity)
         return max(0.0, min(1.0, (similarity + 1) / 2))
-    
+
     def compute_embeddings_for_candidates(self, candidates: List[Candidate]) -> None:
-        """
-        Compute and store embedding vectors for all candidates
-        Updates candidate.features['embedding']
-        
-        Args:
-            candidates: List of candidates
-        """
-        self._lazy_init()
-        
-        if self.model is None:
+        """Сохранить вектор фразы в candidate.features['embedding']."""
+        if not self.is_available():
             logger.warning("Embedding model not available, skipping")
             return
-        
+
         for candidate in candidates:
             vec = self.get_phrase_vector(candidate, method='mean')
             if vec is not None:
                 candidate.features['embedding'] = vec
-    
-    def is_available(self) -> bool:
-        """Check if embedding model is available"""
-        self._lazy_init()
-        return self.model is not None
-
-
-def download_fasttext_model(lang: str = 'ru', output_dir: str = './models') -> str:
-    """
-    Download FastText model for a language
-    
-    Args:
-        lang: Language code ('ru', 'en', etc.)
-        output_dir: Directory to save model
-        
-    Returns:
-        Path to downloaded model
-    """
-    import os
-    os.makedirs(output_dir, exist_ok=True)
-    
-    print(f"Downloading FastText model for {lang}...")
-    fasttext.util.download_model(lang, if_exists='ignore')
-    
-    model_file = f'cc.{lang}.300.bin'
-    target_path = os.path.join(output_dir, model_file)
-    
-    # Move to target directory
-    if os.path.exists(model_file) and not os.path.exists(target_path):
-        import shutil
-        shutil.move(model_file, target_path)
-    
-    print(f"✓ Model saved to {target_path}")
-    return target_path
