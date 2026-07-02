@@ -43,6 +43,18 @@ def _load_df(json_str):
     return pd.read_json(io.StringIO(json_str), orient="records")
 
 
+def _collapsible(title, text, color="#333"):
+    """Разворачиваемый блок текста (html.Details)."""
+    return html.Details([
+        html.Summary(title, style={"cursor": "pointer", "fontWeight": "bold",
+                     "fontSize": "12px", "color": color}),
+        html.Div(text or "(пусто)", style={
+            "whiteSpace": "pre-wrap", "fontSize": "12px", "maxHeight": "320px",
+            "overflowY": "auto", "padding": "6px", "background": "#fafafa",
+            "border": "1px solid #eee", "marginTop": "4px"}),
+    ], style={"marginTop": "4px"})
+
+
 # ── Вкладка 1: анализ моделей ────────────────────────────────────────────
 _settings = html.Div([
     html.Div([html.Span("source", style=_LBL), _num("in-source", "480"),
@@ -299,7 +311,23 @@ def info_panel(doc, clf_json):
             f"({styling.CLASS_NAMES.get(c, '')}) | Q={r['q_inf']:.3f} | "
             f"z=({r['z_lex']:+.2f},{r['z_sem']:+.2f},{r['z_comp']:+.2f})",
             style={"fontSize": "12px", "color": styling.CLASS_COLORS.get(c, "#333")}))
-    return html.Div([html.B(f"Документ {doc}"), *rows])
+
+    # Развёрнутые тексты документа (оригинал + рефераты) из БД.
+    blocks = []
+    if settings.db_dsn:
+        try:
+            texts = db.read_document_texts(settings.db_dsn, int(doc))
+            if texts.get("title"):
+                blocks.append(html.Div(texts["title"], style={"fontStyle": "italic",
+                              "fontSize": "12px", "margin": "6px 0"}))
+            blocks.append(_collapsible("Оригинал (ОТ)", texts["original"], "#1f77b4"))
+            for ab in texts["abstracts"]:
+                blocks.append(_collapsible(f"Реферат — {ab['label']}", ab["text"], "#7a5c00"))
+        except Exception as exc:  # noqa: BLE001
+            blocks.append(html.Div(f"Тексты недоступны: {exc}",
+                          style={"color": "#c00", "fontSize": "11px"}))
+    return html.Div([html.B(f"Документ {doc}"), *rows,
+                     html.Hr(style={"margin": "6px 0"}), *blocks])
 
 
 @app.callback(Output("div-3d", "children"),

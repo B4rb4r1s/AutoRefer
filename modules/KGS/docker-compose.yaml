@@ -32,7 +32,7 @@ services:
       KGS_MODEL_NAME: ${KGS_MODEL_NAME:-Qwen/Qwen2.5-7B-Instruct}
       # Заглушки для проверки без сервисов.
       KGS_DUMMY: ${KGS_DUMMY:-false}
-      KGS_TSM_DUMMY: ${KGS_TSM_DUMMY:-true}
+      KGS_TSM_DUMMY: ${KGS_TSM_DUMMY:-false}
       # Запись рефератов r* в общую БД — опционально, строго по DSN.
       # DB_DSN: ${DB_DSN:-postgresql://user:1234@host.docker.internal:5534/articles}
     ports:

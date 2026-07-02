@@ -134,6 +134,42 @@ def read_calibration_pairs(dsn: str, source: str, tag: Optional[str] = None) -> 
         conn.close()
 
 
+def read_document_texts(dsn: str, publication_id: int) -> dict:
+    """Тексты документа: оригинал + все рефераты (автор/машина) с метками моделей.
+
+    Возвращает {title, original, abstracts:[{type, label, text}]}. DSN-strict.
+    """
+    conn = psycopg.connect(dsn, row_factory=dict_row)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT title, COALESCE(clean_text, full_text) AS original "
+                    "FROM publications WHERE id = %s", (publication_id,))
+        pub = cur.fetchone() or {}
+        cur.execute("""
+            SELECT a.abstract_type, a.text, m.name, m.version
+            FROM abstracts a
+            LEFT JOIN models m ON m.id = a.model_id
+            WHERE a.publication_id = %s
+            ORDER BY a.abstract_type, m.name
+        """, (publication_id,))
+        rows = cur.fetchall()
+    finally:
+        conn.close()
+    abstracts = []
+    for r in rows:
+        if r["abstract_type"] == "author":
+            label = "АР (авторский)"
+        elif r["name"]:
+            ver = r["version"] or ""
+            label = f"{r['name']}::{ver}" if ver else r["name"]
+        else:
+            label = r["abstract_type"]
+        abstracts.append({"type": r["abstract_type"], "label": label,
+                          "text": r["text"] or ""})
+    return {"title": pub.get("title") or "", "original": pub.get("original") or "",
+            "abstracts": abstracts}
+
+
 # ── Чтение готовых метрик для дашборда (DSN-strict) ───────────────────────
 
 def list_metric_names(dsn: str, source: str, tag: Optional[str] = None) -> set[str]:

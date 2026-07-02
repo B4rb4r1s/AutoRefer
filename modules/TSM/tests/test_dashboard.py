@@ -76,7 +76,9 @@ def test_figures_build():
         lex_mode="rougeL", rouge_measure="p", comp_unit="chars")
     oa = df_z[df_z["comparison"] == "OT-AR"]
     sub = df_z[(df_z["comparison"] == "OT-SR") & (df_z["model"] == "modelA::v1")]
-    assert isinstance(figures.density_grid_figure(sub, oa, profile), go.Figure)
+    dens = figures.density_grid_figure(sub, oa, profile)
+    assert isinstance(dens, go.Figure)
+    assert "c1=" in dens.layout.title.text and "Q̄" in dens.layout.title.text
     q_thr = {"lex": profile.thresholds.lex, "sem": profile.thresholds.sem,
              "comp": profile.thresholds.comp}
     assert isinstance(figures.kernel_shapes(1.0, 2.0, 1.5, 2.0, q_thr), go.Figure)

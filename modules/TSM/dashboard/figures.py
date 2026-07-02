@@ -14,6 +14,15 @@ from src import q_kernel as qk
 from .styling import CLASS_COLORS, CLASS_NAMES, model_short_label
 
 
+def _q_c1_suffix(df) -> str:
+    """'  Q̄=.. c1=..%' — средний Q и доля целевой зоны для набора точек."""
+    if df is None or len(df) == 0 or "diag_class" not in df.columns:
+        return ""
+    q = float(df["q_inf"].mean()) if "q_inf" in df.columns else float("nan")
+    pct = float((df["diag_class"] == "c1").mean() * 100.0)
+    return f"  Q̄={q:.3f}  c1={pct:.0f}%"
+
+
 def kernel_shapes(h_lex: float, h_sem: float, h_comp: float, beta: float,
                   q_thr: dict[str, float]) -> go.Figure:
     """Три панели q(z) по осям с порогом q_thr, ν-линиями и зоной нарушения."""
@@ -125,8 +134,8 @@ def density_grid_figure(df_model, df_oa, profile, selected_doc=None) -> go.Figur
     fig.add_trace(go.Histogram(y=df_model["z_sem"], nbinsy=40,
                   marker_color="#9bc6ed", showlegend=False), row=2, col=2)
 
-    title = model_short_label(df_model["model"].iloc[0]) if len(df_model) else ""
-    fig.update_layout(title=dict(text=title, font=dict(size=12)),
+    label = model_short_label(df_model["model"].iloc[0]) if len(df_model) else ""
+    fig.update_layout(title=dict(text=label + _q_c1_suffix(df_model), font=dict(size=12)),
                       margin=dict(l=40, r=10, t=35, b=35), plot_bgcolor="white",
                       paper_bgcolor="white", height=380)
     fig.update_xaxes(gridcolor="#eee", zeroline=True, zerolinewidth=0.5)
@@ -170,8 +179,8 @@ def reference_distribution(df_oa, profile, point=None,
             text=[point_label], textposition="top center", name=point_label,
             hovertemplate=point_label + "<br>z=(%{x:.2f}, %{y:.2f})<extra></extra>"))
     fig.update_layout(
-        title=dict(text="Эталонное распределение ОТ–АР (z_lex, z_sem)",
-                   font=dict(size=13)),
+        title=dict(text="Эталонное распределение ОТ–АР (z_lex, z_sem)"
+                   + _q_c1_suffix(df_oa), font=dict(size=13)),
         xaxis_title="z_lex", yaxis_title="z_sem",
         plot_bgcolor="white", paper_bgcolor="white",
         margin=dict(l=40, r=10, t=40, b=35), height=440,
