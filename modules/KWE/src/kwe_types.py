@@ -3,7 +3,7 @@ Core data structures for keyword extraction
 """
 from typing import List, Dict, Set, Optional
 from dataclasses import dataclass, field
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 @dataclass
@@ -62,29 +62,96 @@ class Document:
 
 
 class ExtractRequest(BaseModel):
-    """API request model"""
-    doc_id: Optional[str] = None
-    text: str
-    meta: Optional[Dict] = None
-    config_overrides: Optional[Dict] = None
+    """Запрос на извлечение ключевых терминов из одного документа."""
+    doc_id: Optional[str] = Field(
+        default=None,
+        description="Идентификатор документа; если не задан — генерируется UUID")
+    text: str = Field(
+        description="Текст документа (русскоязычный научный текст)")
+    meta: Optional[Dict] = Field(
+        default=None, description="Произвольные метаданные документа")
+    config_overrides: Optional[Dict] = Field(
+        default=None,
+        description="Переопределения полей ExtractionConfig на один запрос "
+                    "(допустимые ключи и текущие значения — GET /config); "
+                    "например top_k, dep_max_depth, semantic_merge_threshold")
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "doc_id": "example_001",
+        "text": "Автоматическое реферирование научных публикаций опирается "
+                "на извлечение ключевых терминов из дерева синтаксических "
+                "зависимостей предложения.",
+        "config_overrides": {"top_k": 10},
+    }]})
 
 
 class KeywordOutput(BaseModel):
-    """Single keyword in output"""
-    surface_form: str
-    normalized_surface_form: str
-    canonical_lemma_form: List[str]
-    tokens: List[Dict]
-    origin: List[str]
-    score: float
-    features: Dict[str, float]
+    """Один извлечённый термин ранжированного списка."""
+    surface_form: str = Field(
+        description="Поверхностная форма термина, как в тексте")
+    normalized_surface_form: str = Field(
+        description="Нормализованная поверхностная форма")
+    canonical_lemma_form: List[str] = Field(
+        description="Леммы токенов термина (ключ дедупликации)")
+    tokens: List[Dict] = Field(
+        description="Токены термина: text, lemma, pos (UPOS), start, end")
+    origin: List[str] = Field(
+        description="Источники кандидата: dep (обход дерева), single, "
+                    "chunk, ngram")
+    score: float = Field(
+        description="Итоговая оценка ранжирования в [0, 1] "
+                    "(взвешенная сумма признаков)")
+    features: Dict[str, float] = Field(
+        description="Значения признаков: tf, tfidf, c_value, textrank, "
+                    "position и их нормализации *_norm")
 
 
 class ExtractionOutput(BaseModel):
-    """Final extraction output"""
-    doc_id: str
-    keywords: List[KeywordOutput]
-    processing_meta: Dict
+    """Результат извлечения: ранжированный список терминов + метаданные."""
+    doc_id: str = Field(description="Идентификатор документа из запроса")
+    keywords: List[KeywordOutput] = Field(
+        description="Термины, отсортированные по убыванию score")
+    processing_meta: Dict = Field(
+        description="Метаданные обработки: time_seconds, total_candidates, "
+                    "used_models")
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "doc_id": "example_001",
+        "keywords": [{
+            "surface_form": "извлечение ключевых терминов",
+            "normalized_surface_form": "извлечение ключевых терминов",
+            "canonical_lemma_form": ["извлечение", "ключевой", "термин"],
+            "tokens": [],
+            "origin": ["dep"],
+            "score": 0.59,
+            "features": {"tfidf": 1.95, "c_value": 2.41,
+                         "textrank": 0.098, "position": 0.82},
+        }],
+        "processing_meta": {"time_seconds": 2.1, "total_candidates": 45,
+                            "used_models": {"parser": "stanza-ru"}},
+    }]})
+
+
+class BulkResponse(BaseModel):
+    """Результат пакетного извлечения по списку текстов."""
+    results: List[ExtractionOutput] = Field(
+        description="Результаты в порядке следования запросов")
+    total: int = Field(description="Число обработанных документов")
+
+
+class ServiceInfo(BaseModel):
+    """Информация о сервисе (корневой эндпоинт)."""
+    service: str
+    version: str
+    status: str
+
+
+class HealthResponse(BaseModel):
+    """Ответ проверки готовности."""
+    status: str = Field(description="healthy — процесс жив")
+    service: str
+    models_loaded: bool = Field(
+        description="Инициализирован ли пайплайн извлечения")
 
 
 class KEError(Exception):

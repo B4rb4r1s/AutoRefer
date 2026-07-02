@@ -5,6 +5,23 @@
 
 ## 2026-07-02
 
+### KWE · Ф2 — OpenAPI/Swagger и README
+- **API-модели с описаниями и примерами** (`kwe_types.py`): ExtractRequest,
+  KeywordOutput, ExtractionOutput + новые BulkResponse, HealthResponse,
+  ServiceInfo; `/config` отдаёт типизированный `ExtractionConfig` (его поля =
+  допустимые ключи `config_overrides`).
+- **`app.py`:** summary/description/tags у всех эндпоинтов; понятные коды —
+  422 (некорректные `config_overrides`), 503 (модели ещё грузятся), 500;
+  общее описание метода в шапке Swagger.
+- **Экспорт спецификации:** `scripts/export_openapi.py` →
+  `modules/KWE/docs/api/kwe.openapi.json` (5 операций; стиль как у KGS).
+- **README переписан:** метод (пайплайн из 6 шагов), быстрый старт
+  (docker 8008 / WSL venv / Python API / CLI), таблицы API и конфигурации,
+  статус опциональных компонентов (слияние 0.95, ML-ранжер off), тесты.
+- **Проверено вживую:** uvicorn на 8008 — `/health` (models_loaded=true),
+  `/docs` 200, `/extract` возвращает термины. Тесты **12/12** (регрессия
+  не менялась; + 4 теста живости `/docs` и полноты схемы).
+
 ### KWE · Ф1 — исправления и чистка (§3 брифа) + бэкенды эмбеддингов
 - **§3.2:** `src/types.py` → `src/kwe_types.py` (затенение stdlib), 21 импорт.
 - **Ленивые импорты** fasttext/lightgbm/joblib: сервис импортируется и работает

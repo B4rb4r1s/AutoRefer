@@ -1,0 +1,670 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KWE — Keyword Extraction API",
+    "description": "Извлечение ключевых терминов из русскоязычных научных текстов.\n\nОсновной метод — **рекурсивный обход дерева синтаксических зависимостей**\n(Stanza) с многофакторным ранжированием кандидатов по четырём признакам:\nTF-IDF, C-value, TextRank, позиционный. Постобработка: дедупликация по леммам\nи опциональное семантическое слияние близких терминов (fastText или\nрусскоязычный BERT — см. `embedding_backend` в конфигурации).\n\nПараметры извлечения можно переопределить на один запрос через\n`config_overrides` (см. `GET /config` — полный список полей и текущие значения).\n",
+    "version": "0.3.0"
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Информация о сервисе",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Готовность сервиса",
+        "description": "Проверка живости; `models_loaded` — инициализирован ли пайплайн извлечения (модели загружаются на старте).",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/extract": {
+      "post": {
+        "tags": [
+          "extraction"
+        ],
+        "summary": "Извлечь ключевые термины из текста",
+        "description": "Извлечение основным методом (обход дерева зависимостей). Параметры на один запрос — `config_overrides` (например `top_k`, `dep_max_depth`, `semantic_merge_threshold`, `use_semantic_merging`).",
+        "operationId": "extract_keywords_extract_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionOutput"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные config_overrides"
+          },
+          "500": {
+            "description": "Ошибка извлечения"
+          },
+          "503": {
+            "description": "Сервис ещё инициализируется"
+          }
+        }
+      }
+    },
+    "/bulk": {
+      "post": {
+        "tags": [
+          "extraction"
+        ],
+        "summary": "Извлечь термины из списка текстов",
+        "description": "Синхронная обработка списка документов тем же пайплайном; порядок результатов соответствует порядку запросов. Для пакетной обработки корпуса из БД планируется отдельный `/batch` (бриф §5).",
+        "operationId": "extract_bulk_bulk_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ExtractRequest"
+                },
+                "type": "array",
+                "title": "Requests"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные config_overrides"
+          },
+          "500": {
+            "description": "Ошибка извлечения"
+          },
+          "503": {
+            "description": "Сервис ещё инициализируется"
+          }
+        }
+      }
+    },
+    "/config": {
+      "get": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Текущая конфигурация извлечения",
+        "description": "Полный `ExtractionConfig`; имена полей — допустимые ключи `config_overrides` в `/extract` и `/bulk`.",
+        "operationId": "get_config_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionConfig"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BulkResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ExtractionOutput"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "Результаты в порядке следования запросов"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "Число обработанных документов"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results",
+          "total"
+        ],
+        "title": "BulkResponse",
+        "description": "Результат пакетного извлечения по списку текстов."
+      },
+      "ExtractRequest": {
+        "properties": {
+          "doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Id",
+            "description": "Идентификатор документа; если не задан — генерируется UUID"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Текст документа (русскоязычный научный текст)"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta",
+            "description": "Произвольные метаданные документа"
+          },
+          "config_overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Overrides",
+            "description": "Переопределения полей ExtractionConfig на один запрос (допустимые ключи и текущие значения — GET /config); например top_k, dep_max_depth, semantic_merge_threshold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "ExtractRequest",
+        "description": "Запрос на извлечение ключевых терминов из одного документа.",
+        "examples": [
+          {
+            "config_overrides": {
+              "top_k": 10
+            },
+            "doc_id": "example_001",
+            "text": "Автоматическое реферирование научных публикаций опирается на извлечение ключевых терминов из дерева синтаксических зависимостей предложения."
+          }
+        ]
+      },
+      "ExtractionConfig": {
+        "properties": {
+          "max_phrase_len": {
+            "type": "integer",
+            "title": "Max Phrase Len",
+            "description": "Maximum phrase length in tokens",
+            "default": 10
+          },
+          "min_phrase_len": {
+            "type": "integer",
+            "title": "Min Phrase Len",
+            "description": "Minimum phrase length",
+            "default": 1
+          },
+          "score_threshold": {
+            "type": "number",
+            "title": "Score Threshold",
+            "description": "Minimum score to keep candidate",
+            "default": 0.1
+          },
+          "stopword_ratio_threshold": {
+            "type": "number",
+            "title": "Stopword Ratio Threshold",
+            "description": "Max stopword ratio in phrase",
+            "default": 0.5
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K",
+            "description": "Return top K results"
+          },
+          "weights": {
+            "$ref": "#/components/schemas/WeightsConfig"
+          },
+          "use_dependency_parsing": {
+            "type": "boolean",
+            "title": "Use Dependency Parsing",
+            "description": "Use dependency parsing",
+            "default": true
+          },
+          "dep_max_depth": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Dep Max Depth",
+            "description": "Max depth for dependency traversal (1-10)",
+            "default": 6
+          },
+          "use_np_chunking": {
+            "type": "boolean",
+            "title": "Use Np Chunking",
+            "description": "Use NP chunking",
+            "default": false
+          },
+          "use_textrank": {
+            "type": "boolean",
+            "title": "Use Textrank",
+            "description": "Use TextRank algorithm",
+            "default": true
+          },
+          "textrank_window_size": {
+            "type": "integer",
+            "title": "Textrank Window Size",
+            "description": "TextRank co-occurrence window",
+            "default": 10
+          },
+          "textrank_damping": {
+            "type": "number",
+            "title": "Textrank Damping",
+            "description": "TextRank damping factor",
+            "default": 0.85
+          },
+          "use_c_value": {
+            "type": "boolean",
+            "title": "Use C Value",
+            "description": "Compute C-value metric",
+            "default": true
+          },
+          "use_semantic_merging": {
+            "type": "boolean",
+            "title": "Use Semantic Merging",
+            "description": "Semantic merge of near-duplicate terms (optional)",
+            "default": true
+          },
+          "embedding_backend": {
+            "type": "string",
+            "enum": [
+              "fasttext",
+              "transformers"
+            ],
+            "title": "Embedding Backend",
+            "description": "Embedding backend for semantic merge",
+            "default": "fasttext"
+          },
+          "embedding_model_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embedding Model Path",
+            "description": "Path to FastText model (fasttext backend)",
+            "default": "./MODELS/cc.ru.300.bin"
+          },
+          "embedding_model_name": {
+            "type": "string",
+            "title": "Embedding Model Name",
+            "description": "HF model name (transformers backend)",
+            "default": "cointegrated/rubert-tiny2"
+          },
+          "semantic_merge_threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Semantic Merge Threshold",
+            "description": "Cosine sim threshold for merging near-duplicate terms (canon 0.95)",
+            "default": 0.95
+          },
+          "use_ml_ranker": {
+            "type": "boolean",
+            "title": "Use Ml Ranker",
+            "description": "ML-based ranking (optional, off by default)",
+            "default": false
+          },
+          "ml_model_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ml Model Path",
+            "description": "Path to trained ML model (optional)",
+            "default": "./MODELS/ml_ranker.pkl"
+          },
+          "corpus_stats_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corpus Stats Path",
+            "description": "Path to corpus statistics",
+            "default": "./MODELS/corpus_stats.json"
+          },
+          "stopwords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stopwords"
+          },
+          "valid_pos_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Valid Pos Patterns"
+          },
+          "use_candidate_validation": {
+            "type": "boolean",
+            "title": "Use Candidate Validation",
+            "description": "Use candidate validation rules",
+            "default": true
+          },
+          "validator_min_token_length": {
+            "type": "integer",
+            "title": "Validator Min Token Length",
+            "description": "Minimum token length (except abbreviations)",
+            "default": 2
+          },
+          "validator_max_consecutive_stopwords": {
+            "type": "integer",
+            "title": "Validator Max Consecutive Stopwords",
+            "description": "Max consecutive stopwords in phrase",
+            "default": 2
+          },
+          "validator_allow_single_adj": {
+            "type": "boolean",
+            "title": "Validator Allow Single Adj",
+            "description": "Allow single adjectives as keywords",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ExtractionConfig",
+        "description": "Main extraction configuration"
+      },
+      "ExtractionOutput": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id",
+            "description": "Идентификатор документа из запроса"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/KeywordOutput"
+            },
+            "type": "array",
+            "title": "Keywords",
+            "description": "Термины, отсортированные по убыванию score"
+          },
+          "processing_meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Processing Meta",
+            "description": "Метаданные обработки: time_seconds, total_candidates, used_models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_id",
+          "keywords",
+          "processing_meta"
+        ],
+        "title": "ExtractionOutput",
+        "description": "Результат извлечения: ранжированный список терминов + метаданные.",
+        "examples": [
+          {
+            "doc_id": "example_001",
+            "keywords": [
+              {
+                "canonical_lemma_form": [
+                  "извлечение",
+                  "ключевой",
+                  "термин"
+                ],
+                "features": {
+                  "c_value": 2.41,
+                  "position": 0.82,
+                  "textrank": 0.098,
+                  "tfidf": 1.95
+                },
+                "normalized_surface_form": "извлечение ключевых терминов",
+                "origin": [
+                  "dep"
+                ],
+                "score": 0.59,
+                "surface_form": "извлечение ключевых терминов",
+                "tokens": []
+              }
+            ],
+            "processing_meta": {
+              "time_seconds": 2.1,
+              "total_candidates": 45,
+              "used_models": {
+                "parser": "stanza-ru"
+              }
+            }
+          }
+        ]
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "healthy — процесс жив"
+          },
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "models_loaded": {
+            "type": "boolean",
+            "title": "Models Loaded",
+            "description": "Инициализирован ли пайплайн извлечения"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "service",
+          "models_loaded"
+        ],
+        "title": "HealthResponse",
+        "description": "Ответ проверки готовности."
+      },
+      "KeywordOutput": {
+        "properties": {
+          "surface_form": {
+            "type": "string",
+            "title": "Surface Form",
+            "description": "Поверхностная форма термина, как в тексте"
+          },
+          "normalized_surface_form": {
+            "type": "string",
+            "title": "Normalized Surface Form",
+            "description": "Нормализованная поверхностная форма"
+          },
+          "canonical_lemma_form": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Canonical Lemma Form",
+            "description": "Леммы токенов термина (ключ дедупликации)"
+          },
+          "tokens": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Tokens",
+            "description": "Токены термина: text, lemma, pos (UPOS), start, end"
+          },
+          "origin": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Origin",
+            "description": "Источники кандидата: dep (обход дерева), single, chunk, ngram"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "Итоговая оценка ранжирования в [0, 1] (взвешенная сумма признаков)"
+          },
+          "features": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Features",
+            "description": "Значения признаков: tf, tfidf, c_value, textrank, position и их нормализации *_norm"
+          }
+        },
+        "type": "object",
+        "required": [
+          "surface_form",
+          "normalized_surface_form",
+          "canonical_lemma_form",
+          "tokens",
+          "origin",
+          "score",
+          "features"
+        ],
+        "title": "KeywordOutput",
+        "description": "Один извлечённый термин ранжированного списка."
+      },
+      "ServiceInfo": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "version",
+          "status"
+        ],
+        "title": "ServiceInfo",
+        "description": "Информация о сервисе (корневой эндпоинт)."
+      },
+      "WeightsConfig": {
+        "properties": {
+          "tfidf": {
+            "type": "number",
+            "title": "Tfidf",
+            "default": 0.3
+          },
+          "c_value": {
+            "type": "number",
+            "title": "C Value",
+            "default": 0.25
+          },
+          "textrank": {
+            "type": "number",
+            "title": "Textrank",
+            "default": 0.2
+          },
+          "position": {
+            "type": "number",
+            "title": "Position",
+            "default": 0.15
+          },
+          "pos_pattern": {
+            "type": "number",
+            "title": "Pos Pattern",
+            "default": 0.0
+          },
+          "length_penalty": {
+            "type": "number",
+            "title": "Length Penalty",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "WeightsConfig",
+        "description": "Веса признаков ранжирования.\n\nКАНОН (Ф2.2): четыре признака — TF-IDF, C-value, TextRank, позиционный.\n`pos_pattern` и `length_penalty` НЕ входят в канонический 4-признаковый\nконфиг и по умолчанию ОБНУЛЕНЫ (опциональные, off): pos_pattern фактически\nне вычисляется (даёт константу), а length_penalty искажал ранжирование в\nпользу коротких фраз. Оставлены полями (а не удалены), чтобы не ломать\nrule_based.py и дать возможность включить их экспериментально."
+      }
+    }
+  }
+}
