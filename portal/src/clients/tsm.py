@@ -1,0 +1,73 @@
+"""tsm.py — клиент TSM (tsm:8020): калибровка и перечень профилей.
+
+Контракт — modules/TSM/docs/api/tsm.openapi.json:
+- ``POST /calibrate`` — калибровка на парах «оригинал–авторский реферат»
+  (выборка по source/tag внутри TSM) → {profile_id, corpus_size,
+  outliers_removed, method, normality_p};
+- ``GET /profiles`` → [ProfileSummary]; ``GET /profiles/{id}`` → полный профиль.
+
+Диагностику ``/diagnose`` portal НЕ зовёт — её зовёт KGS внутри цикла
+(бриф §2). Параметры калибровки передаются словарём КАК ЕСТЬ: владелец
+контракта — TSM, portal поля не дублирует и не валидирует.
+"""
+
+from __future__ import annotations
+
+from .base import BaseHttpClient
+
+
+class HttpTSMClient(BaseHttpClient):
+    service = "TSM"
+
+    def health(self) -> dict:
+        return self._get("/health")
+
+    def profiles(self) -> list[dict]:
+        return self._get("/profiles")
+
+    def profile(self, profile_id: str) -> dict:
+        return self._get(f"/profiles/{profile_id}")
+
+    def calibrate(self, params: dict) -> dict:
+        """Запуск калибровки; вызов синхронный и ДОЛГИЙ (BERTScore по корпусу).
+
+        Вызывать только из фоновой задачи с большим таймаутом клиента.
+        """
+        return self._post("/calibrate", params)
+
+
+class DummyTSMClient:
+    """Заглушка TSM: один готовый профиль, «мгновенная» калибровка."""
+
+    _PROFILE = {
+        "profile_id": "dummy-profile",
+        "label": "заглушка портала",
+        "created_at": "2026-01-01T00:00:00",
+        "encoder": "dummy",
+        "corpus_size": 42,
+    }
+
+    def health(self) -> dict:
+        return {"status": "ok", "profiles_count": 1, "db": "off"}
+
+    def profiles(self) -> list[dict]:
+        return [dict(self._PROFILE)]
+
+    def profile(self, profile_id: str) -> dict:
+        return dict(self._PROFILE, profile_id=profile_id)
+
+    def calibrate(self, params: dict) -> dict:
+        return {
+            "profile_id": "dummy-profile",
+            "corpus_size": 42,
+            "outliers_removed": 0,
+            "method": "dummy",
+            "normality_p": {},
+        }
+
+
+def build_tsm_client(settings, transport=None):
+    """Фабрика по настройкам: заглушка при PORTAL_TSM_DUMMY, иначе HTTP."""
+    if settings.tsm_dummy:
+        return DummyTSMClient()
+    return HttpTSMClient(settings.tsm_url, settings.tsm_timeout_s, transport)

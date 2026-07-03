@@ -1,0 +1,195 @@
+"""test_contracts.py — контрактные тесты каркаса Ф0 портала.
+
+Запуск (WSL, venv .auref; работает и как plain-скрипт, и под pytest):
+    ./.auref/bin/python portal/tests/test_contracts.py
+
+Проверяет: /health, состав OpenAPI, индикаторы на заглушках, справочники-прокси,
+валидацию RunRequest/RunConfig, 501-заглушки фаз Ф1/Ф3/Ф4, 503 без DB_DSN,
+отдачу заглавной страницы. Сервисы и БД не нужны.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+# Изолируем окружение ДО импорта config/app: клиенты-заглушки, БД не настроена.
+os.environ["PORTAL_KWE_DUMMY"] = "true"
+os.environ["PORTAL_KGS_DUMMY"] = "true"
+os.environ["PORTAL_TSM_DUMMY"] = "true"
+os.environ.pop("DB_DSN", None)
+os.environ.pop("PORTAL_DB_DSN", None)
+
+_PORTAL_ROOT = Path(__file__).resolve().parents[1]  # portal/
+if str(_PORTAL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PORTAL_ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
+
+from src.api import app  # noqa: E402
+from src.schemas import RunConfig, RunRequest, Theta0  # noqa: E402
+
+client = TestClient(app)
+
+EXPECTED_PATHS = {
+    "/health",
+    "/api/services",
+    "/api/publications",
+    "/api/runs",
+    "/api/runs/{run_id}",
+    "/api/runs/{run_id}/cancel",
+    "/api/experiments",
+    "/api/calibrations",
+    "/api/kwe/methods",
+    "/api/kgs/models",
+    "/api/kgs/registries",
+    "/api/kgs/load_model",
+    "/api/profiles",
+    "/api/profiles/{profile_id}",
+}
+
+_CONFIG = {"profile_id": "dummy-profile"}
+
+
+def test_health():
+    resp = client.get("/health")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert data["db"] == "not_configured"
+    assert data["version"].startswith("0.1.0")
+
+
+def test_openapi_paths():
+    resp = client.get("/openapi.json")
+    assert resp.status_code == 200
+    paths = set(resp.json()["paths"])
+    missing = EXPECTED_PATHS - paths
+    assert not missing, f"в OpenAPI нет путей: {missing}"
+
+
+def test_services_dummy():
+    resp = client.get("/api/services")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    for svc in ("kwe", "kgs", "tsm"):
+        assert data[svc]["status"] == "dummy", data[svc]
+    assert data["db"]["status"] == "not_configured", data["db"]
+
+
+def test_reference_proxies_dummy():
+    methods = client.get("/api/kwe/methods")
+    assert methods.status_code == 200
+    assert methods.json()["methods"][0]["name"] == "dep_tree"
+
+    models = client.get("/api/kgs/models")
+    assert models.status_code == 200
+    assert "dummy-model" in models.json()["models"]
+
+    registries = client.get("/api/kgs/registries")
+    assert registries.status_code == 200
+    body = registries.json()
+    assert body["instructions"] and body["formats"]
+
+    load = client.post("/api/kgs/load_model", json={"model": "dummy-model"})
+    assert load.status_code == 200
+
+    profiles = client.get("/api/profiles")
+    assert profiles.status_code == 200
+    assert profiles.json()[0]["profile_id"] == "dummy-profile"
+
+    profile = client.get("/api/profiles/p1")
+    assert profile.status_code == 200
+    assert profile.json()["profile_id"] == "p1"
+
+
+def test_run_request_validation():
+    # Валидный: text без publication_id.
+    RunRequest(text="т" * 10, config=RunConfig(**_CONFIG))
+    # Валидный: publication_id без text.
+    RunRequest(publication_id=1, config=RunConfig(**_CONFIG))
+    # Невалидные: оба источника, ни одного, пустой text.
+    for kwargs in (
+        {"text": "т", "publication_id": 1},
+        {},
+        {"text": "   "},
+    ):
+        try:
+            RunRequest(config=RunConfig(**_CONFIG), **kwargs)
+        except ValidationError:
+            pass
+        else:
+            raise AssertionError(f"ожидалась ошибка валидации: {kwargs}")
+
+
+def test_run_config_defaults_and_preset():
+    cfg = RunConfig(**_CONFIG)
+    # Дефолт — E4-подобный (как у KGS): КС + обратная связь, без ревизии.
+    assert cfg.use_keywords and cfg.use_feedback and not cfg.revise
+    assert cfg.terms.method == "dep_tree" and cfg.terms.top_k == 15
+    RunConfig(preset="E2", **_CONFIG)
+    try:
+        RunConfig(preset="E9", **_CONFIG)
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("preset=E9 должен отвергаться")
+
+
+def test_theta0_payload():
+    assert Theta0().to_payload() is None
+    payload = Theta0(k=10, temperature=0.5).to_payload()
+    assert payload == {"k": 10, "temperature": 0.5}
+
+
+def test_stubs_501():
+    run = client.post("/api/runs", json={
+        "text": "текст для реферирования", "config": _CONFIG})
+    assert run.status_code == 501, run.text
+
+    cancel = client.post("/api/runs/1/cancel")
+    assert cancel.status_code == 501
+
+    exp = client.post("/api/experiments", json={"config": _CONFIG})
+    assert exp.status_code == 501, exp.text
+
+    cal = client.post("/api/calibrations", json={"source": "480"})
+    assert cal.status_code == 501, cal.text
+
+
+def test_invalid_run_request_422():
+    resp = client.post("/api/runs", json={"config": _CONFIG})  # нет источника
+    assert resp.status_code == 422, resp.text
+
+
+def test_db_endpoints_503_without_dsn():
+    for url in ("/api/publications", "/api/runs", "/api/runs/1"):
+        resp = client.get(url)
+        assert resp.status_code == 503, f"{url}: {resp.status_code}"
+        assert "DB_DSN" in resp.json()["detail"]
+
+
+def test_index_served():
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "AutoRefer Portal" in resp.text
+
+
+def main() -> int:
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    failed = 0
+    for test in tests:
+        try:
+            test()
+            print(f"PASS  {test.__name__}")
+        except Exception as exc:                       # noqa: BLE001
+            failed += 1
+            print(f"FAIL  {test.__name__}: {exc}")
+    print(f"\n{len(tests) - failed}/{len(tests)} PASS")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

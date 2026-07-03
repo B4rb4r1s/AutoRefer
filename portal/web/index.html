@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal</title>
+<style>
+  :root { color-scheme: light dark;
+          --ok:#2e9e44; --bad:#c9403a; --warn:#c98a1e; --mut:#8a8f98;
+          --border:#88888866; }
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 60rem;
+         color: CanvasText; background: Canvas; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; } h1 small { color: var(--mut); font-weight: normal; }
+  .services { display: flex; gap: .75rem; flex-wrap: wrap; margin: 1rem 0; }
+  .svc { border: 1px solid var(--border); border-radius: 8px; padding: .6rem .9rem;
+         min-width: 10rem; }
+  .svc b { text-transform: uppercase; font-size: .85rem; letter-spacing: .04em; }
+  .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%;
+         margin-right: .4rem; background: var(--mut); }
+  .ok .dot { background: var(--ok); } .unavailable .dot, .error .dot { background: var(--bad); }
+  .dummy .dot, .not_configured .dot { background: var(--warn); }
+  .detail { color: var(--mut); font-size: .8rem; margin-top: .25rem;
+            max-width: 14rem; overflow-wrap: break-word; }
+  .note { color: var(--mut); border-left: 3px solid var(--border); padding-left: .75rem; }
+</style>
+</head>
+<body>
+<h1>AutoRefer Portal <small id="version"></small></h1>
+<p>Оркестратор сквозного сценария: текст → KWE (термины) → KGS (реферат; внутри
+зовёт TSM за диагнозом) → сохранение в БД.</p>
+
+<div class="services" id="services"></div>
+
+<p class="note">Каркас Ф0: индикаторы доступности и контракт API
+(<a href="/docs">swagger</a>). Операторский интерфейс с настройками запуска —
+фаза Ф2.</p>
+
+<script>
+const NAMES = { kwe: "KWE", kgs: "KGS", tsm: "TSM", db: "БД" };
+
+async function refresh() {
+  let data;
+  try {
+    const resp = await fetch("/api/services");
+    data = await resp.json();
+  } catch (e) {
+    document.getElementById("services").innerHTML =
+      '<div class="svc error"><span class="dot"></span>портал недоступен</div>';
+    return;
+  }
+  document.getElementById("services").innerHTML = Object.keys(NAMES).map(key => {
+    const s = data[key] || { status: "error" };
+    const extra = s.latency_ms != null ? ` · ${s.latency_ms} мс` : "";
+    const detail = s.detail ? `<div class="detail">${s.detail}</div>` : "";
+    return `<div class="svc ${s.status}"><span class="dot"></span><b>${NAMES[key]}</b>
+      <div>${s.status}${extra}</div>${detail}</div>`;
+  }).join("");
+}
+
+fetch("/health").then(r => r.json())
+  .then(h => document.getElementById("version").textContent = h.version)
+  .catch(() => {});
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

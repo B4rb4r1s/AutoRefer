@@ -55,6 +55,9 @@ results/runs/
 results/figures/
 results/tables/
 
+# --- Portal: CSV-выгрузки экспериментов (runtime; не версионируем) ---
+portal/results/
+
 # --- KGS: экспорт траекторий итераций (runtime; не версионируем) ---
 modules/KGS/runs/
 # Веса Ollama (bind-mount из docker-compose) — GGUF-блобы, вне VCS.

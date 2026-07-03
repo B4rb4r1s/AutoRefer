@@ -1,0 +1,257 @@
+"""api.py — FastAPI портала: оркестрация, история, справочники, индикаторы.
+
+Статус Ф0 (каркас и клиенты): рабочие ``/health``, ``/api/services``,
+чтение публикаций и истории прогонов из БД, справочники-прокси
+(KWE методы, KGS модели/реестры, TSM профили); запуски —
+``POST /api/runs`` (Ф1), ``/api/experiments`` (Ф3), ``/api/calibrations``
+(Ф4) — отвечают 501 до своих фаз. Контракт зафиксирован целиком.
+
+Соглашения об ошибках: недоступный сосед → 502 (UpstreamError), проблемы
+БД → 503 (psycopg.Error или отсутствие DB_DSN).
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
+from typing import Optional
+
+import psycopg
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .clients import (UpstreamError, build_kgs_client, build_kwe_client,
+                      build_tsm_client)
+from .config import settings
+from .db import PortalDB, run_row_to_info
+from .health import check_services
+from .schemas import (CalibrationRequest, ExperimentRequest, HealthResponse,
+                      LoadModelRequest, PublicationList, RunAccepted, RunInfo,
+                      RunList, RunRequest, ServicesResponse)
+
+logger = logging.getLogger("portal")
+
+VERSION = "0.1.0-phase0"
+
+_WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+
+kwe_client = build_kwe_client(settings)
+kgs_client = build_kgs_client(settings)
+tsm_client = build_tsm_client(settings)
+
+
+@contextmanager
+def _db():
+    """Соединение с общей БД на время запроса; 503 без настроенного DSN."""
+    if not settings.db_dsn:
+        raise HTTPException(
+            status_code=503,
+            detail="DB_DSN не задан — операции с БД недоступны (строгий режим)")
+    db = PortalDB(settings.db_dsn)
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if settings.db_dsn:
+        try:
+            db = PortalDB(settings.db_dsn)
+            db.ensure_schema()
+            interrupted = db.mark_interrupted()
+            db.close()
+            if interrupted:
+                logger.warning(
+                    "Помечено interrupted после перезапуска: %d", interrupted)
+            logger.info("Схема portal_runs готова (DSN настроен)")
+        except Exception as exc:                       # noqa: BLE001
+            logger.warning("БД недоступна на старте: %s", exc)
+    else:
+        logger.warning("DB_DSN не задан — портал работает без БД")
+    yield
+
+
+app = FastAPI(
+    title="AutoRefer Portal",
+    description=(
+        "Оркестратор и главное приложение AutoRefer: сквозной сценарий "
+        "текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; "
+        "эксперименты над выборкой корпуса; управление калибровкой TSM. "
+        "Portal не считает метрики и не грузит модели."
+    ),
+    version=VERSION,
+    lifespan=lifespan,
+)
+
+
+@app.exception_handler(UpstreamError)
+async def _upstream_error(request, exc: UpstreamError):
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+
+@app.exception_handler(psycopg.Error)
+async def _db_error(request, exc: psycopg.Error):
+    return JSONResponse(
+        status_code=503, content={"detail": f"БД недоступна: {exc}"})
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Здоровье и индикаторы (§7)
+# ────────────────────────────────────────────────────────────────────────
+
+@app.get("/health", response_model=HealthResponse, tags=["health"],
+         summary="Живость портала (быстрая, без опроса соседей)")
+def health() -> HealthResponse:
+    return HealthResponse(
+        status="ok", version=VERSION,
+        db="configured" if settings.db_dsn else "not_configured")
+
+
+@app.get("/api/services", response_model=ServicesResponse, tags=["health"],
+         summary="Индикаторы доступности KWE/KGS/TSM и БД")
+def services() -> ServicesResponse:
+    return ServicesResponse(**check_services(settings))
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Корпус (§8)
+# ────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/publications", response_model=PublicationList, tags=["corpus"],
+         summary="Лёгкий список публикаций для выбора подвыборки")
+def publications(
+    source: Optional[str] = Query(
+        default=None,
+        description="publications.source; по умолчанию целевой корпус "
+                    "(480), пустая строка — без фильтра"),
+    tag: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+) -> PublicationList:
+    if source is None:
+        source = settings.default_source
+    source_filter = source or None          # "" → все источники
+    with _db() as db:
+        total = db.count_publications_filtered(source=source_filter, tag=tag)
+        items = db.list_publications(
+            source=source_filter, tag=tag, limit=limit, offset=offset)
+    return PublicationList(total=total, items=items)
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Прогоны: история (Ф0) и запуск (Ф1 → 501)
+# ────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/runs", response_model=RunList, tags=["runs"],
+         summary="История прогонов из БД")
+def list_runs(
+    kind: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    parent_id: Optional[int] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> RunList:
+    with _db() as db:
+        total, rows = db.list_runs(
+            kind=kind, status=status, parent_id=parent_id,
+            limit=limit, offset=offset)
+    return RunList(total=total, items=[run_row_to_info(r) for r in rows])
+
+
+@app.get("/api/runs/{run_id}", response_model=RunInfo, tags=["runs"],
+         summary="Состояние и результат прогона")
+def get_run(run_id: int) -> RunInfo:
+    with _db() as db:
+        row = db.get_run(run_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Прогон {run_id} не найден")
+    return RunInfo(**run_row_to_info(row))
+
+
+@app.post("/api/runs", response_model=RunAccepted, status_code=202,
+          tags=["runs"], summary="Одиночный прогон сквозного сценария (Ф1)")
+def create_run(request: RunRequest) -> RunAccepted:
+    raise HTTPException(
+        status_code=501,
+        detail="Сквозной сценарий — фаза Ф1 (контракт зафиксирован в Ф0)")
+
+
+@app.post("/api/runs/{run_id}/cancel", tags=["runs"],
+          summary="Мягкая отмена прогона (Ф1)")
+def cancel_run(run_id: int):
+    raise HTTPException(status_code=501, detail="Отмена — фаза Ф1")
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Эксперименты (§5 → Ф3) и калибровка (§6 → Ф4)
+# ────────────────────────────────────────────────────────────────────────
+
+@app.post("/api/experiments", response_model=RunAccepted, status_code=202,
+          tags=["experiments"],
+          summary="Пакетный запуск конфигурации над выборкой (Ф3)")
+def create_experiment(request: ExperimentRequest) -> RunAccepted:
+    raise HTTPException(status_code=501, detail="Эксперименты — фаза Ф3")
+
+
+@app.post("/api/calibrations", response_model=RunAccepted, status_code=202,
+          tags=["calibration"],
+          summary="Запуск калибровки через TSM /calibrate (Ф4)")
+def create_calibration(request: CalibrationRequest) -> RunAccepted:
+    raise HTTPException(status_code=501, detail="Калибровка — фаза Ф4")
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Справочники-прокси (portal не считает и не грузит — только показывает)
+# ────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/kwe/methods", tags=["reference"],
+         summary="Методы извлечения KWE (прокси GET /methods)")
+def kwe_methods():
+    return kwe_client.methods()
+
+
+@app.get("/api/kgs/models", tags=["reference"],
+         summary="Модели генерации KGS (прокси GET /models)")
+def kgs_models(backend: Optional[str] = Query(default=None)):
+    return kgs_client.models(backend)
+
+
+@app.get("/api/kgs/registries", tags=["reference"],
+         summary="Реестры инструкций ι и форматов f KGS")
+def kgs_registries():
+    return kgs_client.registries()
+
+
+@app.post("/api/kgs/load_model", tags=["reference"],
+          summary="Загрузка модели в KGS (portal сам модели не грузит)")
+def kgs_load_model(request: LoadModelRequest):
+    return kgs_client.load_model(request.model, request.backend)
+
+
+@app.get("/api/profiles", tags=["reference"],
+         summary="Калибровочные профили TSM (прокси GET /profiles)")
+def tsm_profiles():
+    return tsm_client.profiles()
+
+
+@app.get("/api/profiles/{profile_id}", tags=["reference"],
+         summary="Полный профиль TSM")
+def tsm_profile(profile_id: str):
+    return tsm_client.profile(profile_id)
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Операторский интерфейс (Ф2; в Ф0 — заглавная страница с индикаторами)
+# ────────────────────────────────────────────────────────────────────────
+
+if _WEB_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(_WEB_DIR)), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(_WEB_DIR / "index.html")

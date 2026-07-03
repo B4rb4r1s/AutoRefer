@@ -5,6 +5,39 @@
 
 ## 2026-07-03
 
+### Portal · Ф0 — каркас и клиенты (Gate: план согласован)
+- **Решения Gate:** JSON API (FastAPI) + статический vanilla JS в `web/`;
+  код в **`portal/` в корне** (не modules/); БД **строго по `DB_DSN`**
+  (без remote-first авторежима data/db.py). Порт портала **8080**; канон
+  KWE — **8008** (в брифе `kwe:8000` — устарело).
+- **Создан `portal/`**: `src/config.py` (pydantic-settings: KWE/KGS/TSM_URL,
+  DB_DSN, таймауты под долгие вызовы, PORTAL_*_DUMMY), `src/schemas.py`
+  (контракт: `RunConfig` — три флага режима с именами KGS, use_feedback=false
+  = однопроходная; preset E1–E5 — только метка провенанса; θ0 — зеркало KGS
+  Theta; калибровка — свободный объект, владелец TSM), `src/clients/`
+  (тонкие httpx-клиенты KWE/KGS/TSM по их openapi + Dummy-заглушки + фабрики;
+  в KGS передаются явные флаги, mode не шлём), `src/db.py` (data/db.py вверх
+  по дереву + `PortalDB`: строгий DSN, `ensure_schema` из файла миграции,
+  CRUD portal_runs, `mark_interrupted` на старте), `src/health.py` (пинг
+  /health + SELECT 1), `src/api.py` (рабочие: /health, /api/services,
+  /api/publications, /api/runs GET, справочники-прокси KWE/KGS/TSM; 501 до
+  фаз: POST /api/runs (Ф1), /api/experiments (Ф3), /api/calibrations (Ф4);
+  UpstreamError→502, psycopg.Error→503), `web/index.html` (индикаторы).
+- **Миграция `data/migrations/2026_07_portal_runs.sql`** — единая таблица
+  прогонов (single | experiment | experiment_item | calibration; parent_id,
+  config/result/progress JSONB, статусы включая interrupted; идемпотентна,
+  применяется порталом на старте). **`data/db.py`:** аддитивный
+  `list_publications` (лёгкий список без полных текстов, has_clean /
+  has_author_abstract) для выбора подвыборки.
+- **Тесты:** `test_contracts.py` (TestClient на заглушках: OpenAPI, индикаторы,
+  прокси, валидация RunRequest/RunConfig, 501/422/503), `test_clients.py`
+  (httpx.MockTransport: состав payload, отбрасывание None, разбор ответов и
+  ошибок), `test_db_runs.py` (живой CRUD-цикл portal_runs против локального
+  postgres; SKIP без БД; чистит за собой). Инфраструктура: `Dockerfile`
+  (лёгкий, контекст = корень), `requirements.txt` (пины как KGS/TSM),
+  `scripts/export_openapi.py`, README, launch-конфиг `portal-dummy`,
+  `.gitignore` + `portal/results/`.
+
 ### KWE · Ф5 — оценка методов извлечения (§6 брифа) — ФИНАЛ брифа
 - **`src/evaluation/`**: `matching.py` (режимы **exact / lemma / partial**,
   жадное 1:1 сопоставление; перенос FuzzyMatcher из KWE-evaluation, леммы —
