@@ -169,6 +169,168 @@
         }
       }
     },
+    "/batch": {
+      "get": {
+        "tags": [
+          "batch"
+        ],
+        "summary": "Список задач пакетной обработки",
+        "description": "Задачи текущего процесса (история не переживает рестарт сервиса).",
+        "operationId": "list_batches_batch_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "batch"
+        ],
+        "summary": "Запустить пакетную обработку выборки из БД",
+        "description": "Прогон методов над публикациями из общей БД (фильтры `source`/`tag`, целевой корпус — source='480') с записью терминов в `publication_keywords` по методам. Выполняется в фоне; статус — `GET /batch/{task_id}`. Метод dep_tree требует инициализированного сервиса.",
+        "operationId": "start_batch_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchStartResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Метод недоступен (нет зависимости)"
+          },
+          "404": {
+            "description": "Неизвестный метод"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/batch/{task_id}": {
+      "get": {
+        "tags": [
+          "batch"
+        ],
+        "summary": "Статус и прогресс задачи",
+        "operationId": "batch_status_batch__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Задача не найдена"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/batch/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "batch"
+        ],
+        "summary": "Отменить задачу",
+        "description": "Мягкая отмена: поток остановится на границе публикации; уже записанные термины остаются в БД.",
+        "operationId": "cancel_batch_batch__task_id__cancel_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Задача не найдена"
+          },
+          "409": {
+            "description": "Задача уже завершена"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/config": {
       "get": {
         "tags": [
@@ -194,6 +356,309 @@
   },
   "components": {
     "schemas": {
+      "BatchListResponse": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/BatchStatus"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "title": "BatchListResponse",
+        "description": "Список задач пакетной обработки (в памяти процесса)."
+      },
+      "BatchRequest": {
+        "properties": {
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Methods",
+            "description": "Методы извлечения (перечень — GET /methods)",
+            "default": [
+              "dep_tree"
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Фильтр publications.source; целевой корпус — '480'",
+            "default": "480"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Фильтр publications.tag"
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K",
+            "description": "Терминов на публикацию",
+            "default": 20
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params",
+            "description": "Параметры метода (для dep_tree — переопределения ExtractionConfig)"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "title": "Overwrite",
+            "description": "Перезаписывать уже извлечённые термины метода; иначе публикации с существующими терминами пропускаются",
+            "default": false
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit",
+            "description": "Подвыборка: обработать только первые N публикаций"
+          },
+          "dsn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dsn",
+            "description": "Явный DSN PostgreSQL (уважается строго); по умолчанию — авторежим data/db.py (удалённая БД, при недоступности локальная)"
+          }
+        },
+        "type": "object",
+        "title": "BatchRequest",
+        "description": "Запуск пакетной обработки выборки корпуса из БД (бриф §5).",
+        "examples": [
+          {
+            "limit": 5,
+            "methods": [
+              "dep_tree",
+              "yake"
+            ],
+            "source": "480",
+            "top_k": 20
+          }
+        ]
+      },
+      "BatchStartResponse": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "status"
+        ],
+        "title": "BatchStartResponse",
+        "description": "Ответ на запуск пакетной задачи."
+      },
+      "BatchStatus": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "pending | running | done | failed | cancelled"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "title": "Overwrite",
+            "default": false
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "План: публикаций × методов"
+          },
+          "processed": {
+            "type": "integer",
+            "title": "Processed",
+            "description": "Успешно обработано и записано"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "description": "Пропущено (уже есть термины / пустой текст)"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "description": "Ошибок извлечения (пропущены)"
+          },
+          "methods_done": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods Done"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current",
+            "description": "Текущая позиция: method, publication_id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "status",
+          "methods",
+          "total",
+          "processed",
+          "skipped",
+          "failed"
+        ],
+        "title": "BatchStatus",
+        "description": "Статус задачи пакетной обработки."
+      },
       "BulkResponse": {
         "properties": {
           "results": {
@@ -579,6 +1044,19 @@
           }
         ]
       },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -807,6 +1285,39 @@
         ],
         "title": "ServiceInfo",
         "description": "Информация о сервисе (корневой эндпоинт)."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       },
       "WeightsConfig": {
         "properties": {

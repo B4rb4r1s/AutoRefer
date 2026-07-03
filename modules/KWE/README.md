@@ -75,6 +75,8 @@ Swagger UI — `http://localhost:8008/docs`; спецификация —
 | `POST /extract` | Извлечь термины: `method` (по умолчанию `dep_tree`), `top_k`, `params` |
 | `GET /methods` | Перечень методов извлечения, их доступность и параметры |
 | `POST /bulk` | `/extract` для списка текстов (синхронно; метод — на каждый запрос) |
+| `POST /batch` | Пакетная обработка выборки из БД в фоне; возвращает `task_id` |
+| `GET /batch/{id}` | Статус и прогресс задачи (`GET /batch` — список, `…/cancel` — отмена) |
 | `GET /config` | Конфигурация основного метода = допустимые ключи `params` для dep_tree |
 | `GET /health` | Готовность (`models_loaded`) |
 | `GET /` | Версия сервиса |
@@ -118,8 +120,34 @@ curl -X POST http://localhost:8008/extract \
 `dep_tree` — это признаки ранжирования кандидатов; `tfidf`/`textrank` из
 таблицы — самостоятельные алгоритмы извлечения для сравнения.
 
-Планируемое развитие API (бриф, фазы 4–5): `POST /batch` (пакетная
-обработка корпуса из БД), эндпоинты оценки методов (F1@k, MAP, Coverage).
+Планируемое развитие API (бриф, фаза 5): эндпоинты оценки методов
+(F1@k, MAP, Coverage) против авторских ключевых слов.
+
+## Пакетная обработка корпуса из БД
+
+`POST /batch` прогоняет выбранные методы над выборкой `publications`
+(фильтры `source`/`tag`; целевой корпус — `source='480'`) и пишет термины
+в `publication_keywords` (source='extracted', вес = оценка) с привязкой к
+методу (`extraction_methods.name` = имя метода реестра). Выполняется в
+фоновом потоке; прогресс — `GET /batch/{task_id}`.
+
+```bash
+# Пробный прогон на 5 публикациях двумя методами
+curl -X POST http://localhost:8008/batch -H "Content-Type: application/json" \
+  -d '{"methods": ["dep_tree", "yake"], "source": "480", "top_k": 20, "limit": 5}'
+# → {"task_id": "…", "status": "pending"}
+curl http://localhost:8008/batch/<task_id>   # прогресс: processed/skipped/failed
+```
+
+Поведение: публикации с уже извлечёнными терминами метода пропускаются
+(`overwrite: true` — перезапись); пустые тексты и ошибки извлечения
+пропускаются со счётчиком; отмена — `POST /batch/{id}/cancel` (мягкая,
+на границе публикации). Статусы задач живут в памяти процесса.
+
+**БД:** доступ через общий слой `data/db.py` (поиск каталога `data/` вверх
+по дереву — `src/db.py`). Явно переданный `dsn` уважается строго; без него —
+авторежим (удалённая исследовательская БД, при недоступности — локальная).
+CLI-альтернатива — `scripts/batch_extract.py`.
 
 ## Конфигурация
 
@@ -178,6 +206,8 @@ modules/KWE/
     config.py           # ExtractionConfig (канонические дефолты)
     kwe_types.py        # структуры данных и API-модели
     extractors/         # единый интерфейс методов: base, dep_tree, baselines
+    batch.py            # пакетная обработка из БД (фоновые задачи)
+    db.py               # доступ к общей БД (реэкспорт data/db.py)
     preprocess/         # razdel-токенизация
     linguistics/        # pymorphy3, Stanza, NP-chunker
     candidates/         # генерация (обход дерева) и валидация кандидатов
@@ -192,9 +222,3 @@ modules/KWE/
   docs/                 # plan.md, api/kwe.openapi.json
 ```
 
-## База данных
-
-Пакетная запись извлечённых терминов в общую PostgreSQL
-(`publication_keywords` + `extraction_methods`) — `scripts/batch_extract.py`;
-доступ через `data/db.py` (см. `data/README.md`). Полноценный `/batch`
-по корпусу `source='480'` — фаза 4 брифа.

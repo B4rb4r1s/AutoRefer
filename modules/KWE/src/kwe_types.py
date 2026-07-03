@@ -179,6 +179,74 @@ class MethodsResponse(BaseModel):
     default: str = Field(description="Имя метода по умолчанию")
 
 
+class BatchRequest(BaseModel):
+    """Запуск пакетной обработки выборки корпуса из БД (бриф §5)."""
+    methods: List[str] = Field(
+        default=["dep_tree"], min_length=1,
+        description="Методы извлечения (перечень — GET /methods)")
+    source: Optional[str] = Field(
+        default="480",
+        description="Фильтр publications.source; целевой корпус — '480'")
+    tag: Optional[str] = Field(default=None, description="Фильтр publications.tag")
+    top_k: Optional[int] = Field(
+        default=20, ge=1, description="Терминов на публикацию")
+    params: Optional[Dict] = Field(
+        default=None, description="Параметры метода (для dep_tree — "
+                                  "переопределения ExtractionConfig)")
+    overwrite: bool = Field(
+        default=False,
+        description="Перезаписывать уже извлечённые термины метода; иначе "
+                    "публикации с существующими терминами пропускаются")
+    limit: Optional[int] = Field(
+        default=None, ge=1,
+        description="Подвыборка: обработать только первые N публикаций")
+    dsn: Optional[str] = Field(
+        default=None,
+        description="Явный DSN PostgreSQL (уважается строго); по умолчанию — "
+                    "авторежим data/db.py (удалённая БД, при недоступности "
+                    "локальная)")
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "methods": ["dep_tree", "yake"],
+        "source": "480",
+        "top_k": 20,
+        "limit": 5,
+    }]})
+
+
+class BatchStatus(BaseModel):
+    """Статус задачи пакетной обработки."""
+    task_id: str
+    status: str = Field(description="pending | running | done | failed | cancelled")
+    methods: List[str]
+    source: Optional[str] = None
+    tag: Optional[str] = None
+    top_k: Optional[int] = None
+    overwrite: bool = False
+    limit: Optional[int] = None
+    total: int = Field(description="План: публикаций × методов")
+    processed: int = Field(description="Успешно обработано и записано")
+    skipped: int = Field(description="Пропущено (уже есть термины / пустой текст)")
+    failed: int = Field(description="Ошибок извлечения (пропущены)")
+    methods_done: List[str] = Field(default_factory=list)
+    current: Optional[Dict] = Field(
+        default=None, description="Текущая позиция: method, publication_id")
+    error: Optional[str] = None
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+
+
+class BatchStartResponse(BaseModel):
+    """Ответ на запуск пакетной задачи."""
+    task_id: str
+    status: str
+
+
+class BatchListResponse(BaseModel):
+    """Список задач пакетной обработки (в памяти процесса)."""
+    tasks: List[BatchStatus]
+
+
 class ServiceInfo(BaseModel):
     """Информация о сервисе (корневой эндпоинт)."""
     service: str

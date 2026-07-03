@@ -12,8 +12,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import ValidationError
 
 from . import __version__
+from .batch import BatchRunner
 from .extractors import DEFAULT_METHOD, MethodUnavailableError, build_registry
 from .kwe_types import (
+    BatchListResponse,
+    BatchRequest,
+    BatchStartResponse,
+    BatchStatus,
     BulkResponse,
     ExtractRequest,
     ExtractionOutput,
@@ -75,6 +80,24 @@ def _service() -> KeywordExtractionService:
 # Реестр методов извлечения (бриф §4); dep_tree получает сервис лениво,
 # бейзлайны от загрузки основного пайплайна не зависят.
 registry = build_registry(_service)
+
+# Пакетная обработка корпуса из БД (бриф §5): фоновые задачи в памяти процесса
+batch_runner = BatchRunner(registry)
+
+
+def _validate_methods(methods: list) -> None:
+    """404 — неизвестный метод, 400 — недоступный (до запуска фона)."""
+    for name in methods:
+        extractor = registry.get(name)
+        if extractor is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Неизвестный метод '{name}'; доступные: {sorted(registry)}")
+        ok, reason = extractor.availability()
+        if not ok:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Метод '{name}' недоступен: {reason}")
 
 
 def _extract_one(request: ExtractRequest) -> ExtractionOutput:
@@ -180,6 +203,67 @@ async def list_methods():
 async def extract_bulk(requests: List[ExtractRequest]):
     results = [_extract_one(req) for req in requests]
     return BulkResponse(results=results, total=len(results))
+
+
+@app.post("/batch", response_model=BatchStartResponse, status_code=202,
+          tags=["batch"],
+          summary="Запустить пакетную обработку выборки из БД",
+          description="Прогон методов над публикациями из общей БД "
+                      "(фильтры `source`/`tag`, целевой корпус — "
+                      "source='480') с записью терминов в "
+                      "`publication_keywords` по методам. Выполняется в "
+                      "фоне; статус — `GET /batch/{task_id}`. Метод "
+                      "dep_tree требует инициализированного сервиса.",
+          responses={
+              400: {"description": "Метод недоступен (нет зависимости)"},
+              404: {"description": "Неизвестный метод"},
+          })
+async def start_batch(request: BatchRequest):
+    _validate_methods(request.methods)
+    if "dep_tree" in request.methods:
+        _service()  # 503, пока основной пайплайн не инициализирован
+    task = batch_runner.start(
+        methods=request.methods, source=request.source, tag=request.tag,
+        top_k=request.top_k, params=request.params,
+        overwrite=request.overwrite, limit=request.limit, dsn=request.dsn,
+    )
+    return BatchStartResponse(task_id=task.task_id, status=task.status)
+
+
+@app.get("/batch", response_model=BatchListResponse, tags=["batch"],
+         summary="Список задач пакетной обработки",
+         description="Задачи текущего процесса (история не переживает "
+                     "рестарт сервиса).")
+async def list_batches():
+    return BatchListResponse(
+        tasks=[BatchStatus(**t.to_status()) for t in batch_runner.list()])
+
+
+@app.get("/batch/{task_id}", response_model=BatchStatus, tags=["batch"],
+         summary="Статус и прогресс задачи",
+         responses={404: {"description": "Задача не найдена"}})
+async def batch_status(task_id: str):
+    task = batch_runner.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Задача {task_id} не найдена")
+    return BatchStatus(**task.to_status())
+
+
+@app.post("/batch/{task_id}/cancel", response_model=BatchStatus, tags=["batch"],
+          summary="Отменить задачу",
+          description="Мягкая отмена: поток остановится на границе "
+                      "публикации; уже записанные термины остаются в БД.",
+          responses={404: {"description": "Задача не найдена"},
+                     409: {"description": "Задача уже завершена"}})
+async def cancel_batch(task_id: str):
+    task = batch_runner.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Задача {task_id} не найдена")
+    if task.status in ("done", "failed", "cancelled"):
+        raise HTTPException(status_code=409,
+                            detail=f"Задача уже завершена ({task.status})")
+    batch_runner.cancel(task_id)
+    return BatchStatus(**task.to_status())
 
 
 @app.get("/config", response_model=ExtractionConfig, tags=["service"],

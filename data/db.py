@@ -38,7 +38,14 @@ REMOTE_DSN = "postgresql://user:1234@10.36.60.78:5534/articles"
 DEFAULT_DSN = "postgresql://user:1234@localhost:5534/articles"
 
 class Database:
-    def __init__(self, dsn: str = DEFAULT_DSN):
+    def __init__(self, dsn: Optional[str] = None):
+        """
+        Args:
+            dsn: явная строка подключения — уважается СТРОГО (без отката
+                 на другие адреса). None — автоматический режим:
+                 удалённая БД (REMOTE_DSN), при недоступности — локальная
+                 (DEFAULT_DSN).
+        """
         self.dsn = dsn
         self._conn = None
 
@@ -48,15 +55,21 @@ class Database:
     @property
     def conn(self):
         if self._conn is None or self._conn.closed:
-            try:
-                self._conn = psycopg.connect(
-                    REMOTE_DSN, row_factory=dict_row,
-                    connect_timeout=3,
-                )
-                print("CONNECTED: remote DB")
-            except Exception:
+            if self.dsn:
+                # Явный DSN: подключаемся только к нему, откатов нет —
+                # иначе запись может незаметно уйти в живую удалённую БД
                 self._conn = psycopg.connect(self.dsn, row_factory=dict_row)
-                print("CONNECTED: local DB")
+                print("CONNECTED: explicit DSN")
+            else:
+                try:
+                    self._conn = psycopg.connect(
+                        REMOTE_DSN, row_factory=dict_row,
+                        connect_timeout=3,
+                    )
+                    print("CONNECTED: remote DB")
+                except Exception:
+                    self._conn = psycopg.connect(DEFAULT_DSN, row_factory=dict_row)
+                    print("CONNECTED: local DB")
         return self._conn
 
     @contextmanager
