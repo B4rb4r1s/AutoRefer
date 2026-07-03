@@ -3,7 +3,7 @@
   "info": {
     "title": "AutoRefer Portal",
     "description": "Оркестратор и главное приложение AutoRefer: сквозной сценарий текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; эксперименты над выборкой корпуса; управление калибровкой TSM. Portal не считает метрики и не грузит модели.",
-    "version": "0.4.0-phase3"
+    "version": "0.5.0-phase4"
   },
   "paths": {
     "/health": {
@@ -495,7 +495,8 @@
         "tags": [
           "calibration"
         ],
-        "summary": "Запуск калибровки через TSM /calibrate (Ф4)",
+        "summary": "Запуск калибровки профиля через TSM /calibrate (в фоне)",
+        "description": "Запустить калибровку профиля TSM (бриф §6).\n\nПараметры передаются в TSM ``/calibrate`` как есть (владелец контракта —\nTSM: source/tag выборки пар ОТ–АР + гиперпараметры). Вызов долгий, идёт\nв фоне; статус/итог — GET /api/runs/{id}; готовый профиль появится в\n/api/profiles.",
         "operationId": "create_calibration_api_calibrations_post",
         "requestBody": {
           "content": {

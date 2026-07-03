@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — калибровка</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <span class="ver" id="version"></span>
+  <nav>
+    <a href="/">Новый прогон</a>
+    <a href="/experiments">Эксперименты</a>
+    <a href="/calibration" class="active">Калибровка</a>
+    <a href="/history">История</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main>
+  <div class="services" id="services"></div>
+
+  <h2>Калибровка профиля TSM</h2>
+  <p class="muted">Калибровка принадлежит TSM: portal задаёт параметры и выборку
+  пар «оригинал–авторский реферат» (фильтр source/tag) и зовёт TSM
+  <code>/calibrate</code>. Метрики и пороги считает TSM. Готовый профиль
+  становится доступен в настройках диагностики (консоль «Новый прогон»).</p>
+
+  <div class="card">
+    <h3>Параметры калибровки</h3>
+    <div class="grid">
+      <label><span>source (выборка пар)</span>
+        <input type="text" id="source" value="480"></label>
+      <label><span>tag (научная область)</span>
+        <input type="text" id="tag" placeholder="любой"></label>
+      <label><span>label (метка профиля)</span>
+        <input type="text" id="label" placeholder="необязательно"></label>
+      <label><span>encoder (энкодер BERTScore)</span>
+        <input type="text" id="encoder" placeholder="канон TSM по умолчанию"></label>
+      <label><span>h_sem</span><input type="number" id="h_sem" step="0.1" placeholder="2.0"></label>
+      <label><span>h_comp</span><input type="number" id="h_comp" step="0.1" placeholder="1.5"></label>
+      <label><span>beta</span><input type="number" id="beta" step="0.1" placeholder="2.0"></label>
+      <label><span>alpha (перцентиль)</span><input type="number" id="alpha" step="1" placeholder="20"></label>
+      <label><span>kfold</span><input type="number" id="kfold" step="1" placeholder="5"></label>
+      <label><span>bootstrap</span><input type="number" id="bootstrap" step="1" placeholder="0"></label>
+    </div>
+    <p class="muted">Пустые поля — значения по умолчанию TSM (контракт
+    <code>/calibrate</code>). Вызов долгий (BERTScore по корпусу) — идёт в фоне.</p>
+    <div class="row" style="margin-top:.8rem">
+      <button class="primary" id="run-calibration">Запустить калибровку</button>
+      <span id="cal-status" class="step-badge"></span>
+      <span id="msg" class="notice"></span>
+    </div>
+  </div>
+
+  <h2>Калибровки</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>статус</th><th>профиль</th><th>выборка (source)</th>
+        <th>создана</th></tr></thead>
+      <tbody id="cal-rows"><tr><td colspan="5" class="muted">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>Готовые профили <button id="reload-profiles" style="font-size:.85rem">Обновить</button></h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>profile_id</th><th>метка</th><th>энкодер</th><th>выборка</th>
+        <th>создан</th></tr></thead>
+      <tbody id="profile-rows"><tr><td colspan="5" class="muted">загрузка…</td></tr></tbody>
+    </table>
+    <details id="profile-detail" hidden style="margin-top:1rem">
+      <summary class="muted">Профиль <span id="profile-detail-id"></span></summary>
+      <pre id="profile-detail-body"></pre></details>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/calibration.js"></script>
+</body>
+</html>

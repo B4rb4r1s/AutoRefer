@@ -144,12 +144,6 @@ def test_theta0_payload():
     assert payload == {"k": 10, "temperature": 0.5}
 
 
-def test_stubs_501():
-    # Калибровка — фаза Ф4 (эксперименты уже живые, см. test_db_endpoints_503).
-    cal = client.post("/api/calibrations", json={"source": "480"})
-    assert cal.status_code == 501, cal.text
-
-
 def test_invalid_run_request_422():
     resp = client.post("/api/runs", json={"config": _CONFIG})  # нет источника
     assert resp.status_code == 422, resp.text
@@ -175,6 +169,10 @@ def test_db_endpoints_503_without_dsn():
     assert client.get("/api/experiments/1").status_code == 503
     assert client.get("/api/experiments/1/export.csv").status_code == 503
 
+    # Калибровка без БД — 503 (строка прогона пишется в БД до фоновой задачи).
+    cal = client.post("/api/calibrations", json={"source": "480"})
+    assert cal.status_code == 503, cal.text
+
 
 def test_index_served():
     resp = client.get("/")
@@ -192,9 +190,13 @@ def test_pages_and_assets_served():
     assert experiments.status_code == 200
     assert "Эксперименты" in experiments.text
 
+    calibration = client.get("/calibration")
+    assert calibration.status_code == 200
+    assert "Калибровка профиля TSM" in calibration.text
+
     for asset in ("/static/styles.css", "/static/common.js",
                   "/static/run.js", "/static/history.js",
-                  "/static/experiments.js"):
+                  "/static/experiments.js", "/static/calibration.js"):
         resp = client.get(asset)
         assert resp.status_code == 200, f"{asset}: {resp.status_code}"
 

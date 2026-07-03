@@ -5,6 +5,33 @@
 
 ## 2026-07-03
 
+### Portal · Ф4 — управление калибровкой через TSM (§6)
+- **`src/calibration.py`**: `run_calibration(db, tsm, cal_id, params)` —
+  start → TSM `/calibrate` → finish/fail (UpstreamError → fail). Калибровка
+  ПРИНАДЛЕЖИТ TSM: portal лишь задаёт параметры и выборку пар ОТ–АР
+  (фильтр source/tag) и зовёт сервис; метрики и пороги не считает.
+- **`src/tasks.py`**: `_tsm_client` + `run_calibration_task` — фоновая задача
+  (вызов долгий, BERTScore по корпусу; своё соединение с БД). Калибровка не
+  отменяется на полпути — один синхронный upstream-вызов, TSM его не прервать.
+- **API:** `POST /api/calibrations` живой (202, kind='calibration', параметры
+  передаются в TSM как есть — passthrough, владелец контракта TSM); статус/итог
+  через `GET /api/runs/{id}`; готовый профиль сразу в `/api/profiles` и в
+  настройках диагностики (§4). version `0.5.0-phase4`.
+- **UI:** `calibration.html` + `calibration.js` (маршрут `/calibration`) — форма
+  параметров (source/tag/encoder/label/h_sem/h_comp/beta/alpha/kfold/bootstrap
+  по swagger TSM; пустые = дефолты TSM), запуск с индикацией статуса, список
+  калибровок из БД (автообновление незавершённых), перечень готовых профилей
+  с деталями. Навигация «Калибровка» на всех страницах.
+- **`common.js`:** `renderResult` теперь ветвится по виду прогона — калибровка
+  (profile_id/corpus_size/outliers/method/normality_p) и агрегат эксперимента
+  (total/mean_q/share_c1/by_class/CSV), чтобы детали в истории были осмысленны.
+- **Тесты:** `test_calibration.py` (FakeDB + Dummy/Failing TSM: параметры
+  passthrough, успех→профиль, недоступность→error — 2/2) + e2e-калибровка
+  против PG (202→done, kind, profile_id, провенанс). **pytest 41/41.**
+  Проверено живьём (portal-dummy-db + tsm-db): калибровка #62 → done, профиль
+  `dummy-profile` виден в /api/profiles; страница, список, детали отрисованы;
+  консоль чистая. Тестовые строки убраны.
+
 ### Portal · Ф3 — пакетные эксперименты над выборкой (§5) + CSV (§8)
 - **`src/experiments.py`**: `resolve_selection` (явные id | фильтры
   source/tag/limit), `run_experiment` — каждый документ выборки прогоняется

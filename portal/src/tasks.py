@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import logging
 
-from .clients import build_kgs_client, build_kwe_client
+from .calibration import run_calibration
+from .clients import build_kgs_client, build_kwe_client, build_tsm_client
 from .config import settings
 from .db import PortalDB
 from .experiments import run_experiment
@@ -25,6 +26,7 @@ logger = logging.getLogger("portal.tasks")
 
 _kwe_client = build_kwe_client(settings)
 _kgs_client = build_kgs_client(settings)
+_tsm_client = build_tsm_client(settings)
 
 
 def run_single_task(run_id: int, request: RunRequest) -> None:
@@ -53,5 +55,19 @@ def run_experiment_task(experiment_id: int, config_dict: dict,
     try:
         run_experiment(db, _kwe_client, _kgs_client, experiment_id,
                        config_dict, pub_ids, settings.results_dir)
+    finally:
+        db.close()
+
+
+def run_calibration_task(calibration_id: int, params: dict) -> None:
+    """Фоновая задача калибровки: долгий синхронный вызов TSM /calibrate."""
+    try:
+        db = PortalDB(settings.db_dsn)
+    except RuntimeError:
+        logger.error("Калибровка %d: DB_DSN не задан, задача не исполнена",
+                     calibration_id)
+        return
+    try:
+        run_calibration(db, _tsm_client, calibration_id, params)
     finally:
         db.close()

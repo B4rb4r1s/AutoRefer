@@ -63,12 +63,18 @@ async function refreshServices() {
 }
 
 // ── Рендер результата прогона ─────────────────────────────────────────
+// Форма result зависит от вида прогона: калибровка (profile_id), агрегат
+// эксперимента (total без summary) или документный прогон (summary/class).
 function renderResult(container, info) {
   container.replaceChildren();
   const r = info.result || {};
 
   if (info.status === "error") {
     container.append(el("p", { class: "notice", text: "Ошибка: " + (info.error || "—") }));
+  }
+  if (r.profile_id != null) { renderCalibrationResult(container, r); return; }
+  if (r.total != null && r.summary == null) {
+    renderExperimentResult(container, r); return;
   }
   if (r.summary) {
     container.append(el("h3", { text: "Реферат" }),
@@ -104,6 +110,35 @@ function renderResult(container, info) {
     container.append(el("h3", { text: "Траектория итераций" }),
       trajectoryTable(r.trajectory, r.trajectory_file));
   }
+}
+
+function renderCalibrationResult(container, r) {
+  container.append(el("h3", { text: "Профиль калибровки" }));
+  container.append(el("div", { class: "kv" }, [
+    kvItem("profile_id", r.profile_id),
+    r.corpus_size != null && kvItem("Размер выборки", String(r.corpus_size)),
+    r.outliers_removed != null && kvItem("Отсеяно (3σ)", String(r.outliers_removed)),
+    r.method && kvItem("Метод", r.method),
+  ].filter(Boolean)));
+  if (r.normality_p && Object.keys(r.normality_p).length) {
+    const parts = Object.entries(r.normality_p)
+      .map(([k, v]) => `${k}=${fmtNum(v)}`).join("  ");
+    container.append(el("p", { class: "muted", text: "Нормальность (p): " + parts }));
+  }
+}
+
+function renderExperimentResult(container, r) {
+  container.append(el("div", { class: "kv" }, [
+    kvItem("Обработано", `${r.processed ?? 0} / ${r.total ?? 0}`),
+    kvItem("Ошибок", String(r.failed ?? 0)),
+    r.mean_q != null && kvItem("Средняя Q", fmtNum(r.mean_q)),
+    r.share_c1 != null && kvItem("Доля c1", fmtNum(r.share_c1, 2)),
+  ].filter(Boolean)));
+  if (r.by_class && Object.keys(r.by_class).length) {
+    container.append(el("div", { class: "terms" }, Object.entries(r.by_class).map(
+      ([cls, n]) => el("span", { class: "pill" }, [classPill(cls), " × " + n]))));
+  }
+  if (r.csv) container.append(el("p", { class: "muted", text: "CSV: " + r.csv }));
 }
 
 function kvItem(label, value) {

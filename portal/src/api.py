@@ -1,9 +1,10 @@
 """api.py — FastAPI портала: оркестрация, история, справочники, индикаторы.
 
-Статус Ф3 (пакетные эксперименты): ``POST /api/experiments`` живой — одна
-конфигурация над подвыборкой корпуса в фоне (прогресс/агрегаты в БД, CSV в
-results/); плюс сквозной прогон Ф1, индикаторы, публикации, история,
-справочники-прокси. ``/api/calibrations`` (Ф4) — 501 до своей фазы.
+Статус Ф4 (калибровка): ``POST /api/calibrations`` живой — запуск калибровки
+профиля через TSM ``/calibrate`` в фоне (статус в БД, готовый профиль в
+``/api/profiles``); плюс пакетные эксперименты Ф3, сквозной прогон Ф1,
+индикаторы, публикации, история, справочники-прокси. Portal не считает
+метрики и не калибрует сам — только оркеструет.
 
 Соглашения об ошибках: недоступный сосед → 502 (UpstreamError), проблемы
 БД → 503 (psycopg.Error или отсутствие DB_DSN).
@@ -33,11 +34,12 @@ from .schemas import (CalibrationRequest, ExperimentDetail, ExperimentRequest,
                       HealthResponse, LoadModelRequest, PublicationList,
                       RunAccepted, RunInfo, RunList, RunRequest,
                       ServicesResponse)
-from .tasks import run_experiment_task, run_single_task
+from .tasks import (run_calibration_task, run_experiment_task,
+                    run_single_task)
 
 logger = logging.getLogger("portal")
 
-VERSION = "0.4.0-phase3"
+VERSION = "0.5.0-phase4"
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -279,9 +281,21 @@ def export_experiment(experiment_id: int) -> Response:
 
 @app.post("/api/calibrations", response_model=RunAccepted, status_code=202,
           tags=["calibration"],
-          summary="Запуск калибровки через TSM /calibrate (Ф4)")
-def create_calibration(request: CalibrationRequest) -> RunAccepted:
-    raise HTTPException(status_code=501, detail="Калибровка — фаза Ф4")
+          summary="Запуск калибровки профиля через TSM /calibrate (в фоне)")
+def create_calibration(request: CalibrationRequest,
+                       background_tasks: BackgroundTasks) -> RunAccepted:
+    """Запустить калибровку профиля TSM (бриф §6).
+
+    Параметры передаются в TSM ``/calibrate`` как есть (владелец контракта —
+    TSM: source/tag выборки пар ОТ–АР + гиперпараметры). Вызов долгий, идёт
+    в фоне; статус/итог — GET /api/runs/{id}; готовый профиль появится в
+    /api/profiles.
+    """
+    params = request.model_dump()
+    with _db() as db:
+        cal_id = db.create_run("calibration", config=params)
+    background_tasks.add_task(run_calibration_task, cal_id, params)
+    return RunAccepted(run_id=cal_id)
 
 
 # ────────────────────────────────────────────────────────────────────────
@@ -345,3 +359,8 @@ def history_page() -> FileResponse:
 @app.get("/experiments", include_in_schema=False)
 def experiments_page() -> FileResponse:
     return FileResponse(_WEB_DIR / "experiments.html")
+
+
+@app.get("/calibration", include_in_schema=False)
+def calibration_page() -> FileResponse:
+    return FileResponse(_WEB_DIR / "calibration.html")

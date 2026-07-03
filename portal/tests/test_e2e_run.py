@@ -222,6 +222,23 @@ def test_empty_selection_rejected():
         assert resp.status_code == 400, resp.text
 
 
+def test_calibration_end_to_end():
+    with TestClient(app) as client:
+        resp = client.post("/api/calibrations", json={
+            "source": "480", "label": "e2e-калибровка"})
+        assert resp.status_code == 202, resp.text
+        cal_id = resp.json()["run_id"]
+        _CLEANUP["runs"].append(cal_id)
+
+        # Фоновая задача TestClient отработала синхронно (dummy TSM).
+        info = client.get(f"/api/runs/{cal_id}").json()
+        assert info["status"] == "done", info
+        assert info["kind"] == "calibration"
+        assert info["result"]["profile_id"] == "dummy-profile"
+        # Параметры сохранены в конфигурации прогона (провенанс).
+        assert info["config"]["source"] == "480"
+
+
 def teardown_module(module=None):
     """Уборка и возврат исходного DSN (plain-скрипт чистит в main)."""
     if DSN is not None:
