@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — история</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <span class="ver" id="version"></span>
+  <nav>
+    <a href="/">Новый прогон</a>
+    <a href="/history" class="active">История</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main>
+  <div class="services" id="services"></div>
+
+  <h2>История прогонов</h2>
+  <div class="filters">
+    <label><span>вид</span><select id="f-kind">
+      <option value="">все</option>
+      <option value="single">single</option>
+      <option value="experiment">experiment</option>
+      <option value="experiment_item">experiment_item</option>
+      <option value="calibration">calibration</option></select></label>
+    <label><span>статус</span><select id="f-status">
+      <option value="">все</option>
+      <option value="pending">pending</option>
+      <option value="running">running</option>
+      <option value="done">done</option>
+      <option value="error">error</option>
+      <option value="cancelled">cancelled</option>
+      <option value="interrupted">interrupted</option></select></label>
+    <button id="reload">Обновить</button>
+    <span id="msg" class="notice"></span>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>вид</th><th>статус</th><th>класс</th><th>Q</th>
+        <th>публикация</th><th>создан</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="7" class="muted">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="detail-card" hidden>
+    <h2>Прогон <span id="detail-id" class="muted"></span></h2>
+    <div id="detail"></div>
+    <details style="margin-top:1rem"><summary class="muted">Конфигурация (провенанс)</summary>
+      <pre id="detail-config"></pre></details>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/history.js"></script>
+</body>
+</html>

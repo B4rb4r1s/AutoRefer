@@ -3,65 +3,130 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AutoRefer Portal</title>
-<style>
-  :root { color-scheme: light dark;
-          --ok:#2e9e44; --bad:#c9403a; --warn:#c98a1e; --mut:#8a8f98;
-          --border:#88888866; }
-  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 60rem;
-         color: CanvasText; background: Canvas; padding: 0 1rem; }
-  h1 { font-size: 1.4rem; } h1 small { color: var(--mut); font-weight: normal; }
-  .services { display: flex; gap: .75rem; flex-wrap: wrap; margin: 1rem 0; }
-  .svc { border: 1px solid var(--border); border-radius: 8px; padding: .6rem .9rem;
-         min-width: 10rem; }
-  .svc b { text-transform: uppercase; font-size: .85rem; letter-spacing: .04em; }
-  .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%;
-         margin-right: .4rem; background: var(--mut); }
-  .ok .dot { background: var(--ok); } .unavailable .dot, .error .dot { background: var(--bad); }
-  .dummy .dot, .not_configured .dot { background: var(--warn); }
-  .detail { color: var(--mut); font-size: .8rem; margin-top: .25rem;
-            max-width: 14rem; overflow-wrap: break-word; }
-  .note { color: var(--mut); border-left: 3px solid var(--border); padding-left: .75rem; }
-</style>
+<title>AutoRefer Portal — новый прогон</title>
+<link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<h1>AutoRefer Portal <small id="version"></small></h1>
-<p>Оркестратор сквозного сценария: текст → KWE (термины) → KGS (реферат; внутри
-зовёт TSM за диагнозом) → сохранение в БД.</p>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <span class="ver" id="version"></span>
+  <nav>
+    <a href="/" class="active">Новый прогон</a>
+    <a href="/history">История</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main>
+  <div class="services" id="services"></div>
 
-<div class="services" id="services"></div>
+  <p class="muted">Сквозной сценарий: текст → KWE (термины) → KGS (реферат;
+  внутри зовёт TSM за диагнозом) → сохранение в БД.</p>
 
-<p class="note">Каркас Ф0: индикаторы доступности и контракт API
-(<a href="/docs">swagger</a>). Операторский интерфейс с настройками запуска —
-фаза Ф2.</p>
+  <!-- ── Источник документа ─────────────────────────────────────────── -->
+  <div class="card">
+    <h2>Документ</h2>
+    <div class="tabs">
+      <button type="button" class="chip on" id="tab-text">Новый текст</button>
+      <button type="button" class="chip" id="tab-corpus">Из корпуса</button>
+    </div>
 
-<script>
-const NAMES = { kwe: "KWE", kgs: "KGS", tsm: "TSM", db: "БД" };
+    <div id="src-text">
+      <label><span>Заголовок (необязательно)</span>
+        <input type="text" id="title" placeholder="берётся из первой строки, если пусто"></label>
+      <label style="margin-top:.6rem"><span>Текст статьи</span>
+        <textarea id="text" rows="7" placeholder="Вставьте текст научной публикации…"></textarea></label>
+      <label class="row" style="margin-top:.5rem">
+        <input type="checkbox" id="clean"> <span>очистить текст перед обработкой</span></label>
+    </div>
 
-async function refresh() {
-  let data;
-  try {
-    const resp = await fetch("/api/services");
-    data = await resp.json();
-  } catch (e) {
-    document.getElementById("services").innerHTML =
-      '<div class="svc error"><span class="dot"></span>портал недоступен</div>';
-    return;
-  }
-  document.getElementById("services").innerHTML = Object.keys(NAMES).map(key => {
-    const s = data[key] || { status: "error" };
-    const extra = s.latency_ms != null ? ` · ${s.latency_ms} мс` : "";
-    const detail = s.detail ? `<div class="detail">${s.detail}</div>` : "";
-    return `<div class="svc ${s.status}"><span class="dot"></span><b>${NAMES[key]}</b>
-      <div>${s.status}${extra}</div>${detail}</div>`;
-  }).join("");
-}
+    <div id="src-corpus" hidden>
+      <div class="filters">
+        <label><span>source</span><input type="text" id="f-source" value="480" size="6"></label>
+        <label><span>tag</span><input type="text" id="f-tag" placeholder="любой"></label>
+        <label><span>лимит</span><input type="number" id="f-limit" value="50" min="1" max="1000"></label>
+        <button type="button" id="load-pubs">Загрузить</button>
+      </div>
+      <label><span>Публикация</span>
+        <select id="publication"><option value="">— загрузите список —</option></select></label>
+    </div>
+  </div>
 
-fetch("/health").then(r => r.json())
-  .then(h => document.getElementById("version").textContent = h.version)
-  .catch(() => {});
-refresh();
-setInterval(refresh, 10000);
-</script>
+  <!-- ── Режим генерации ────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>Режим генерации</h2>
+    <div class="row" style="margin-bottom:.7rem">
+      <span class="muted">Пресеты:</span>
+      <div class="presets" id="presets"></div>
+    </div>
+    <div class="flags">
+      <label><input type="checkbox" id="use_keywords" checked><span>ключевые слова</span></label>
+      <label><input type="checkbox" id="use_feedback" checked><span>итерационная генерация</span></label>
+      <label><input type="checkbox" id="revise"><span>ревизия (передавать предыдущий реферат)</span></label>
+    </div>
+  </div>
+
+  <!-- ── Модель и θ0 ────────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>Модель и начальные параметры θ₀</h2>
+    <div class="grid">
+      <label><span>Модель генерации</span><select id="model"></select></label>
+      <label><span>Бэкенд</span><select id="backend">
+        <option value="">(по умолчанию сервиса)</option>
+        <option value="transformers">transformers</option>
+        <option value="ollama">ollama</option>
+        <option value="dummy">dummy</option></select></label>
+      <label><span>Инструкция ι</span><select id="instruction"></select></label>
+      <label><span>Формат терминов f</span><select id="fmt"></select></label>
+      <label><span>k — число терминов</span>
+        <input type="number" id="k" min="1" placeholder="15"></label>
+      <label><span>τ — температура</span>
+        <input type="number" id="temperature" step="0.1" min="0" placeholder="0.3"></label>
+      <label><span>s — целевая длина (слов)</span>
+        <input type="number" id="target_words" min="1" placeholder="~150"></label>
+      <label id="tmax-wrap"><span>T_max — бюджет итераций</span>
+        <input type="number" id="t_max" min="1" placeholder="из конфига KGS"></label>
+    </div>
+    <details style="margin-top:.7rem"><summary class="muted">Свои тексты ι/f (override)</summary>
+      <label style="margin-top:.5rem"><span>Свой текст инструкции</span>
+        <textarea id="instruction_text" rows="2" placeholder="перекрывает выбранную ι"></textarea></label>
+      <label style="margin-top:.5rem"><span>Свой шаблон формата (с {keywords})</span>
+        <textarea id="format_template" rows="2" placeholder="перекрывает выбранный f"></textarea></label>
+    </details>
+  </div>
+
+  <!-- ── Источник терминов ──────────────────────────────────────────── -->
+  <div class="card" id="terms-card">
+    <h2>Источник ключевых терминов (KWE)</h2>
+    <div class="grid">
+      <label><span>Метод извлечения</span><select id="method"></select></label>
+      <label><span>top_k</span><input type="number" id="top_k" value="15" min="1"></label>
+    </div>
+    <div id="method-params" class="grid" style="margin-top:.7rem"></div>
+    <p class="muted" id="method-note"></p>
+  </div>
+
+  <!-- ── Профиль и запуск ───────────────────────────────────────────── -->
+  <div class="card">
+    <h2>Диагностика и запуск</h2>
+    <div class="grid">
+      <label><span>Калибровочный профиль TSM</span><select id="profile_id"></select></label>
+    </div>
+    <div class="row" style="margin-top:1rem">
+      <button class="primary" id="run">Запустить прогон</button>
+      <button class="danger" id="cancel" hidden>Отменить</button>
+      <span id="run-msg" class="notice"></span>
+    </div>
+  </div>
+
+  <!-- ── Прогресс / результат ───────────────────────────────────────── -->
+  <div class="card" id="result-card" hidden>
+    <h2>Прогон <span id="run-id" class="muted"></span>
+      <span id="run-status" class="step-badge"></span></h2>
+    <div id="result"></div>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/run.js"></script>
 </body>
 </html>

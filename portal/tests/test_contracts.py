@@ -178,6 +178,18 @@ def test_index_served():
     assert "AutoRefer Portal" in resp.text
 
 
+def test_pages_and_assets_served():
+    # Обе страницы операторского интерфейса и их статические ассеты.
+    history = client.get("/history")
+    assert history.status_code == 200
+    assert "История прогонов" in history.text
+
+    for asset in ("/static/styles.css", "/static/common.js",
+                  "/static/run.js", "/static/history.js"):
+        resp = client.get(asset)
+        assert resp.status_code == 200, f"{asset}: {resp.status_code}"
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

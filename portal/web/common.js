@@ -1,0 +1,128 @@
+// common.js — общие помощники операторского интерфейса портала:
+// шапка/индикаторы сервисов (§7 базово), палитра классов c1…c7, рендер
+// результата прогона (переиспользуется на страницах «Новый прогон» и «История»).
+
+const SERVICE_NAMES = { kwe: "KWE", kgs: "KGS", tsm: "TSM", db: "БД" };
+
+// Классы диагноза: c1 — целевая зона; c2/c5/c7 — «избыток», c3/c4/c6 —
+// «нехватка»/выброс. Цвет — только подсказка, код класса показывается всегда.
+const CLASS_KIND = { c1: "c1", c2: "cx", c3: "cl", c4: "cl", c5: "cx", c6: "cl", c7: "co" };
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "html") node.innerHTML = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v != null) node.setAttribute(k, v);
+  }
+  for (const c of [].concat(children)) {
+    if (c != null) node.append(c.nodeType ? c : document.createTextNode(c));
+  }
+  return node;
+}
+
+function classPill(cls) {
+  if (!cls) return el("span", { class: "muted", text: "—" });
+  return el("span", { class: "pill " + (CLASS_KIND[cls] || ""), text: cls });
+}
+
+function fmtNum(x, digits = 3) {
+  return (x == null || Number.isNaN(x)) ? "—" : Number(x).toFixed(digits);
+}
+
+async function api(path, opts) {
+  const resp = await fetch(path, opts);
+  let body = null;
+  try { body = await resp.json(); } catch (_) { /* пусто */ }
+  if (!resp.ok) {
+    const detail = (body && body.detail) || resp.statusText;
+    throw new Error(`${resp.status}: ${detail}`);
+  }
+  return body;
+}
+
+// ── Индикаторы сервисов ──────────────────────────────────────────────
+async function refreshServices() {
+  const box = document.getElementById("services");
+  if (!box) return;
+  let data;
+  try { data = await api("/api/services"); }
+  catch (_) { box.innerHTML = '<span class="notice">портал недоступен</span>'; return; }
+  box.replaceChildren(...Object.keys(SERVICE_NAMES).map((key) => {
+    const s = data[key] || { status: "error" };
+    const extra = s.latency_ms != null ? ` · ${s.latency_ms} мс` : "";
+    return el("span", { class: "svc " + s.status, title: s.detail || "" }, [
+      el("span", { class: "dot" }),
+      el("b", { text: SERVICE_NAMES[key] }),
+      el("span", { class: "st", text: s.status + extra }),
+    ]);
+  }));
+  return data;
+}
+
+// ── Рендер результата прогона ─────────────────────────────────────────
+function renderResult(container, info) {
+  container.replaceChildren();
+  const r = info.result || {};
+
+  if (info.status === "error") {
+    container.append(el("p", { class: "notice", text: "Ошибка: " + (info.error || "—") }));
+  }
+  if (r.summary) {
+    container.append(el("h3", { text: "Реферат" }),
+      el("div", { class: "summary-text", text: r.summary }));
+  }
+
+  const kv = el("div", { class: "kv" }, [
+    kvItem("Класс", classPill(r.class)),
+    kvItem("Q", fmtNum(r.q)),
+    r.z && kvItem("z (лекс/сем/сжат)",
+      `${fmtNum(r.z.lex, 2)} / ${fmtNum(r.z.sem, 2)} / ${fmtNum(r.z.comp, 2)}`),
+    r.model && kvItem("Модель", r.model),
+    r.iterations != null && kvItem("Итераций", String(r.iterations)),
+    r.stop_reason && kvItem("Останов", r.stop_reason),
+    r.abstract_id != null && kvItem("abstract_id", String(r.abstract_id)),
+  ].filter(Boolean));
+  container.append(kv);
+
+  if (r.timings) {
+    const t = r.timings;
+    const parts = Object.entries(t).map(([k, v]) => `${k}=${fmtNum(v)}`).join("  ");
+    container.append(el("p", { class: "muted", text: "Тайминги, с: " + parts }));
+  }
+
+  if (r.keywords && r.keywords.length) {
+    container.append(el("h3", { text: `Ключевые термины (${r.keywords.length})` }),
+      el("div", { class: "terms" }, r.keywords.map((k) =>
+        el("span", { class: "pill", title: "score " + fmtNum(k.score),
+                     text: k.term }))));
+  }
+
+  if (r.trajectory && r.trajectory.length) {
+    container.append(el("h3", { text: "Траектория итераций" }),
+      trajectoryTable(r.trajectory, r.trajectory_file));
+  }
+}
+
+function kvItem(label, value) {
+  return el("div", {}, [el("b", { text: label }),
+    value && value.nodeType ? value : document.createTextNode(value ?? "—")]);
+}
+
+function trajectoryTable(traj, file) {
+  const head = el("tr", {}, ["#", "класс", "Q", "действие", "сек"].map((h) =>
+    el("th", { text: h })));
+  const rows = traj.map((rec) => el("tr", {}, [
+    el("td", { text: rec.iteration }),
+    el("td", {}, classPill(rec.class)),
+    el("td", { text: fmtNum(rec.q) }),
+    el("td", { text: rec.action || "—" }),
+    el("td", { text: fmtNum(rec.seconds, 2) }),
+  ]));
+  const table = el("table", {}, [el("thead", {}, head), el("tbody", {}, rows)]);
+  const wrap = el("div", {}, [table]);
+  if (file) wrap.append(el("p", { class: "muted", text: "Траектория (H): " + file }));
+  return wrap;
+}

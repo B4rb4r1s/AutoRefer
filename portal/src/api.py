@@ -33,7 +33,7 @@ from .tasks import run_single_task
 
 logger = logging.getLogger("portal")
 
-VERSION = "0.2.0-phase1"
+VERSION = "0.3.0-phase2"
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -282,3 +282,8 @@ if _WEB_DIR.exists():
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
     return FileResponse(_WEB_DIR / "index.html")
+
+
+@app.get("/history", include_in_schema=False)
+def history_page() -> FileResponse:
+    return FileResponse(_WEB_DIR / "history.html")

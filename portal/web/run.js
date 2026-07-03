@@ -1,0 +1,312 @@
+// run.js — операторская консоль запуска (бриф §4): собрать конфигурацию,
+// запустить прогон, следить за прогрессом и показать результат.
+
+const $ = (id) => document.getElementById(id);
+
+// Пресеты E1–E5 (бриф §5) — только выставляют три флага; свободный выбор
+// остаётся базовым способом настройки.
+const PRESETS = {
+  E1: [false, false, false], E2: [true, false, false], E3: [false, true, false],
+  E4: [true, true, false], E5: [true, true, true],
+};
+const STEP_LABELS = { prepare: "подготовка", extract: "извлечение терминов",
+  generate: "генерация реферата" };
+
+let pollTimer = null;
+let methodsCache = {};
+
+// ── Инициализация ─────────────────────────────────────────────────────
+async function init() {
+  fetch("/health").then((r) => r.json())
+    .then((h) => { $("version").textContent = h.version; }).catch(() => {});
+  refreshServices();
+  setInterval(refreshServices, 10000);
+
+  buildPresets();
+  wireSourceTabs();
+  wireModeFlags();
+  await Promise.all([loadModels(), loadRegistries(), loadMethods(), loadProfiles()]);
+
+  $("load-pubs").addEventListener("click", loadPublications);
+  $("run").addEventListener("click", startRun);
+  $("cancel").addEventListener("click", cancelRun);
+}
+
+// ── Справочники (прокси к сервисам) ───────────────────────────────────
+async function fillSelect(sel, items, { value, label, def } = {}) {
+  sel.replaceChildren();
+  for (const it of items) {
+    const v = value ? value(it) : it;
+    const opt = el("option", { value: v, text: label ? label(it) : v });
+    if (def && def === v) { opt.selected = true; opt.textContent += " (по умолч.)"; }
+    sel.append(opt);
+  }
+}
+
+async function loadModels() {
+  try {
+    const d = await api("/api/kgs/models");
+    await fillSelect($("model"), d.models || [], { def: d.default });
+  } catch (e) { markUnavailable($("model"), "KGS недоступен"); }
+}
+
+async function loadRegistries() {
+  try {
+    const d = await api("/api/kgs/registries");
+    // «(по умолчанию)» = пусто → KGS применит свои θ0.
+    await fillSelect($("instruction"),
+      ["", ...(d.instructions || [])], { label: (v) => v || "(по умолчанию)" });
+    await fillSelect($("fmt"),
+      ["", ...(d.formats || [])], { label: (v) => v || "(по умолчанию)" });
+  } catch (e) {
+    markUnavailable($("instruction"), "KGS"); markUnavailable($("fmt"), "KGS");
+  }
+}
+
+async function loadMethods() {
+  try {
+    const d = await api("/api/kwe/methods");
+    methodsCache = Object.fromEntries((d.methods || []).map((m) => [m.name, m]));
+    await fillSelect($("method"), d.methods || [], {
+      value: (m) => m.name,
+      label: (m) => m.name + (m.available ? "" : " — недоступен"),
+      def: d.default,
+    });
+    $("method").addEventListener("change", renderMethodParams);
+    renderMethodParams();
+  } catch (e) { markUnavailable($("method"), "KWE недоступен"); }
+}
+
+async function loadProfiles() {
+  try {
+    const d = await api("/api/profiles");
+    if (!d || !d.length) {
+      markUnavailable($("profile_id"), "нет профилей — выполните калибровку");
+      return;
+    }
+    await fillSelect($("profile_id"), d, {
+      value: (p) => p.profile_id,
+      label: (p) => p.profile_id + (p.label ? ` — ${p.label}` : ""),
+    });
+  } catch (e) { markUnavailable($("profile_id"), "TSM недоступен"); }
+}
+
+function markUnavailable(sel, why) {
+  sel.replaceChildren(el("option", { value: "", text: `(${why})` }));
+  sel.dataset.unavailable = "1";
+}
+
+function renderMethodParams() {
+  const m = methodsCache[$("method").value];
+  const box = $("method-params");
+  box.replaceChildren();
+  $("method-note").textContent = m && !m.available && m.unavailable_reason
+    ? "Метод недоступен: " + m.unavailable_reason : (m && m.description || "");
+  for (const p of (m && m.params) || []) {
+    const isNum = p.type === "int" || p.type === "float" || p.type === "number";
+    box.append(el("label", {}, [
+      el("span", { text: p.name, title: p.description || "" }),
+      el("input", { type: isNum ? "number" : "text", "data-param": p.name,
+        "data-ptype": p.type || "str",
+        placeholder: p.default != null ? String(p.default) : "" }),
+    ]));
+  }
+}
+
+// ── Источник документа: вкладки ───────────────────────────────────────
+function wireSourceTabs() {
+  const showText = (isText) => {
+    $("src-text").hidden = !isText; $("src-corpus").hidden = isText;
+    $("tab-text").classList.toggle("on", isText);
+    $("tab-corpus").classList.toggle("on", !isText);
+  };
+  $("tab-text").addEventListener("click", () => showText(true));
+  $("tab-corpus").addEventListener("click", () => showText(false));
+}
+
+async function loadPublications() {
+  const params = new URLSearchParams();
+  params.set("source", $("f-source").value);
+  if ($("f-tag").value) params.set("tag", $("f-tag").value);
+  params.set("limit", $("f-limit").value || "50");
+  try {
+    const d = await api("/api/publications?" + params);
+    const sel = $("publication");
+    sel.replaceChildren(el("option", { value: "",
+      text: `— выберите (${d.total} всего) —` }));
+    for (const p of d.items) {
+      sel.append(el("option", { value: p.id,
+        text: `#${p.id} · ${p.title.slice(0, 70)} · ${p.chars || 0} симв.` }));
+    }
+  } catch (e) { $("run-msg").textContent = "Не удалось загрузить публикации: " + e.message; }
+}
+
+// ── Режим: флаги и пресеты ────────────────────────────────────────────
+function buildPresets() {
+  const box = $("presets");
+  for (const name of Object.keys(PRESETS)) {
+    box.append(el("button", { type: "button", class: "chip", text: name,
+      onclick: () => applyPreset(name) }));
+  }
+}
+
+function applyPreset(name) {
+  const [kw, fb, rev] = PRESETS[name];
+  $("use_keywords").checked = kw; $("use_feedback").checked = fb; $("revise").checked = rev;
+  [...$("presets").children].forEach((b) => b.classList.toggle("on", b.textContent === name));
+  syncModeDeps();
+}
+
+function wireModeFlags() {
+  for (const id of ["use_keywords", "use_feedback", "revise"]) {
+    $(id).addEventListener("change", () => {
+      [...$("presets").children].forEach((b) => b.classList.remove("on"));
+      syncModeDeps();
+    });
+  }
+  syncModeDeps();
+}
+
+// Зависимости UI: ревизия и T_max — только для итерационного режима;
+// источник терминов — только при use_keywords.
+function syncModeDeps() {
+  const iterative = $("use_feedback").checked;
+  const withKw = $("use_keywords").checked;
+  $("revise").disabled = !iterative;
+  if (!iterative) $("revise").checked = false;
+  $("tmax-wrap").style.opacity = iterative ? "1" : ".5";
+  $("t_max").disabled = !iterative;
+  $("terms-card").style.opacity = withKw ? "1" : ".5";
+  for (const el2 of $("terms-card").querySelectorAll("input,select")) el2.disabled = !withKw;
+}
+
+// ── Сбор конфигурации и запуск ────────────────────────────────────────
+function numOrNull(id) {
+  const v = $(id).value.trim();
+  return v === "" ? null : Number(v);
+}
+function strOrNull(id) {
+  const v = $(id).value.trim();
+  return v === "" ? null : v;
+}
+
+function collectTheta0() {
+  const theta = {
+    instruction: strOrNull("instruction"), fmt: strOrNull("fmt"),
+    k: numOrNull("k"), temperature: numOrNull("temperature"),
+    target_words: numOrNull("target_words"),
+    instruction_text: strOrNull("instruction_text"),
+    format_template: strOrNull("format_template"),
+  };
+  return Object.values(theta).some((v) => v != null) ? theta : null;
+}
+
+function collectMethodParams() {
+  const params = {};
+  for (const inp of $("method-params").querySelectorAll("[data-param]")) {
+    const v = inp.value.trim();
+    if (v === "") continue;
+    const t = inp.dataset.ptype;
+    params[inp.dataset.param] = (t === "int") ? parseInt(v, 10)
+      : (t === "float" || t === "number") ? Number(v) : v;
+  }
+  return params;
+}
+
+function collectConfig() {
+  const withKw = $("use_keywords").checked;
+  const cfg = {
+    use_keywords: withKw,
+    use_feedback: $("use_feedback").checked,
+    revise: $("revise").checked,
+    preset: [...$("presets").children].find((b) => b.classList.contains("on"))?.textContent || null,
+    model: strOrNull("model"),
+    backend: strOrNull("backend"),
+    theta0: collectTheta0(),
+    t_max: $("use_feedback").checked ? numOrNull("t_max") : null,
+    terms: { method: $("method").value || "dep_tree",
+             top_k: numOrNull("top_k") || 15, params: collectMethodParams() },
+    profile_id: $("profile_id").value,
+    clean: $("clean").checked,
+  };
+  return cfg;
+}
+
+function buildRequest() {
+  const cfg = collectConfig();
+  if (!cfg.profile_id) throw new Error("выберите калибровочный профиль TSM");
+  if (!$("src-corpus").hidden) {
+    const pub = $("publication").value;
+    if (!pub) throw new Error("выберите публикацию из корпуса");
+    return { publication_id: Number(pub), config: cfg };
+  }
+  const text = $("text").value.trim();
+  if (!text) throw new Error("вставьте текст статьи");
+  return { text, title: strOrNull("title"), config: cfg };
+}
+
+async function startRun() {
+  $("run-msg").textContent = "";
+  let request;
+  try { request = buildRequest(); }
+  catch (e) { $("run-msg").textContent = e.message; return; }
+
+  $("run").disabled = true;
+  try {
+    const accepted = await api("/api/runs",
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request) });
+    watchRun(accepted.run_id);
+  } catch (e) {
+    $("run-msg").textContent = "Запуск не удался — " + e.message;
+    $("run").disabled = false;
+  }
+}
+
+// ── Слежение за прогоном ──────────────────────────────────────────────
+function watchRun(runId) {
+  $("result-card").hidden = false;
+  $("run-id").textContent = "#" + runId;
+  $("cancel").hidden = false;
+  $("cancel").dataset.runId = runId;
+  $("result").replaceChildren();
+
+  const poll = async () => {
+    let info;
+    try { info = await api("/api/runs/" + runId); }
+    catch (e) { setStatus("ошибка опроса: " + e.message); return; }
+
+    if (["done", "error", "cancelled"].includes(info.status)) {
+      clearTimeout(pollTimer); pollTimer = null;
+      finishRun(info);
+      return;
+    }
+    const step = info.progress && info.progress.step;
+    setStatus(`выполняется — ${STEP_LABELS[step] || step || "…"}`, true);
+    pollTimer = setTimeout(poll, 700);
+  };
+  poll();
+}
+
+function setStatus(text, spinning = false) {
+  const badge = $("run-status");
+  badge.replaceChildren();
+  if (spinning) badge.append(el("span", { class: "spinner" }), " ");
+  badge.append(document.createTextNode(text));
+}
+
+function finishRun(info) {
+  $("cancel").hidden = true;
+  $("run").disabled = false;
+  const label = { done: "готово", error: "ошибка", cancelled: "отменён" }[info.status];
+  setStatus(label);
+  renderResult($("result"), info);
+}
+
+async function cancelRun() {
+  const runId = $("cancel").dataset.runId;
+  try { await api("/api/runs/" + runId + "/cancel", { method: "POST" }); }
+  catch (e) { $("run-msg").textContent = "Отмена: " + e.message; }
+}
+
+init();
