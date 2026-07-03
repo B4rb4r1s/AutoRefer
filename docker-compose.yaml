@@ -1,0 +1,201 @@
+# ============================================================================
+# AutoRefer — общий стенд оркестрации всех компонентов системы.
+#
+# Сервисы: db (PostgreSQL) → kwe (8008) · kgs (8010, + ollama 11434) ·
+# tsm (8020, + tsm-dashboard 8050) → portal (8080, главное приложение).
+# Внутри сети сервисы обращаются друг к другу по имени (kwe:8008, kgs:8010,
+# tsm:8020, db:5432); наружу проброшены порты для отладки и демо-страниц.
+#
+# Быстрый старт (сервер с GPU):
+#   docker compose up --build -d
+#   docker compose exec ollama ollama pull qwen2.5:7b-instruct   # один раз
+#   # → портал: http://localhost:8080 ; дашборд TSM: http://localhost:8050
+#
+# Проверка UX без тяжёлых моделей (заглушки клиентов портала):
+#   PORTAL_KGS_DUMMY=true PORTAL_TSM_DUMMY=true PORTAL_KWE_DUMMY=true \
+#     docker compose up --build portal db
+#
+# Значения по умолчанию рассчитаны на живую копию БД в data/articles_pgdata.
+# ============================================================================
+
+x-db-dsn: &db_dsn postgresql://user:1234@db:5432/articles
+
+services:
+  # ── Общая БД: PostgreSQL с копией исследовательского корпуса ──────────
+  db:
+    image: postgres:17
+    container_name: autorefer-db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: articles
+    ports:
+      - "5534:5432"                     # наружу — как в data/docker-compose.yaml
+    volumes:
+      - ./data/articles_pgdata:/var/lib/postgresql/data   # живая копия БД
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d articles"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [autorefer-net]
+
+  # ── KWE: извлечение ключевых терминов (канон порт 8008) ──────────────
+  kwe:
+    image: autorefer-kwe
+    container_name: autorefer-kwe
+    build:
+      context: ./modules/KWE
+      dockerfile: Dockerfile
+    command: ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8008"]
+    environment:
+      LOG_LEVEL: INFO
+      MODEL_DIR: /app/MODELS
+    ports:
+      - "8008:8008"
+    volumes:
+      - ./modules/KWE:/app            # код + MODELS (Stanza/corpus_stats/fastText)
+      - ./data:/app/data              # общий слой БД (для /batch, /evaluation)
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8008/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s               # первая инициализация Stanza долгая
+    networks: [autorefer-net]
+    # GPU (опц., ускоряет Stanza): раскомментировать на машине с nvidia-toolkit.
+    # deploy:
+    #   resources: {reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}}
+
+  # ── KGS: итерационное реферирование локальной LLM (порт 8010) ────────
+  # KGS зовёт TSM /diagnose внутри цикла; термины K получает от портала.
+  kgs:
+    image: autorefer-kgs
+    container_name: autorefer-kgs
+    build:
+      context: ./modules/KGS
+      dockerfile: Dockerfile
+      args:
+        WITH_GENERATOR: "${KGS_WITH_GENERATOR:-0}"   # 1 — вшить torch (backend=transformers)
+        TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
+    environment:
+      KGS_BACKEND: "${KGS_BACKEND:-ollama}"          # ollama | transformers | (dummy)
+      OLLAMA_URL: http://ollama:11434
+      KGS_OLLAMA_MODEL: "${KGS_OLLAMA_MODEL:-qwen2.5:7b-instruct}"
+      KGS_MODEL_NAME: "${KGS_MODEL_NAME:-Qwen/Qwen2.5-7B-Instruct}"
+      TSM_URL: http://tsm:8020
+      DB_DSN: *db_dsn                                # запись r* строго по DSN
+      KGS_DUMMY: "${KGS_DUMMY:-false}"
+      KGS_TSM_DUMMY: "${KGS_TSM_DUMMY:-false}"
+    ports:
+      - "8010:8010"
+    volumes:
+      - ./modules/KGS/runs:/app/runs                 # JSON-экспорт траекторий H
+    depends_on:
+      db: {condition: service_healthy}
+      ollama: {condition: service_started}
+      tsm: {condition: service_started}
+    networks: [autorefer-net]
+
+  # Сервис генерации Ollama (веса живут здесь; образ KGS остаётся лёгким).
+  ollama:
+    image: ollama/ollama:latest
+    container_name: autorefer-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ./modules/KGS/ollama_models:/root/.ollama    # кэш весов (persist, вне VCS)
+    networks: [autorefer-net]
+    # GPU для приемлемой скорости LLM: раскомментировать на машине с nvidia.
+    # deploy:
+    #   resources: {reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}}
+
+  # ── TSM: диагностическая оценка и калибровка (API 8020) ──────────────
+  tsm:
+    image: autorefer-tsm
+    container_name: autorefer-tsm
+    build:
+      context: ./modules/TSM
+      dockerfile: Dockerfile
+      args:
+        WITH_BERTSCORE: "${TSM_WITH_BERTSCORE:-1}"   # 1 — семантическая метрика (torch)
+        WITH_DASHBOARD: "1"
+        TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
+    environment:
+      DB_DSN: *db_dsn
+      BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"    # cuda — на сервере с GPU
+      TSM_ENCODER: "${TSM_ENCODER:-ai-forever/ruRoberta-large}"
+    ports:
+      - "8020:8020"
+    volumes:
+      - ./modules/TSM/profiles:/app/profiles         # профили калибровки (persist)
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [autorefer-net]
+    # GPU (опц., ускоряет BERTScore): + BERTSCORE_DEVICE=cuda.
+    # deploy:
+    #   resources: {reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}}
+
+  # Дашборд TSM (Dash + Plotly) — визуализация диагностики и рисунки Главы 4.
+  tsm-dashboard:
+    image: autorefer-tsm                             # тот же образ, что и tsm
+    container_name: autorefer-tsm-dashboard
+    command: ["python", "-m", "dashboard"]
+    environment:
+      DB_DSN: *db_dsn
+      BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"
+      TSM_ENCODER: "${TSM_ENCODER:-ai-forever/ruRoberta-large}"
+    ports:
+      - "8050:8050"
+    volumes:
+      - ./modules/TSM/profiles:/app/profiles
+    depends_on:
+      tsm: {condition: service_started}
+      db: {condition: service_healthy}
+    networks: [autorefer-net]
+
+  # ── Portal: оркестратор и главное приложение (порт 8080) ─────────────
+  portal:
+    image: autorefer-portal
+    container_name: autorefer-portal
+    build:
+      context: .                                     # контекст = корень (нужен data/)
+      dockerfile: portal/Dockerfile
+    environment:
+      KWE_URL: http://kwe:8008
+      KGS_URL: http://kgs:8010
+      TSM_URL: http://tsm:8020
+      DB_DSN: *db_dsn                                # строго; портал применяет миграции на старте
+      PORTAL_KWE_DUMMY: "${PORTAL_KWE_DUMMY:-false}"
+      PORTAL_KGS_DUMMY: "${PORTAL_KGS_DUMMY:-false}"
+      PORTAL_TSM_DUMMY: "${PORTAL_TSM_DUMMY:-false}"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./portal/results:/app/portal/results         # CSV/таблицы экспериментов и исследований
+    depends_on:
+      db: {condition: service_healthy}
+      kwe: {condition: service_started}
+      kgs: {condition: service_started}
+      tsm: {condition: service_started}
+    networks: [autorefer-net]
+
+  # ── KWE GUI (Streamlit, демо-страница компонента) — опционально ──────
+  kwe-gui:
+    image: autorefer-kwe-gui
+    container_name: autorefer-kwe-gui
+    profiles: ["demo"]                               # docker compose --profile demo up
+    build:
+      context: ./modules/KWE/GUI
+      dockerfile: Dockerfile
+    environment:
+      API_URL: http://kwe:8008
+    ports:
+      - "8501:8501"
+    depends_on:
+      kwe: {condition: service_started}
+    networks: [autorefer-net]
+
+networks:
+  autorefer-net:
+    driver: bridge
