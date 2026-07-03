@@ -1,10 +1,9 @@
 """api.py — FastAPI портала: оркестрация, история, справочники, индикаторы.
 
-Статус Ф0 (каркас и клиенты): рабочие ``/health``, ``/api/services``,
-чтение публикаций и истории прогонов из БД, справочники-прокси
-(KWE методы, KGS модели/реестры, TSM профили); запуски —
-``POST /api/runs`` (Ф1), ``/api/experiments`` (Ф3), ``/api/calibrations``
-(Ф4) — отвечают 501 до своих фаз. Контракт зафиксирован целиком.
+Статус Ф1 (сквозной сценарий): ``POST /api/runs`` живой — прогон одного
+документа в фоне со статусом/прогрессом/итогом в БД, мягкая отмена;
+плюс всё из Ф0: индикаторы, публикации, история, справочники-прокси.
+``/api/experiments`` (Ф3) и ``/api/calibrations`` (Ф4) — 501 до своих фаз.
 
 Соглашения об ошибках: недоступный сосед → 502 (UpstreamError), проблемы
 БД → 503 (psycopg.Error или отсутствие DB_DSN).
@@ -18,7 +17,7 @@ from pathlib import Path
 from typing import Optional
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -30,10 +29,11 @@ from .health import check_services
 from .schemas import (CalibrationRequest, ExperimentRequest, HealthResponse,
                       LoadModelRequest, PublicationList, RunAccepted, RunInfo,
                       RunList, RunRequest, ServicesResponse)
+from .tasks import run_single_task
 
 logger = logging.getLogger("portal")
 
-VERSION = "0.1.0-phase0"
+VERSION = "0.2.0-phase1"
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -173,17 +173,44 @@ def get_run(run_id: int) -> RunInfo:
 
 
 @app.post("/api/runs", response_model=RunAccepted, status_code=202,
-          tags=["runs"], summary="Одиночный прогон сквозного сценария (Ф1)")
-def create_run(request: RunRequest) -> RunAccepted:
-    raise HTTPException(
-        status_code=501,
-        detail="Сквозной сценарий — фаза Ф1 (контракт зафиксирован в Ф0)")
+          tags=["runs"],
+          summary="Одиночный прогон сквозного сценария (в фоне)")
+def create_run(request: RunRequest,
+               background_tasks: BackgroundTasks) -> RunAccepted:
+    """Принять прогон: строка в portal_runs (pending) + фоновая задача.
+
+    Публикация проверяется до принятия — несуществующий id отклоняется
+    сразу (404), а не ошибкой в фоне. Прогресс/итог — GET /api/runs/{id}.
+    """
+    with _db() as db:
+        if (request.publication_id is not None
+                and db.get_publication(request.publication_id) is None):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Публикация {request.publication_id} не найдена")
+        run_id = db.create_run(
+            "single",
+            config=request.config.model_dump(mode="json"),
+            publication_id=request.publication_id,
+        )
+    background_tasks.add_task(run_single_task, run_id, request)
+    return RunAccepted(run_id=run_id)
 
 
-@app.post("/api/runs/{run_id}/cancel", tags=["runs"],
-          summary="Мягкая отмена прогона (Ф1)")
-def cancel_run(run_id: int):
-    raise HTTPException(status_code=501, detail="Отмена — фаза Ф1")
+@app.post("/api/runs/{run_id}/cancel", response_model=RunAccepted,
+          tags=["runs"],
+          summary="Мягкая отмена прогона (на границе шага/документа)")
+def cancel_run(run_id: int) -> RunAccepted:
+    with _db() as db:
+        row = db.get_run(run_id)
+        if row is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Прогон {run_id} не найден")
+        if not db.cancel_run(run_id):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Прогон {run_id} уже завершён ({row['status']})")
+    return RunAccepted(run_id=run_id, status="cancelled")
 
 
 # ────────────────────────────────────────────────────────────────────────

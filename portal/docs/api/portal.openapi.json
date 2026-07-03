@@ -3,7 +3,7 @@
   "info": {
     "title": "AutoRefer Portal",
     "description": "Оркестратор и главное приложение AutoRefer: сквозной сценарий текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; эксперименты над выборкой корпуса; управление калибровкой TSM. Portal не считает метрики и не грузит модели.",
-    "version": "0.1.0-phase0"
+    "version": "0.2.0-phase1"
   },
   "paths": {
     "/health": {
@@ -245,7 +245,8 @@
         "tags": [
           "runs"
         ],
-        "summary": "Одиночный прогон сквозного сценария (Ф1)",
+        "summary": "Одиночный прогон сквозного сценария (в фоне)",
+        "description": "Принять прогон: строка в portal_runs (pending) + фоновая задача.\n\nПубликация проверяется до принятия — несуществующий id отклоняется\nсразу (404), а не ошибкой в фоне. Прогресс/итог — GET /api/runs/{id}.",
         "operationId": "create_run_api_runs_post",
         "requestBody": {
           "required": true,
@@ -328,7 +329,7 @@
         "tags": [
           "runs"
         ],
-        "summary": "Мягкая отмена прогона (Ф1)",
+        "summary": "Мягкая отмена прогона (на границе шага/документа)",
         "operationId": "cancel_run_api_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -346,7 +347,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
               }
             }
           },

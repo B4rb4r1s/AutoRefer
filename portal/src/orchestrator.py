@@ -1,0 +1,235 @@
+"""orchestrator.py — сквозной сценарий одного документа (бриф §3).
+
+Последовательность: (опц.) очистка текста → сохранить/найти публикацию в БД →
+KWE ``/extract`` → термины в БД → KGS ``/summarize`` (однопроходно) или
+``/iterate`` (итерационно; KGS внутри зовёт TSM за диагнозом и сам пишет r*
+в ``abstracts``, метрики r* пишет TSM) → фиксация итога в ``portal_runs``.
+
+Каждый шаг — с замером времени; текущий шаг пишется в ``progress`` (§4:
+оператор видит, что происходит). Отмена мягкая: статус проверяется на
+границах шагов; сам HTTP-вызов KGS не прерывается.
+
+Маппинг режима на KGS: ``use_feedback=False`` → ``/summarize`` (без КС —
+пустой список keywords; KGS сам разрешает use_keywords=bool(keywords)),
+``use_feedback=True`` → ``/iterate`` с явными флагами. ``revise`` имеет смысл
+только в итерационном режиме — в ``/summarize`` не передаётся.
+"""
+
+from __future__ import annotations
+
+import logging
+from time import perf_counter
+from typing import Optional
+
+from .clients import Term, UpstreamError
+from .db import PortalDB
+from .schemas import RunConfig, RunRequest
+
+# data/ уже в sys.path после импорта .db (поиск вверх по дереву).
+from preprocessing import TextCleaner  # noqa: E402
+
+logger = logging.getLogger("portal.orchestrator")
+
+# source для публикаций, добавленных оператором через портал: не смешиваем
+# с корпусами загрузчиков ('480', '17k', …).
+PORTAL_SOURCE = "portal"
+
+
+class RunCancelled(Exception):
+    """Прогон отменён оператором (статус уже выставлен cancel_run'ом)."""
+
+
+def execute_run(db: PortalDB, kwe, kgs, run_id: int, request: RunRequest) -> None:
+    """Исполнить одиночный прогон, ведя статус/прогресс/итог в portal_runs."""
+    timings: dict[str, float] = {}
+    db.start_run(run_id)
+    try:
+        result = _run_document(db, kwe, kgs, run_id, request, timings)
+    except RunCancelled:
+        logger.info("Прогон %d отменён оператором", run_id)
+        return
+    except UpstreamError as exc:
+        logger.warning("Прогон %d: сервис недоступен: %s", run_id, exc)
+        db.fail_run(run_id, str(exc), result={"timings": timings})
+        return
+    except Exception as exc:                           # noqa: BLE001
+        logger.exception("Прогон %d: ошибка", run_id)
+        db.fail_run(run_id, f"{type(exc).__name__}: {exc}",
+                    result={"timings": timings})
+        return
+    db.finish_run(run_id, result)
+    logger.info("Прогон %d завершён: class=%s q=%.3f",
+                run_id, result.get("class"), result.get("q") or 0.0)
+
+
+def _run_document(db: PortalDB, kwe, kgs, run_id: int,
+                  request: RunRequest, timings: dict) -> dict:
+    total_started = perf_counter()
+    cfg = request.config
+
+    _step(db, run_id, "prepare")
+    publication_id, text = _resolve_text(db, run_id, request, timings)
+
+    _raise_if_cancelled(db, run_id)
+    terms: list[Term] = []
+    if cfg.use_keywords:
+        _step(db, run_id, "extract")
+        terms = _extract_terms(db, kwe, publication_id, text, cfg, timings)
+
+    _raise_if_cancelled(db, run_id)
+    _step(db, run_id, "generate")
+    keywords = [t.normalized for t in terms]
+    result = _generate(kgs, publication_id, text, keywords, cfg, timings)
+
+    result["keywords"] = [
+        {"term": t.normalized, "score": t.score} for t in terms]
+    timings["total_s"] = round(perf_counter() - total_started, 3)
+    result["timings"] = timings
+    return result
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Шаги сценария
+# ────────────────────────────────────────────────────────────────────────
+
+def _resolve_text(db: PortalDB, run_id: int, request: RunRequest,
+                  timings: dict) -> tuple[int, str]:
+    """Публикация из БД (clean_text приоритетен) либо новая из текста."""
+    if request.publication_id is not None:
+        pub = db.get_publication(request.publication_id)
+        if pub is None:
+            raise ValueError(f"публикация {request.publication_id} не найдена")
+        return pub["id"], (pub["clean_text"] or pub["full_text"])
+
+    raw = request.text
+    text = raw
+    if request.config.clean:
+        started = perf_counter()
+        text = TextCleaner().clean(raw)
+        timings["clean_s"] = round(perf_counter() - started, 3)
+
+    title = request.title or _default_title(raw)
+    publication_id = db.add_publication(
+        title=title,
+        full_text=raw,
+        clean_text=text if request.config.clean else None,
+        source=PORTAL_SOURCE,
+    )
+    db.set_run_publication(run_id, publication_id)
+    return publication_id, text
+
+
+def _default_title(text: str) -> str:
+    for line in text.strip().splitlines():
+        line = line.strip()
+        if line:
+            return line[:200]
+    return "Без названия"
+
+
+def _extract_terms(db: PortalDB, kwe, publication_id: int, text: str,
+                   cfg: RunConfig, timings: dict) -> list[Term]:
+    """KWE /extract + запись терминов в БД (конвенция KWE /batch:
+    extraction_methods.name = имя метода реестра KWE)."""
+    started = perf_counter()
+    terms = kwe.extract(
+        text,
+        method=cfg.terms.method,
+        top_k=cfg.terms.top_k,
+        params=cfg.terms.params or None,
+        doc_id=str(publication_id),
+    )
+    timings["extract_s"] = round(perf_counter() - started, 3)
+
+    if terms:
+        method_id = db.add_extraction_method(cfg.terms.method)
+        db.add_extracted_keywords(
+            publication_id, method_id,
+            [(t.normalized, t.score) for t in terms])
+    return terms
+
+
+def _generate(kgs, publication_id: Optional[int], text: str,
+              keywords: list[str], cfg: RunConfig, timings: dict) -> dict:
+    """KGS-генерация; итог приводится к единой форме для history-UI."""
+    theta_payload = cfg.theta0.to_payload() if cfg.theta0 else None
+    started = perf_counter()
+
+    if cfg.use_feedback:
+        data = kgs.iterate(
+            original_text=text,
+            keywords=keywords,
+            profile_id=cfg.profile_id,
+            use_keywords=cfg.use_keywords,
+            use_feedback=True,
+            revise=cfg.revise,
+            theta0=theta_payload,
+            t_max=cfg.t_max,
+            model=cfg.model,
+            backend=cfg.backend,
+            publication_id=publication_id,
+        )
+        timings["generate_s"] = round(perf_counter() - started, 3)
+        best = _best_record(data)
+        return {
+            "summary": data.get("best_summary"),
+            "class": best.get("class"),
+            "q": data.get("best_q"),
+            "z": best.get("z"),
+            "model": data.get("model"),
+            "abstract_id": data.get("abstract_id"),
+            "iterations": data.get("total_iterations"),
+            "stop_reason": data.get("stop_reason"),
+            "reached_target": data.get("reached_target"),
+            "trajectory": data.get("trajectory"),
+            "trajectory_file": data.get("trajectory_file"),
+            "resolved": data.get("resolved"),
+        }
+
+    data = kgs.summarize(
+        original_text=text,
+        keywords=keywords,        # без КС — пустой список (KGS сам разрешит)
+        profile_id=cfg.profile_id,
+        theta=theta_payload,
+        model=cfg.model,
+        backend=cfg.backend,
+        publication_id=publication_id,
+    )
+    timings["generate_s"] = round(perf_counter() - started, 3)
+    return {
+        "summary": data.get("summary"),
+        "class": data.get("class"),
+        "q": data.get("q"),
+        "z": data.get("z"),
+        "model": data.get("model"),
+        "abstract_id": data.get("abstract_id"),
+        "iterations": 1,
+        "stop_reason": None,
+        "reached_target": None,
+        "trajectory": None,
+        "trajectory_file": None,
+        "resolved": None,
+    }
+
+
+def _best_record(data: dict) -> dict:
+    """Запись траектории лучшей итерации (class/z берутся из неё)."""
+    trajectory = data.get("trajectory") or []
+    best_iteration = data.get("best_iteration")
+    for record in trajectory:
+        if record.get("iteration") == best_iteration:
+            return record
+    return trajectory[-1] if trajectory else {}
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Служебное
+# ────────────────────────────────────────────────────────────────────────
+
+def _step(db: PortalDB, run_id: int, step: str) -> None:
+    db.update_progress(run_id, {"step": step})
+
+
+def _raise_if_cancelled(db: PortalDB, run_id: int) -> None:
+    if db.get_run_status(run_id) == "cancelled":
+        raise RunCancelled

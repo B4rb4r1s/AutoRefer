@@ -59,7 +59,7 @@ def test_health():
     data = resp.json()
     assert data["status"] == "ok"
     assert data["db"] == "not_configured"
-    assert data["version"].startswith("0.1.0")
+    assert data["version"] and "phase" in data["version"]
 
 
 def test_openapi_paths():
@@ -145,13 +145,6 @@ def test_theta0_payload():
 
 
 def test_stubs_501():
-    run = client.post("/api/runs", json={
-        "text": "текст для реферирования", "config": _CONFIG})
-    assert run.status_code == 501, run.text
-
-    cancel = client.post("/api/runs/1/cancel")
-    assert cancel.status_code == 501
-
     exp = client.post("/api/experiments", json={"config": _CONFIG})
     assert exp.status_code == 501, exp.text
 
@@ -169,6 +162,14 @@ def test_db_endpoints_503_without_dsn():
         resp = client.get(url)
         assert resp.status_code == 503, f"{url}: {resp.status_code}"
         assert "DB_DSN" in resp.json()["detail"]
+
+    # Запуск и отмена прогона без настроенной БД тоже отвечают 503.
+    run = client.post("/api/runs", json={
+        "text": "текст для реферирования", "config": _CONFIG})
+    assert run.status_code == 503, run.text
+
+    cancel = client.post("/api/runs/1/cancel")
+    assert cancel.status_code == 503, cancel.text
 
 
 def test_index_served():
