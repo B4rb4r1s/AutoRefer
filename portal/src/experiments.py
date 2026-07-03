@@ -49,20 +49,30 @@ def resolve_selection(db, selection: CorpusSelection) -> list[int]:
 
 
 def run_experiment(db, kwe, kgs, experiment_id: int, config_dict: dict,
-                   pub_ids: list[int], results_dir: Path) -> None:
-    """Прогнать эксперимент над выборкой, ведя прогресс/итог в БД + CSV."""
+                   pub_ids: list[int], results_dir: Path,
+                   skip_existing: bool = False) -> None:
+    """Прогнать эксперимент над выборкой, ведя прогресс/итог в БД + CSV.
+
+    ``skip_existing`` (для возобновления, §9): документы, у которых уже есть
+    успешный элемент под этим экспериментом, пропускаются — прерванный
+    эксперимент можно перезапустить с той же строкой и он продолжит с места
+    остановки. Итог считается по ВСЕМ элементам эксперимента (aggregate_items),
+    поэтому пропуски учтены корректно.
+    """
     db.start_run(experiment_id)
     total = len(pub_ids)
+    done_pubs = _done_publications(db, experiment_id) if skip_existing else set()
     processed = failed = 0
-    q_values: list[float] = []
-    class_counts: dict[str, int] = {}
-    _progress(db, experiment_id, total, processed, failed)
 
     for index, pub_id in enumerate(pub_ids):
         if db.get_run_status(experiment_id) == "cancelled":
             logger.info("Эксперимент %d отменён на документе %d/%d",
                         experiment_id, index, total)
             break
+        if pub_id in done_pubs:
+            processed += 1
+            _progress(db, experiment_id, total, processed, failed, pub_id, index + 1)
+            continue
 
         item_id = db.create_run(
             "experiment_item", config_dict,
@@ -70,20 +80,13 @@ def run_experiment(db, kwe, kgs, experiment_id: int, config_dict: dict,
         request = RunRequest(publication_id=pub_id, config=RunConfig(**config_dict))
         execute_run(db, kwe, kgs, item_id, request)
 
-        item = db.get_run(item_id)
         processed += 1
-        if item["status"] == "error":
+        if db.get_run(item_id)["status"] == "error":
             failed += 1
-        else:
-            r = item.get("result") or {}
-            if r.get("q") is not None:
-                q_values.append(r["q"])
-            cls = r.get("class")
-            if cls:
-                class_counts[cls] = class_counts.get(cls, 0) + 1
         _progress(db, experiment_id, total, processed, failed, pub_id, index + 1)
 
-    summary = _summary(total, processed, failed, q_values, class_counts)
+    summary = {"total": total, "processed": processed,
+               **aggregate_items(db, experiment_id)}
     try:
         summary["csv"] = str(write_experiment_csv(db, experiment_id, results_dir))
     except Exception as exc:                           # noqa: BLE001
@@ -96,7 +99,68 @@ def run_experiment(db, kwe, kgs, experiment_id: int, config_dict: dict,
     else:
         db.finish_run(experiment_id, summary)
     logger.info("Эксперимент %d завершён: обработано %d/%d, ошибок %d",
-                experiment_id, processed, total, failed)
+                experiment_id, processed, total, summary["failed"])
+
+
+def _done_publications(db, experiment_id: int) -> set:
+    """id публикаций с успешным элементом под экспериментом (для skip_existing)."""
+    _, items = db.list_runs(
+        kind="experiment_item", parent_id=experiment_id, limit=1_000_000)
+    return {it["publication_id"] for it in items if it["status"] == "done"}
+
+
+def aggregate_items(db, parent_id: int) -> dict:
+    """Агрегаты по элементам под родителем (эксперимент или конфигурация study).
+
+    Считается по всем done-элементам, поэтому корректно и при пропусках
+    (возобновление): mean_q, доля c1, средние z по осям, среднее итераций,
+    доля досрочной остановки (§9).
+    """
+    _, items = db.list_runs(
+        kind="experiment_item", parent_id=parent_id, limit=1_000_000)
+    q_values: list[float] = []
+    iters: list[int] = []
+    z_values = {"lex": [], "sem": [], "comp": []}
+    class_counts: dict[str, int] = {}
+    early = failed = succeeded = 0
+
+    for it in items:
+        if it["status"] == "error":
+            failed += 1
+            continue
+        if it["status"] != "done":
+            continue
+        succeeded += 1
+        r = it.get("result") or {}
+        if r.get("q") is not None:
+            q_values.append(r["q"])
+        cls = r.get("class")
+        if cls:
+            class_counts[cls] = class_counts.get(cls, 0) + 1
+        if r.get("iterations") is not None:
+            iters.append(r["iterations"])
+        z = r.get("z") or {}
+        for axis in z_values:
+            if z.get(axis) is not None:
+                z_values[axis].append(z[axis])
+        if r.get("reached_target"):
+            early += 1
+
+    return {
+        "count": succeeded,
+        "failed": failed,
+        "mean_q": _mean(q_values),
+        "share_c1": (round(class_counts.get("c1", 0) / succeeded, 4)
+                     if succeeded else None),
+        "mean_iterations": _mean(iters),
+        "mean_z": {axis: _mean(vals) for axis, vals in z_values.items()},
+        "share_early_stop": round(early / succeeded, 4) if succeeded else None,
+        "by_class": class_counts,
+    }
+
+
+def _mean(xs) -> float | None:
+    return round(sum(xs) / len(xs), 4) if xs else None
 
 
 def _progress(db, experiment_id, total, processed, failed,
@@ -106,14 +170,3 @@ def _progress(db, experiment_id, total, processed, failed,
         "current_index": current_index,
         "current_publication": current_publication,
     })
-
-
-def _summary(total, processed, failed, q_values, class_counts) -> dict:
-    succeeded = processed - failed
-    return {
-        "total": total, "processed": processed, "failed": failed,
-        "mean_q": round(sum(q_values) / len(q_values), 4) if q_values else None,
-        "share_c1": (round(class_counts.get("c1", 0) / succeeded, 4)
-                     if succeeded else None),
-        "by_class": class_counts,
-    }

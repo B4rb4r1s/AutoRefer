@@ -222,6 +222,45 @@ def test_empty_selection_rejected():
         assert resp.status_code == 400, resp.text
 
 
+def test_study_end_to_end():
+    ids = _seed_publications(2)
+    with TestClient(app) as client:
+        # Сетка 2 конфигурации (use_feedback) × 2 документа = 4 элемента.
+        resp = client.post("/api/studies", json={
+            "base": {"profile_id": "dummy-profile"},
+            "design": {"use_feedback": [False, True]},
+            "selection": {"ids": ids}})
+        assert resp.status_code == 202, resp.text
+        study_id = resp.json()["run_id"]
+        _CLEANUP["runs"].append(study_id)
+
+        detail = client.get(f"/api/studies/{study_id}").json()
+        study = detail["study"]
+        assert study["status"] == "done", study
+        assert study["result"]["configs"] == 2
+        assert study["result"]["items_done"] == 4
+        assert study["result"]["rows"], "сводка модель×режим пуста"
+        # Провенанс: дизайн, выборка, версия, снимок сервисов.
+        assert study["config"]["design"] == {"use_feedback": [False, True]}
+        assert study["config"]["grid_size"] == 2
+        assert "services" in study["config"]
+        # Две конфигурации-эксперимента под исследованием — для уборки.
+        for exp in detail["experiments"]:
+            _CLEANUP["runs"].append(exp["run_id"])
+
+        # Сводная таблица CSV.
+        csv_resp = client.get(f"/api/studies/{study_id}/export.csv")
+        assert csv_resp.status_code == 200
+        assert csv_resp.text.startswith("model,mode,n,mean_q")
+
+        # Возобновление идемпотентно: элементов не прибавилось.
+        before = study["result"]["items_done"]
+        resume = client.post(f"/api/studies/{study_id}/resume")
+        assert resume.status_code == 202
+        after = client.get(f"/api/studies/{study_id}").json()
+        assert after["study"]["result"]["items_done"] == before
+
+
 def test_calibration_end_to_end():
     with TestClient(app) as client:
         resp = client.post("/api/calibrations", json={

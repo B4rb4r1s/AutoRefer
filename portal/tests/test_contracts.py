@@ -194,9 +194,14 @@ def test_pages_and_assets_served():
     assert calibration.status_code == 200
     assert "Калибровка профиля TSM" in calibration.text
 
+    studies = client.get("/studies")
+    assert studies.status_code == 200
+    assert "Факторный перебор" in studies.text
+
     for asset in ("/static/styles.css", "/static/common.js",
                   "/static/run.js", "/static/history.js",
-                  "/static/experiments.js", "/static/calibration.js"):
+                  "/static/experiments.js", "/static/calibration.js",
+                  "/static/studies.js"):
         resp = client.get(asset)
         assert resp.status_code == 200, f"{asset}: {resp.status_code}"
 

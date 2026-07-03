@@ -1,0 +1,238 @@
+"""study.py — задел движка экспериментов Главы 4 (бриф §9): факторный перебор.
+
+Исследование (study) — верхний уровень над базовым запуском (§5): факторный
+дизайн (декартово произведение осей) даёт список конфигураций, каждая
+исполняется как эксперимент (`experiments.run_experiment`) над одной и той же
+выборкой. Базовый запуск НЕ переписывается — движок надстраивается над ним.
+
+Свойства раннера (§9):
+- **идемпотентность/возобновляемость:** конфигурация сопоставляется с уже
+  существующим экспериментом под исследованием по сигнатуре; завершённые
+  пропускаются, недоделанные продолжаются (``run_experiment(skip_existing=True)``);
+- **провенанс:** каждый элемент хранит полную ``RunConfig`` (модель, бэкенд,
+  θ0, профиль, источник терминов); исследование хранит дизайн, выборку и снимок
+  версий сервисов.
+
+Сводки (§9) — агрегаты модель × режим — в `study_summary`; экспорт таблиц
+(CSV/Markdown/LaTeX) — в `results.write_study_tables`. Построение рисунков
+Главы 4 — не здесь: визуализацией диагностических распределений владеет дашборд
+TSM; portal отдаёт машиночитаемые таблицы (CSV) и `summary.json`, из которых
+рисунки регенерируются в дашборде/ноутбуке одной командой.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+import logging
+from pathlib import Path
+
+from .experiments import aggregate_items, run_experiment
+from .schemas import RunConfig
+
+logger = logging.getLogger("portal.study")
+
+# Оси перебора (бриф §9). Ключ — имя оси, значение — куда уровень ложится в
+# RunConfig. Уровни задаёт оператор; ось без уровней в переборе не участвует.
+FLAG_AXES = ("use_keywords", "use_feedback", "revise")
+FIELD_AXES = ("model", "backend", "t_max", "profile_id")
+THETA_AXES = ("instruction", "fmt", "k", "temperature", "target_words")
+GRID_AXES = FLAG_AXES + FIELD_AXES + ("terms_method",) + THETA_AXES
+
+# Пресеты режима для читаемой метки группы (совпадает с UI/KGS).
+_MODE_PRESETS = {
+    (False, False, False): "E1", (True, False, False): "E2",
+    (False, True, False): "E3", (True, True, False): "E4",
+    (True, True, True): "E5",
+}
+
+
+def _apply_axis(cfg: dict, axis: str, value) -> None:
+    if axis in FLAG_AXES or axis in FIELD_AXES:
+        cfg[axis] = value
+    elif axis == "terms_method":
+        cfg.setdefault("terms", {})
+        cfg["terms"]["method"] = value
+    elif axis in THETA_AXES:
+        cfg.setdefault("theta0", {})
+        if cfg["theta0"] is None:
+            cfg["theta0"] = {}
+        cfg["theta0"][axis] = value
+    else:
+        raise ValueError(f"неизвестная ось перебора: {axis}")
+
+
+def build_grid(base: RunConfig, factors: dict) -> list[dict]:
+    """Декартово произведение осей → список нормализованных RunConfig-словарей.
+
+    ``factors`` — {ось: [уровни]}; оси без уровней игнорируются. Каждая
+    комбинация накладывается на ``base``; результат валидируется через
+    RunConfig (нормализация — стабильная сигнатура для идемпотентности).
+    """
+    active = [(a, list(levels)) for a, levels in factors.items() if levels]
+    for axis, _ in active:
+        if axis not in GRID_AXES:
+            raise ValueError(
+                f"ось {axis!r} не поддерживается; доступны: {GRID_AXES}")
+
+    base_dict = base.model_dump(mode="json")
+    if not active:
+        return [RunConfig(**base_dict).model_dump(mode="json")]
+
+    names = [a for a, _ in active]
+    configs = []
+    for combo in itertools.product(*[levels for _, levels in active]):
+        cfg = json.loads(json.dumps(base_dict))       # глубокая копия
+        for axis, value in zip(names, combo):
+            _apply_axis(cfg, axis, value)
+        configs.append(RunConfig(**cfg).model_dump(mode="json"))
+    return configs
+
+
+def grid_size(factors: dict) -> int:
+    size = 1
+    for levels in factors.values():
+        if levels:
+            size *= len(levels)
+    return size
+
+
+def config_signature(cfg: dict) -> str:
+    """Стабильная короткая сигнатура конфигурации (для идемпотентности)."""
+    canon = json.dumps(cfg, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha1(canon.encode("utf-8")).hexdigest()[:16]
+
+
+def mode_label(cfg: dict) -> str:
+    """Читаемая метка режима: пресет E1–E5 либо флаги kw/fb/rev."""
+    flags = (bool(cfg.get("use_keywords")), bool(cfg.get("use_feedback")),
+             bool(cfg.get("revise")))
+    return _MODE_PRESETS.get(flags,
+                             f"kw{int(flags[0])}/fb{int(flags[1])}/rev{int(flags[2])}")
+
+
+def run_study(db, kwe, kgs, study_id: int, base_dict: dict, factors: dict,
+              pub_ids: list[int], results_dir: Path) -> None:
+    """Прогнать факторный перебор: конфигурация → эксперимент над выборкой.
+
+    Идемпотентно/возобновляемо: конфигурации с уже завершённым экспериментом
+    под исследованием пропускаются; недоделанные — продолжаются.
+    """
+    db.start_run(study_id)
+    configs = build_grid(RunConfig(**base_dict), factors)
+    total = len(configs)
+
+    # Существующие эксперименты под исследованием — для возобновления.
+    _, existing = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
+    by_sig = {config_signature(e["config"]): e for e in existing}
+
+    done = 0
+    for index, cfg in enumerate(configs):
+        if db.get_run_status(study_id) == "cancelled":
+            logger.info("Исследование %d отменено на конфигурации %d/%d",
+                        study_id, index, total)
+            break
+
+        exp = by_sig.get(config_signature(cfg))
+        if exp and exp["status"] == "done":
+            done += 1
+            _study_progress(db, study_id, total, done, index + 1)
+            continue
+
+        exp_id = exp["id"] if exp else db.create_run(
+            "experiment", cfg, parent_id=study_id)
+        run_experiment(db, kwe, kgs, exp_id, cfg, pub_ids, results_dir,
+                       skip_existing=True)
+        done += 1
+        _study_progress(db, study_id, total, done, index + 1)
+
+    summary = study_summary(db, study_id)
+    try:
+        from .results import write_study_tables
+        summary["tables"] = {k: str(v) for k, v
+                             in write_study_tables(db, study_id, results_dir).items()}
+    except Exception as exc:                           # noqa: BLE001
+        logger.warning("Исследование %d: таблицы не записаны: %s", study_id, exc)
+
+    if db.get_run_status(study_id) == "cancelled":
+        summary["cancelled"] = True
+        db.set_result(study_id, summary)
+    else:
+        db.finish_run(study_id, summary)
+    logger.info("Исследование %d завершено: конфигураций %d, элементов %d",
+                study_id, summary["configs"], summary["items_done"])
+
+
+def _study_progress(db, study_id, total, done, index) -> None:
+    db.update_progress(study_id, {
+        "configs_total": total, "configs_done": done, "current_index": index})
+
+
+def iter_study_items(db, study_id: int):
+    """Пройти все элементы (по документам) всех конфигураций исследования."""
+    _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
+    for exp in exps:
+        _, items = db.list_runs(
+            kind="experiment_item", parent_id=exp["id"], limit=1_000_000)
+        for item in items:
+            yield item
+
+
+def study_summary(db, study_id: int) -> dict:
+    """Сводка исследования: агрегаты по группам модель × режим (§9)."""
+    groups: dict[tuple, dict] = {}
+    items_total = items_done = 0
+
+    for item in iter_study_items(db, study_id):
+        items_total += 1
+        if item["status"] != "done":
+            continue
+        items_done += 1
+        cfg = item.get("config") or {}
+        r = item.get("result") or {}
+        model = cfg.get("model") or r.get("model") or "—"
+        key = (model, mode_label(cfg))
+        g = groups.setdefault(key, {
+            "q": [], "iters": [], "early": 0, "n": 0,
+            "classes": {}, "z": {"lex": [], "sem": [], "comp": []}})
+        g["n"] += 1
+        if r.get("q") is not None:
+            g["q"].append(r["q"])
+        if r.get("iterations") is not None:
+            g["iters"].append(r["iterations"])
+        if r.get("reached_target"):
+            g["early"] += 1
+        cls = r.get("class")
+        if cls:
+            g["classes"][cls] = g["classes"].get(cls, 0) + 1
+        z = r.get("z") or {}
+        for axis in g["z"]:
+            if z.get(axis) is not None:
+                g["z"][axis].append(z[axis])
+
+    rows = []
+    for (model, mode), g in sorted(groups.items()):
+        n = g["n"]
+        rows.append({
+            "model": model, "mode": mode, "n": n,
+            "mean_q": _mean(g["q"]),
+            "share_c1": round(g["classes"].get("c1", 0) / n, 4) if n else None,
+            "mean_z_lex": _mean(g["z"]["lex"]),
+            "mean_z_sem": _mean(g["z"]["sem"]),
+            "mean_z_comp": _mean(g["z"]["comp"]),
+            "mean_iterations": _mean(g["iters"]),
+            "share_early_stop": round(g["early"] / n, 4) if n else None,
+        })
+
+    _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
+    return {
+        "configs": len(exps),
+        "items_total": items_total,
+        "items_done": items_done,
+        "rows": rows,
+    }
+
+
+def _mean(xs) -> float | None:
+    return round(sum(xs) / len(xs), 4) if xs else None

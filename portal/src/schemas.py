@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-RunKind = Literal["single", "experiment", "experiment_item", "calibration"]
+RunKind = Literal["single", "experiment", "experiment_item", "calibration", "study"]
 RunStatusName = Literal["pending", "running", "done", "error", "cancelled", "interrupted"]
 
 
@@ -114,6 +114,40 @@ class ExperimentRequest(BaseModel):
     selection: CorpusSelection = Field(default_factory=CorpusSelection)
 
 
+class FactorialDesign(BaseModel):
+    """Факторный дизайн (§9): оси перебора — списки уровней.
+
+    Ось с непустым списком варьируется; пустая/None — берётся из ``base``.
+    Итоговая сетка — декартово произведение всех варьируемых осей. Имена осей
+    совпадают с полями RunConfig (флаги режима, модель/бэкенд, θ0, T_max,
+    источник терминов, профиль).
+    """
+    use_keywords: Optional[List[bool]] = None
+    use_feedback: Optional[List[bool]] = None
+    revise: Optional[List[bool]] = None
+    model: Optional[List[str]] = None
+    backend: Optional[List[Optional[str]]] = None
+    profile_id: Optional[List[str]] = None
+    terms_method: Optional[List[str]] = None
+    t_max: Optional[List[int]] = None
+    instruction: Optional[List[str]] = None
+    fmt: Optional[List[str]] = None
+    k: Optional[List[int]] = None
+    temperature: Optional[List[float]] = None
+    target_words: Optional[List[int]] = None
+
+    def factors(self) -> Dict[str, list]:
+        """Только варьируемые оси (непустые списки уровней)."""
+        return {k: v for k, v in self.model_dump().items() if v}
+
+
+class StudyRequest(BaseModel):
+    """Запуск факторного перебора над подвыборкой корпуса (§9)."""
+    base: RunConfig = Field(description="фиксированная конфигурация; оси дизайна её перекрывают")
+    design: FactorialDesign = Field(default_factory=FactorialDesign)
+    selection: CorpusSelection = Field(default_factory=CorpusSelection)
+
+
 class CalibrationRequest(BaseModel):
     """Параметры калибровки — передаются в TSM /calibrate КАК ЕСТЬ.
 
@@ -158,6 +192,12 @@ class ExperimentDetail(BaseModel):
     """Эксперимент (родительский прогон) + его элементы по документам."""
     experiment: "RunInfo"
     items: List["RunInfo"]
+
+
+class StudyDetail(BaseModel):
+    """Исследование (факторный перебор) + его конфигурации-эксперименты."""
+    study: "RunInfo"
+    experiments: List["RunInfo"]
 
 
 class PublicationInfo(BaseModel):

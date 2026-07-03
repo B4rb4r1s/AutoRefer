@@ -3,7 +3,7 @@
   "info": {
     "title": "AutoRefer Portal",
     "description": "Оркестратор и главное приложение AutoRefer: сквозной сценарий текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; эксперименты над выборкой корпуса; управление калибровкой TSM. Portal не считает метрики и не грузит модели.",
-    "version": "0.6.0-phase5"
+    "version": "0.7.0-phase6"
   },
   "paths": {
     "/health": {
@@ -490,6 +490,173 @@
         }
       }
     },
+    "/api/studies": {
+      "post": {
+        "tags": [
+          "studies"
+        ],
+        "summary": "Факторный перебор конфигураций над выборкой (§9)",
+        "description": "Запустить исследование: декартово произведение осей × выборка, в фоне.\n\nСтрока исследования хранит дизайн, выборку и снимок доступности сервисов\n(провенанс §9). Пустая выборка или пустая сетка отклоняются (400).",
+        "operationId": "create_study_api_studies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studies/{study_id}": {
+      "get": {
+        "tags": [
+          "studies"
+        ],
+        "summary": "Исследование, его конфигурации и сводка модель×режим",
+        "operationId": "get_study_api_studies__study_id__get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studies/{study_id}/export.csv": {
+      "get": {
+        "tags": [
+          "studies"
+        ],
+        "summary": "Сводная таблица модель×режим в CSV (§9)",
+        "operationId": "export_study_api_studies__study_id__export_csv_get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studies/{study_id}/resume": {
+      "post": {
+        "tags": [
+          "studies"
+        ],
+        "summary": "Возобновить исследование (пропустить уже посчитанное, §9)",
+        "description": "Перезапустить перебор по сохранённому дизайну: завершённые конфигурации\nи документы пропускаются (идемпотентность), недоделанные — продолжаются.",
+        "operationId": "resume_study_api_studies__study_id__resume_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/calibrations": {
       "post": {
         "tags": [
@@ -822,6 +989,202 @@
         "title": "ExperimentRequest",
         "description": "Эксперимент = конфигурация §4, применённая к подвыборке корпуса."
       },
+      "FactorialDesign": {
+        "properties": {
+          "use_keywords": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Keywords"
+          },
+          "use_feedback": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Feedback"
+          },
+          "revise": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revise"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "terms_method": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms Method"
+          },
+          "t_max": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Max"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "fmt": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fmt"
+          },
+          "k": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words"
+          }
+        },
+        "type": "object",
+        "title": "FactorialDesign",
+        "description": "Факторный дизайн (§9): оси перебора — списки уровней.\n\nОсь с непустым списком варьируется; пустая/None — берётся из ``base``.\nИтоговая сетка — декартово произведение всех варьируемых осей. Имена осей\nсовпадают с полями RunConfig (флаги режима, модель/бэкенд, θ0, T_max,\nисточник терминов, профиль)."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1119,7 +1482,8 @@
               "single",
               "experiment",
               "experiment_item",
-              "calibration"
+              "calibration",
+              "study"
             ],
             "title": "Kind"
           },
@@ -1389,6 +1753,47 @@
         ],
         "title": "ServicesResponse",
         "description": "Индикаторы всех зависимостей портала."
+      },
+      "StudyDetail": {
+        "properties": {
+          "study": {
+            "$ref": "#/components/schemas/RunInfo"
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/RunInfo"
+            },
+            "type": "array",
+            "title": "Experiments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "study",
+          "experiments"
+        ],
+        "title": "StudyDetail",
+        "description": "Исследование (факторный перебор) + его конфигурации-эксперименты."
+      },
+      "StudyRequest": {
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/RunConfig",
+            "description": "фиксированная конфигурация; оси дизайна её перекрывают"
+          },
+          "design": {
+            "$ref": "#/components/schemas/FactorialDesign"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/CorpusSelection"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base"
+        ],
+        "title": "StudyRequest",
+        "description": "Запуск факторного перебора над подвыборкой корпуса (§9)."
       },
       "TermsSource": {
         "properties": {

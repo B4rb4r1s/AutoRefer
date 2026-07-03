@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — исследования</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <span class="ver" id="version"></span>
+  <nav>
+    <a href="/">Новый прогон</a>
+    <a href="/experiments">Эксперименты</a>
+    <a href="/studies" class="active">Исследования</a>
+    <a href="/calibration">Калибровка</a>
+    <a href="/history">История</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main>
+  <div class="services" id="services"></div>
+
+  <h2>Факторный перебор (Глава 4, §9)</h2>
+  <p class="muted">Декартово произведение осей перебора даёт сетку конфигураций;
+  каждая исполняется как эксперимент над одной выборкой. Раннер идемпотентен и
+  возобновляем; итог — сводка модель×режим и таблицы (CSV/Markdown/LaTeX).</p>
+
+  <div class="card">
+    <h3>Базовая конфигурация и выборка</h3>
+    <div class="grid">
+      <label><span>Базовый профиль TSM</span><select id="base-profile"></select></label>
+      <label><span>source</span><input type="text" id="f-source" value="480"></label>
+      <label><span>tag</span><input type="text" id="f-tag" placeholder="любой"></label>
+      <label><span>лимит документов</span><input type="number" id="f-limit" value="10" min="1"></label>
+    </div>
+    <p class="muted">Фиксированные (не варьируемые) параметры берутся отсюда;
+    оси ниже их перекрывают.</p>
+  </div>
+
+  <div class="card">
+    <h3>Оси перебора</h3>
+    <div class="grid">
+      <label><span>Режим — ключевые слова</span><select id="ax-use_keywords" class="axis-flag">
+        <option value="">не варьировать</option><option value="both">оба (нет/да)</option></select></label>
+      <label><span>Режим — итерационная</span><select id="ax-use_feedback" class="axis-flag">
+        <option value="">не варьировать</option><option value="both">оба (нет/да)</option></select></label>
+      <label><span>Режим — ревизия</span><select id="ax-revise" class="axis-flag">
+        <option value="">не варьировать</option><option value="both">оба (нет/да)</option></select></label>
+      <label><span>T_max (через запятую)</span><input type="text" id="ax-t_max" placeholder="напр. 3,5,8"></label>
+    </div>
+
+    <h3 style="margin-top:1rem">Модели генерации <span class="muted">(отмеченные — уровни оси)</span></h3>
+    <div class="terms" id="ax-models"></div>
+    <h3 style="margin-top:.8rem">Калибровочные профили <span class="muted">(если отмечены — ось)</span></h3>
+    <div class="terms" id="ax-profiles"></div>
+    <h3 style="margin-top:.8rem">Методы извлечения терминов</h3>
+    <div class="terms" id="ax-methods"></div>
+
+    <details style="margin-top:1rem"><summary class="muted">Оси θ₀ (дополнительно)</summary>
+      <div class="grid" style="margin-top:.6rem">
+        <label><span>инструкция ι (multiselect)</span>
+          <select id="ax-instruction" multiple size="4"></select></label>
+        <label><span>формат f (multiselect)</span>
+          <select id="ax-fmt" multiple size="4"></select></label>
+        <label><span>k (через запятую)</span><input type="text" id="ax-k" placeholder="напр. 10,15,20"></label>
+        <label><span>τ температура (через запятую)</span><input type="text" id="ax-temperature" placeholder="напр. 0.2,0.5"></label>
+        <label><span>s целевая длина (через запятую)</span><input type="text" id="ax-target_words" placeholder="напр. 120,180"></label>
+      </div>
+    </details>
+
+    <p class="notice" id="gate-msg"></p>
+    <div class="row" style="margin-top:1rem">
+      <button class="primary" id="run-study">Запустить перебор</button>
+      <span class="muted">Размер сетки: <b id="grid-size">1</b> конфигураций</span>
+      <span id="msg" class="notice"></span>
+    </div>
+  </div>
+
+  <h2>Исследования <button id="reload" style="font-size:.85rem">Обновить</button></h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>статус</th><th>сетка</th><th>конфигураций</th>
+        <th>элементов</th><th>создано</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6" class="muted">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="detail-card" hidden>
+    <div class="row">
+      <h2 style="margin:0">Исследование <span id="detail-id" class="muted"></span></h2>
+      <a id="csv-link" class="pill" href="#" hidden>⤓ CSV</a>
+      <button id="resume-btn" hidden>Возобновить</button>
+    </div>
+    <div id="detail-summary"></div>
+    <h3 style="margin-top:1rem">Сводка модель × режим</h3>
+    <div style="max-height:24rem; overflow:auto"><table id="summary-table"></table></div>
+    <details style="margin-top:1rem"><summary class="muted">Конфигурации и провенанс</summary>
+      <pre id="detail-config"></pre></details>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/studies.js"></script>
+</body>
+</html>

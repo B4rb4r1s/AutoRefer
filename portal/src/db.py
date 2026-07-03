@@ -36,7 +36,11 @@ if str(_DATA_DIR) not in sys.path:
 
 from db import Database  # noqa: E402
 
-MIGRATION_FILE = _DATA_DIR / "migrations" / "2026_07_portal_runs.sql"
+# DDL прогонов портала — применяются по порядку (создание таблицы → расширения).
+PORTAL_MIGRATIONS = [
+    _DATA_DIR / "migrations" / "2026_07_portal_runs.sql",
+    _DATA_DIR / "migrations" / "2026_07_portal_study.sql",
+]
 
 _RUN_COLUMNS = ("id, kind, parent_id, status, publication_id, config, result, "
                 "progress, error, created_at, started_at, finished_at")
@@ -58,15 +62,15 @@ class PortalDB(Database):
             cur.execute("SELECT 1")
 
     def ensure_schema(self) -> None:
-        """Идемпотентно применить DDL прогонов из файла миграции.
+        """Идемпотентно применить DDL прогонов портала (все миграции по порядку).
 
-        Отдельное autocommit-соединение: файл содержит собственные
-        BEGIN/COMMIT (стиль data/migrations), внутри обычной транзакции
-        они дали бы вложенный BEGIN.
+        Отдельное autocommit-соединение: файлы содержат собственные BEGIN/COMMIT
+        (стиль data/migrations), внутри обычной транзакции они дали бы вложенный
+        BEGIN. Все миграции идемпотентны (IF NOT EXISTS / DROP IF EXISTS).
         """
-        sql = MIGRATION_FILE.read_text(encoding="utf-8")
         with psycopg.connect(self.dsn, autocommit=True) as conn:
-            conn.execute(sql)
+            for path in PORTAL_MIGRATIONS:
+                conn.execute(path.read_text(encoding="utf-8"))
 
     def mark_interrupted(self) -> int:
         """Пометить повисшие после перезапуска задачи (pending/running)."""

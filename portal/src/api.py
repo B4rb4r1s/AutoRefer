@@ -1,9 +1,10 @@
 """api.py — FastAPI портала: оркестрация, история, справочники, индикаторы.
 
-Статус Ф5 (индикаторы и гейтинг): UI опрашивает ``/api/services`` и блокирует
-операции, которым нужен недоступный сосед (§7); плюс калибровка Ф4, пакетные
-эксперименты Ф3, сквозной прогон Ф1, публикации, история, справочники-прокси.
-Portal не считает метрики и не калибрует сам — только оркеструет.
+Статус Ф6 (все фазы брифа): задел движка Главы 4 (§9) — факторный перебор
+конфигураций (``/api/studies``) с идемпотентным/возобновляемым раннером,
+провенансом и сводками модель×режим (экспорт CSV/Markdown/LaTeX); плюс
+индикаторы и гейтинг Ф5, калибровка Ф4, эксперименты Ф3, сквозной прогон Ф1.
+Portal оркеструет готовые сервисы, не считает метрики и не грузит модели.
 
 Соглашения об ошибках: недоступный сосед → 502 (UpstreamError), проблемы
 БД → 503 (psycopg.Error или отсутствие DB_DSN).
@@ -28,17 +29,18 @@ from .db import PortalDB, run_row_to_info
 from .health import check_services
 from .experiments import (inner_config, resolve_selection,
                           wrap_experiment_config)
-from .results import experiment_csv
+from .results import experiment_csv, study_rows_to_csv
 from .schemas import (CalibrationRequest, ExperimentDetail, ExperimentRequest,
                       HealthResponse, LoadModelRequest, PublicationList,
                       RunAccepted, RunInfo, RunList, RunRequest,
-                      ServicesResponse)
+                      ServicesResponse, StudyDetail, StudyRequest)
+from .study import build_grid, grid_size, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
-                    run_single_task)
+                    run_single_task, run_study_task)
 
 logger = logging.getLogger("portal")
 
-VERSION = "0.6.0-phase5"
+VERSION = "0.7.0-phase6"
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -278,6 +280,106 @@ def export_experiment(experiment_id: int) -> Response:
                  f'attachment; filename="experiment_{experiment_id}.csv"'})
 
 
+# ────────────────────────────────────────────────────────────────────────
+# Задел движка Главы 4 (§9): факторный перебор — исследования (studies)
+# ────────────────────────────────────────────────────────────────────────
+
+@app.post("/api/studies", response_model=RunAccepted, status_code=202,
+          tags=["studies"],
+          summary="Факторный перебор конфигураций над выборкой (§9)")
+def create_study(request: StudyRequest,
+                 background_tasks: BackgroundTasks) -> RunAccepted:
+    """Запустить исследование: декартово произведение осей × выборка, в фоне.
+
+    Строка исследования хранит дизайн, выборку и снимок доступности сервисов
+    (провенанс §9). Пустая выборка или пустая сетка отклоняются (400).
+    """
+    factors = request.design.factors()
+    try:
+        grid = build_grid(request.base, factors)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    with _db() as db:
+        pub_ids = resolve_selection(db, request.selection)
+        if not pub_ids:
+            raise HTTPException(status_code=400, detail="Подвыборка корпуса пуста")
+        if not grid:
+            raise HTTPException(status_code=400, detail="Сетка конфигураций пуста")
+        provenance = {
+            "base": request.base.model_dump(mode="json"),
+            "design": factors,
+            "selection": request.selection.model_dump(mode="json"),
+            "grid_size": len(grid),
+            "portal_version": VERSION,
+            "services": check_services(settings),
+        }
+        study_id = db.create_run("study", config=provenance)
+    background_tasks.add_task(
+        run_study_task, study_id,
+        request.base.model_dump(mode="json"), factors, pub_ids)
+    return RunAccepted(run_id=study_id)
+
+
+@app.get("/api/studies/{study_id}", response_model=StudyDetail, tags=["studies"],
+         summary="Исследование, его конфигурации и сводка модель×режим")
+def get_study(study_id: int) -> StudyDetail:
+    with _db() as db:
+        row = db.get_run(study_id)
+        if row is None or row["kind"] != "study":
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=100_000)
+        # Живая сводка (пока идёт) — в result попадёт финальная.
+        if not row.get("result"):
+            summary = study_summary(db, study_id)
+            row = {**row, "result": {**(row.get("result") or {}), **summary}}
+    return StudyDetail(
+        study=RunInfo(**run_row_to_info(row)),
+        experiments=[RunInfo(**run_row_to_info(e)) for e in reversed(exps)])
+
+
+@app.get("/api/studies/{study_id}/export.csv", tags=["studies"],
+         summary="Сводная таблица модель×режим в CSV (§9)")
+def export_study(study_id: int) -> Response:
+    with _db() as db:
+        row = db.get_run(study_id)
+        if row is None or row["kind"] != "study":
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        csv_text = study_rows_to_csv(study_summary(db, study_id)["rows"])
+    return Response(
+        content=csv_text, media_type="text/csv",
+        headers={"Content-Disposition":
+                 f'attachment; filename="study_{study_id}_summary.csv"'})
+
+
+@app.post("/api/studies/{study_id}/resume", response_model=RunAccepted,
+          status_code=202, tags=["studies"],
+          summary="Возобновить исследование (пропустить уже посчитанное, §9)")
+def resume_study(study_id: int,
+                 background_tasks: BackgroundTasks) -> RunAccepted:
+    """Перезапустить перебор по сохранённому дизайну: завершённые конфигурации
+    и документы пропускаются (идемпотентность), недоделанные — продолжаются."""
+    with _db() as db:
+        row = db.get_run(study_id)
+        if row is None or row["kind"] != "study":
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        prov = row["config"] or {}
+        pub_ids = resolve_selection(db, _selection_from(prov))
+        if not pub_ids:
+            raise HTTPException(status_code=400, detail="Подвыборка корпуса пуста")
+    background_tasks.add_task(
+        run_study_task, study_id,
+        prov.get("base", {}), prov.get("design", {}), pub_ids)
+    return RunAccepted(run_id=study_id)
+
+
+def _selection_from(provenance: dict):
+    from .schemas import CorpusSelection
+    return CorpusSelection(**(provenance.get("selection") or {}))
+
+
 @app.post("/api/calibrations", response_model=RunAccepted, status_code=202,
           tags=["calibration"],
           summary="Запуск калибровки профиля через TSM /calibrate (в фоне)")
@@ -363,3 +465,8 @@ def experiments_page() -> FileResponse:
 @app.get("/calibration", include_in_schema=False)
 def calibration_page() -> FileResponse:
     return FileResponse(_WEB_DIR / "calibration.html")
+
+
+@app.get("/studies", include_in_schema=False)
+def studies_page() -> FileResponse:
+    return FileResponse(_WEB_DIR / "studies.html")

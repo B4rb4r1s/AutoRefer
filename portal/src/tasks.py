@@ -21,6 +21,7 @@ from .db import PortalDB
 from .experiments import run_experiment
 from .orchestrator import execute_run
 from .schemas import RunRequest
+from .study import run_study
 
 logger = logging.getLogger("portal.tasks")
 
@@ -69,5 +70,21 @@ def run_calibration_task(calibration_id: int, params: dict) -> None:
         return
     try:
         run_calibration(db, _tsm_client, calibration_id, params)
+    finally:
+        db.close()
+
+
+def run_study_task(study_id: int, base_dict: dict, factors: dict,
+                   pub_ids: list[int]) -> None:
+    """Фоновая задача факторного перебора (§9): сетка конфигураций × выборка."""
+    try:
+        db = PortalDB(settings.db_dsn)
+    except RuntimeError:
+        logger.error("Исследование %d: DB_DSN не задан, задача не исполнена",
+                     study_id)
+        return
+    try:
+        run_study(db, _kwe_client, _kgs_client, study_id,
+                  base_dict, factors, pub_ids, settings.results_dir)
     finally:
         db.close()

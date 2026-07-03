@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from pathlib import Path
 
 CSV_COLUMNS = [
@@ -71,3 +72,80 @@ def write_experiment_csv(db, experiment_id: int, results_dir: Path) -> Path:
     path = results_dir / f"experiment_{experiment_id}.csv"
     path.write_text(experiment_csv(db, experiment_id), encoding="utf-8")
     return path
+
+
+# ── Сводные таблицы исследования (бриф §8, §9) ───────────────────────────
+# Агрегаты модель × режим экспортируются в переносимый CSV, а также в
+# Markdown/LaTeX для диссертации; summary.json — машиночитаемый источник для
+# регенерации рисунков Главы 4 в дашборде TSM / ноутбуке.
+
+STUDY_COLUMNS = [
+    "model", "mode", "n", "mean_q", "share_c1",
+    "mean_z_lex", "mean_z_sem", "mean_z_comp",
+    "mean_iterations", "share_early_stop",
+]
+_STUDY_HEADERS = {
+    "model": "Модель", "mode": "Режим", "n": "N", "mean_q": "Q̄",
+    "share_c1": "доля c1", "mean_z_lex": "z̄ lex", "mean_z_sem": "z̄ sem",
+    "mean_z_comp": "z̄ comp", "mean_iterations": "итер.̄",
+    "share_early_stop": "ранний стоп",
+}
+
+
+def _cell(value) -> str:
+    return "" if value is None else str(value)
+
+
+def study_rows_to_csv(rows: list[dict]) -> str:
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=STUDY_COLUMNS)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: _cell(row.get(k)) for k in STUDY_COLUMNS})
+    return buf.getvalue()
+
+
+def study_rows_to_markdown(rows: list[dict]) -> str:
+    head = "| " + " | ".join(_STUDY_HEADERS[c] for c in STUDY_COLUMNS) + " |"
+    sep = "| " + " | ".join("---" for _ in STUDY_COLUMNS) + " |"
+    body = ["| " + " | ".join(_cell(r.get(c)) for c in STUDY_COLUMNS) + " |"
+            for r in rows]
+    return "\n".join([head, sep, *body]) + "\n"
+
+
+def study_rows_to_latex(rows: list[dict]) -> str:
+    cols = "l l " + " ".join("r" for _ in STUDY_COLUMNS[2:])
+    lines = [r"\begin{tabular}{" + cols + "}", r"\hline",
+             " & ".join(_STUDY_HEADERS[c] for c in STUDY_COLUMNS) + r" \\",
+             r"\hline"]
+    for r in rows:
+        lines.append(" & ".join(_cell(r.get(c)) for c in STUDY_COLUMNS) + r" \\")
+    lines += [r"\hline", r"\end{tabular}"]
+    return "\n".join(lines) + "\n"
+
+
+def write_study_tables(db, study_id: int, results_dir: Path) -> dict:
+    """Сводка модель × режим → CSV/Markdown/LaTeX + summary.json в results/.
+
+    Импорт study отложен внутрь функции: results ↔ study используют друг друга
+    (study зовёт запись таблиц, results читает сводку study).
+    """
+    from .study import study_summary
+
+    summary = study_summary(db, study_id)
+    rows = summary["rows"]
+    out_dir = Path(results_dir) / f"study_{study_id}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    paths = {
+        "csv": out_dir / "summary.csv",
+        "markdown": out_dir / "summary.md",
+        "latex": out_dir / "summary.tex",
+        "json": out_dir / "summary.json",
+    }
+    paths["csv"].write_text(study_rows_to_csv(rows), encoding="utf-8")
+    paths["markdown"].write_text(study_rows_to_markdown(rows), encoding="utf-8")
+    paths["latex"].write_text(study_rows_to_latex(rows), encoding="utf-8")
+    paths["json"].write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return paths

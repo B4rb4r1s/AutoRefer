@@ -1,0 +1,184 @@
+"""test_study.py — факторный перебор Ф6 на фейках (без сети и БД).
+
+Запуск (WSL, venv .auref; plain-скрипт или pytest):
+    ./.auref/bin/python portal/tests/test_study.py
+
+Проверяет: построение сетки (декартово произведение осей), сигнатуру,
+прогон исследования (эксперимент на конфигурацию), идемпотентность/возобновление,
+сводку модель×режим, экспорт таблиц.
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+from pathlib import Path
+
+_PORTAL_ROOT = Path(__file__).resolve().parents[1]  # portal/
+if str(_PORTAL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PORTAL_ROOT))
+
+from src.clients import DummyKGSClient  # noqa: E402
+from src.results import study_rows_to_csv, study_rows_to_latex  # noqa: E402
+from src.schemas import RunConfig  # noqa: E402
+from src.study import (build_grid, config_signature, mode_label,  # noqa: E402
+                       grid_size, run_study, study_summary)
+from test_orchestrator import FakePortalDB, RecordingKGS, RecordingKWE  # noqa: E402
+from test_experiments import _list_publications  # noqa: E402 (монкипатч list_publications)
+
+FakePortalDB.list_publications = _list_publications
+
+
+def _base(**over):
+    return RunConfig(profile_id="p1", **over)
+
+
+def _db_with_corpus(n: int) -> FakePortalDB:
+    db = FakePortalDB()
+    for i in range(n):
+        db.publications[700 + i] = {
+            "id": 700 + i, "title": f"Статья {i}", "full_text": "текст " * 20,
+            "clean_text": None, "tag": "ИТ", "source": "480"}
+    return db
+
+
+def test_build_grid_cartesian():
+    # 2 (use_feedback) × 2 (use_keywords) = 4 конфигурации.
+    factors = {"use_feedback": [False, True], "use_keywords": [False, True]}
+    grid = build_grid(_base(), factors)
+    assert len(grid) == 4 == grid_size(factors)
+    combos = {(c["use_feedback"], c["use_keywords"]) for c in grid}
+    assert combos == {(False, False), (False, True), (True, False), (True, True)}
+    # Базовые поля сохранены.
+    assert all(c["profile_id"] == "p1" for c in grid)
+
+
+def test_build_grid_theta_and_terms_axes():
+    grid = build_grid(_base(), {"k": [5, 10], "terms_method": ["dep_tree", "yake"]})
+    assert len(grid) == 4
+    ks = {c["theta0"]["k"] for c in grid}
+    methods = {c["terms"]["method"] for c in grid}
+    assert ks == {5, 10} and methods == {"dep_tree", "yake"}
+
+
+def test_build_grid_empty_is_base():
+    grid = build_grid(_base(use_feedback=False), {})
+    assert len(grid) == 1 and grid[0]["use_feedback"] is False
+
+
+def test_unknown_axis_rejected():
+    try:
+        build_grid(_base(), {"nonsense": [1, 2]})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("неизвестная ось должна отвергаться")
+
+
+def test_signature_stable_and_distinct():
+    a = build_grid(_base(), {"use_feedback": [True]})[0]
+    b = build_grid(_base(), {"use_feedback": [False]})[0]
+    assert config_signature(a) == config_signature(dict(a))   # стабильна
+    assert config_signature(a) != config_signature(b)         # различает
+
+
+def test_mode_label_presets():
+    assert mode_label({"use_keywords": True, "use_feedback": True, "revise": False}) == "E4"
+    assert mode_label({"use_keywords": True, "use_feedback": True, "revise": True}) == "E5"
+    assert mode_label({"use_keywords": False, "use_feedback": False, "revise": False}) == "E1"
+
+
+def test_run_study_full_grid():
+    db = _db_with_corpus(2)
+    kwe, kgs = RecordingKWE(), RecordingKGS()
+    factors = {"use_feedback": [False, True]}       # 2 конфигурации
+    pub_ids = [700, 701]
+    study_id = db.create_run("study", {"design": factors})
+    with tempfile.TemporaryDirectory() as tmp:
+        run_study(db, kwe, kgs, study_id, _base().model_dump(), factors,
+                  pub_ids, Path(tmp))
+        summary_json = Path(tmp) / f"study_{study_id}" / "summary.json"
+        assert summary_json.exists()
+        csv_path = Path(tmp) / f"study_{study_id}" / "summary.csv"
+        assert "model,mode,n,mean_q" in csv_path.read_text(encoding="utf-8")
+
+    study = db.runs[study_id]
+    assert study["status"] == "done"
+    r = study["result"]
+    assert r["configs"] == 2                          # 2 конфигурации
+    assert r["items_done"] == 4                       # 2 конфигурации × 2 документа
+    # Две группы режима (E1-подобная однопроходная и E4 итерационная).
+    modes = {row["mode"] for row in r["rows"]}
+    assert len(modes) == 2
+    for row in r["rows"]:
+        assert row["n"] == 2 and row["mean_q"] == 0.9 and row["share_c1"] == 1.0
+    # Под исследованием — 2 эксперимента, у каждого 2 элемента.
+    exps = [v for v in db.runs.values() if v["kind"] == "experiment"]
+    items = [v for v in db.runs.values() if v["kind"] == "experiment_item"]
+    assert len(exps) == 2 and len(items) == 4
+
+
+def test_run_study_idempotent_resume():
+    db = _db_with_corpus(2)
+    factors = {"use_feedback": [False, True]}
+    pub_ids = [700, 701]
+    study_id = db.create_run("study", {"design": factors})
+    with tempfile.TemporaryDirectory() as tmp:
+        run_study(db, RecordingKWE(), RecordingKGS(), study_id,
+                  _base().model_dump(), factors, pub_ids, Path(tmp))
+        items_after_first = len([v for v in db.runs.values()
+                                 if v["kind"] == "experiment_item"])
+        # Повторный прогон той же сетки — ничего не пересчитывается.
+        run_study(db, RecordingKWE(), RecordingKGS(), study_id,
+                  _base().model_dump(), factors, pub_ids, Path(tmp))
+    items_after_second = len([v for v in db.runs.values()
+                              if v["kind"] == "experiment_item"])
+    assert items_after_first == 4
+    assert items_after_second == 4, "resume не должен плодить новые элементы"
+    # Эксперименты тоже не задублированы.
+    assert len([v for v in db.runs.values() if v["kind"] == "experiment"]) == 2
+
+
+def test_study_summary_groups_by_model_mode():
+    db = _db_with_corpus(1)
+    factors = {"model": ["m1", "m2"]}                # 2 модели, 1 документ
+    pub_ids = [700]
+    study_id = db.create_run("study", {"design": factors})
+    with tempfile.TemporaryDirectory() as tmp:
+        run_study(db, RecordingKWE(), RecordingKGS(), study_id,
+                  _base().model_dump(), factors, pub_ids, Path(tmp))
+    summary = study_summary(db, study_id)
+    models = {row["model"] for row in summary["rows"]}
+    # RecordingKGS возвращает model="dummy-model" — реальная модель из ответа
+    # сервиса; группировка идёт по фактической модели прогона.
+    assert summary["configs"] == 2 and summary["items_done"] == 2
+    assert all("mean_z_lex" in row for row in summary["rows"])
+    assert len(models) >= 1
+
+
+def test_table_exports_shape():
+    rows = [{"model": "m1", "mode": "E4", "n": 3, "mean_q": 0.9, "share_c1": 1.0,
+             "mean_z_lex": 0.1, "mean_z_sem": -0.2, "mean_z_comp": 0.05,
+             "mean_iterations": 1.0, "share_early_stop": 1.0}]
+    csv = study_rows_to_csv(rows)
+    assert "m1,E4,3,0.9,1.0" in csv
+    latex = study_rows_to_latex(rows)
+    assert "\\begin{tabular}" in latex and "m1 & E4" in latex
+
+
+def main() -> int:
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    failed = 0
+    for test in tests:
+        try:
+            test()
+            print(f"PASS  {test.__name__}")
+        except Exception as exc:                       # noqa: BLE001
+            failed += 1
+            print(f"FAIL  {test.__name__}: {exc}")
+    print(f"\n{len(tests) - failed}/{len(tests)} PASS")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

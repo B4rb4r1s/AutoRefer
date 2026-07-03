@@ -1,0 +1,264 @@
+// studies.js — задел движка Главы 4 (§9): факторный дизайн, запуск перебора,
+// мониторинг исследования, сводка модель×режим, экспорт таблиц.
+
+const $ = (id) => document.getElementById(id);
+const RUNNING = new Set(["pending", "running"]);
+const SUMMARY_COLS = [
+  ["model", "Модель"], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
+  ["share_c1", "доля c1"], ["mean_z_lex", "z̄ lex"], ["mean_z_sem", "z̄ sem"],
+  ["mean_z_comp", "z̄ comp"], ["mean_iterations", "итер.̄"],
+  ["share_early_stop", "ранний стоп"],
+];
+
+let openId = null;
+let listTimer = null;
+let detailTimer = null;
+let studyActive = false;
+let lastServices = null;
+
+async function init() {
+  fetch("/health").then((r) => r.json())
+    .then((h) => { $("version").textContent = h.version; }).catch(() => {});
+  onServices(applyGating);
+  refreshServices();
+  setInterval(refreshServices, 10000);
+
+  $("run-study").addEventListener("click", startStudy);
+  $("reload").addEventListener("click", loadList);
+  $("resume-btn").addEventListener("click", resumeStudy);
+  // Живой пересчёт размера сетки при любой правке осей.
+  document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods").forEach(
+    (b) => b.addEventListener("change", updateGridSize));
+  for (const id of ["ax-use_keywords", "ax-use_feedback", "ax-revise",
+    "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
+    "ax-target_words"]) {
+    $(id).addEventListener("input", updateGridSize);
+    $(id).addEventListener("change", updateGridSize);
+  }
+
+  await Promise.all([loadReference(), loadList()]);
+  updateGridSize();
+}
+
+// Гейтинг (§7): перебор — это генерация, нужны KGS + TSM + БД.
+function applyGating(svc) {
+  lastServices = svc;
+  const ok = serviceUp(svc, "kgs") && serviceUp(svc, "tsm") && serviceUp(svc, "db");
+  const missing = ["kgs", "tsm", "db"].filter((n) => !serviceUp(svc, n))
+    .map((n) => ({ kgs: "KGS", tsm: "TSM", db: "БД" }[n]));
+  $("gate-msg").textContent = ok ? "" : "Перебор недоступен: нет " + missing.join(", ") + ".";
+  if (!studyActive) $("run-study").disabled = !ok;
+}
+
+// ── Справочники → чекбоксы/мультиселекты осей ─────────────────────────
+async function loadReference() {
+  try {
+    const profiles = await api("/api/profiles");
+    fillSelect($("base-profile"), profiles.map((p) => p.profile_id));
+    fillChecks($("ax-profiles"), profiles.map((p) => p.profile_id));
+  } catch (e) { $("base-profile").replaceChildren(el("option", { text: "(TSM недоступен)" })); }
+  try {
+    const models = await api("/api/kgs/models");
+    fillChecks($("ax-models"), models.models || []);
+    const reg = await api("/api/kgs/registries");
+    fillSelect($("ax-instruction"), reg.instructions || []);
+    fillSelect($("ax-fmt"), reg.formats || []);
+  } catch (e) { /* KGS недоступен — оси моделей/реестров пусты */ }
+  try {
+    const methods = await api("/api/kwe/methods");
+    fillChecks($("ax-methods"), (methods.methods || []).map((m) => m.name));
+  } catch (e) { /* KWE недоступен */ }
+}
+
+function fillSelect(sel, values) {
+  sel.replaceChildren(...values.map((v) => el("option", { value: v, text: v })));
+}
+
+function fillChecks(box, values) {
+  box.replaceChildren(...values.map((v) =>
+    el("label", { style: "display:inline-flex; gap:.3rem; align-items:center" }, [
+      el("input", { type: "checkbox", value: v, "data-check": "1" }),
+      document.createTextNode(v)])));
+}
+
+function checkedValues(box) {
+  return [...box.querySelectorAll("input:checked")].map((i) => i.value);
+}
+
+function csvNums(id, parse) {
+  return $(id).value.split(",").map((s) => s.trim()).filter(Boolean).map(parse);
+}
+
+function multiVals(id) {
+  return [...$(id).selectedOptions].map((o) => o.value);
+}
+
+// ── Сбор дизайна ──────────────────────────────────────────────────────
+function collectDesign() {
+  const design = {};
+  const both = (id) => $(id).value === "both" ? [false, true] : null;
+  for (const [id, axis] of [["ax-use_keywords", "use_keywords"],
+    ["ax-use_feedback", "use_feedback"], ["ax-revise", "revise"]]) {
+    const v = both(id); if (v) design[axis] = v;
+  }
+  const models = checkedValues($("ax-models"));
+  if (models.length) design.model = models;
+  const profiles = checkedValues($("ax-profiles"));
+  if (profiles.length) design.profile_id = profiles;
+  const methods = checkedValues($("ax-methods"));
+  if (methods.length) design.terms_method = methods;
+  const tmax = csvNums("ax-t_max", (s) => parseInt(s, 10)).filter((n) => !isNaN(n));
+  if (tmax.length) design.t_max = tmax;
+  const instr = multiVals("ax-instruction"); if (instr.length) design.instruction = instr;
+  const fmt = multiVals("ax-fmt"); if (fmt.length) design.fmt = fmt;
+  const k = csvNums("ax-k", (s) => parseInt(s, 10)).filter((n) => !isNaN(n));
+  if (k.length) design.k = k;
+  const temp = csvNums("ax-temperature", Number).filter((n) => !isNaN(n));
+  if (temp.length) design.temperature = temp;
+  const s = csvNums("ax-target_words", (x) => parseInt(x, 10)).filter((n) => !isNaN(n));
+  if (s.length) design.target_words = s;
+  return design;
+}
+
+function updateGridSize() {
+  const design = collectDesign();
+  const size = Object.values(design).reduce((acc, lv) => acc * lv.length, 1);
+  $("grid-size").textContent = size;
+}
+
+async function startStudy() {
+  $("msg").textContent = "";
+  const profile = $("base-profile").value;
+  if (!profile) { $("msg").textContent = "нужен базовый профиль TSM"; return; }
+  const body = {
+    base: { profile_id: profile },
+    design: collectDesign(),
+    selection: { source: $("f-source").value || null, tag: $("f-tag").value || null,
+      limit: parseInt($("f-limit").value, 10) || null },
+  };
+  studyActive = true;
+  $("run-study").disabled = true;
+  try {
+    const accepted = await api("/api/studies",
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) });
+    await loadList();
+    openDetail(accepted.run_id);
+  } catch (e) {
+    $("msg").textContent = "Перебор не запущен — " + e.message;
+  } finally {
+    studyActive = false;
+    if (lastServices) applyGating(lastServices);
+  }
+}
+
+// ── Список исследований ───────────────────────────────────────────────
+async function loadList() {
+  const tbody = $("rows");
+  try {
+    const d = await api("/api/runs?kind=study&limit=100");
+    if (!d.items.length) {
+      tbody.replaceChildren(el("tr", {}, el("td", { colspan: "6", class: "muted",
+        text: "исследований нет" })));
+      return;
+    }
+    tbody.replaceChildren(...d.items.map(rowFor));
+    clearTimeout(listTimer);
+    if (d.items.some((it) => RUNNING.has(it.status))) listTimer = setTimeout(loadList, 2000);
+  } catch (e) {
+    tbody.replaceChildren(el("tr", {}, el("td", { colspan: "6", class: "notice",
+      text: e.message })));
+  }
+}
+
+function rowFor(info) {
+  const cfg = info.config || {};
+  const p = info.progress || {};
+  const r = info.result || {};
+  const created = (info.created_at || "").replace("T", " ").slice(0, 19);
+  const configs = r.configs != null ? r.configs
+    : (p.configs_done != null ? `${p.configs_done}/${p.configs_total}` : "—");
+  return el("tr", { class: "clickable", onclick: () => openDetail(info.run_id) }, [
+    el("td", { text: "#" + info.run_id }),
+    el("td", {}, statusPill(info.status)),
+    el("td", { text: cfg.grid_size != null ? String(cfg.grid_size) : "—" }),
+    el("td", { text: String(configs) }),
+    el("td", { text: r.items_done != null ? String(r.items_done) : "—" }),
+    el("td", { class: "muted", text: created }),
+  ]);
+}
+
+function statusPill(status) {
+  const kind = { done: "c1", error: "cx", cancelled: "cl", interrupted: "co",
+    running: "cl", pending: "" }[status] || "";
+  return el("span", { class: "pill " + kind, text: status });
+}
+
+// ── Детали исследования ───────────────────────────────────────────────
+async function openDetail(id) {
+  openId = id;
+  $("detail-card").hidden = false;
+  clearTimeout(detailTimer);
+  await refreshDetail();
+  $("detail-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function refreshDetail() {
+  if (openId == null) return;
+  let d;
+  try { d = await api("/api/studies/" + openId); }
+  catch (e) { $("detail-summary").innerHTML = `<span class="notice">${e.message}</span>`; return; }
+
+  const study = d.study;
+  const r = study.result || {};
+  const p = study.progress || {};
+  $("detail-id").textContent = `#${study.run_id} · ${study.status}`;
+
+  $("detail-summary").replaceChildren(el("div", { class: "kv" }, [
+    kvItem("Конфигураций", p.configs_total != null
+      ? `${p.configs_done || 0} / ${p.configs_total}` : String(r.configs ?? "—")),
+    kvItem("Элементов (док.)", String(r.items_done ?? "—")),
+    (study.config && study.config.grid_size != null) && kvItem("Размер сетки", String(study.config.grid_size)),
+  ].filter(Boolean)));
+  if (RUNNING.has(study.status)) {
+    $("detail-summary").append(el("p", { class: "muted" },
+      [el("span", { class: "spinner" }), " перебор выполняется…"]));
+  }
+
+  renderSummaryTable(r.rows || []);
+  $("detail-config").textContent = JSON.stringify(
+    { provenance: study.config,
+      experiments: d.experiments.map((e) => ({ id: e.run_id, status: e.status,
+        model: (e.config || {}).model, mode: (e.config || {}).use_feedback })) },
+    null, 2);
+
+  $("csv-link").hidden = !(r.rows && r.rows.length);
+  $("csv-link").href = `/api/studies/${study.run_id}/export.csv`;
+  $("resume-btn").hidden = RUNNING.has(study.status);
+  $("resume-btn").dataset.id = study.run_id;
+
+  clearTimeout(detailTimer);
+  if (RUNNING.has(study.status)) detailTimer = setTimeout(refreshDetail, 2000);
+}
+
+function renderSummaryTable(rows) {
+  const table = $("summary-table");
+  const head = el("tr", {}, SUMMARY_COLS.map(([, title]) => el("th", { text: title })));
+  const body = rows.length
+    ? rows.map((row) => el("tr", {}, SUMMARY_COLS.map(([key]) => {
+        const v = row[key];
+        return el("td", { text: v == null ? "—" : String(v) });
+      })))
+    : [el("tr", {}, el("td", { colspan: String(SUMMARY_COLS.length), class: "muted",
+        text: "нет завершённых элементов" }))];
+  table.replaceChildren(el("thead", {}, head), el("tbody", {}, body));
+}
+
+async function resumeStudy() {
+  const id = $("resume-btn").dataset.id;
+  try { await api("/api/studies/" + id + "/resume", { method: "POST" });
+    openDetail(Number(id)); loadList();
+  } catch (e) { $("msg").textContent = "Возобновление: " + e.message; }
+}
+
+init();
