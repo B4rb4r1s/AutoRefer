@@ -183,6 +183,58 @@ class Database:
             )
             yield from cur
 
+    def list_publications(
+        self,
+        source: Optional[str] = None,
+        tag: Optional[str] = None,
+        limit: Optional[int] = None,
+        offset: int = 0,
+    ) -> list[dict]:
+        """Лёгкий список публикаций для выбора подвыборки (без полных текстов).
+
+        Returns
+        -------
+        list[dict] с ключами: id, title, tag, source, chars (длина рабочего
+        текста: clean_text либо full_text), has_clean, has_author_abstract.
+        """
+        conditions = []
+        params: list = []
+        if source is not None:
+            conditions.append("p.source = %s")
+            params.append(source)
+        if tag is not None:
+            conditions.append("p.tag = %s")
+            params.append(tag)
+
+        where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+        tail = ""
+        if limit is not None:
+            tail += " LIMIT %s"
+            params_tail: list = [limit]
+        else:
+            params_tail = []
+        if offset:
+            tail += " OFFSET %s"
+            params_tail.append(offset)
+
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                f"""
+                SELECT p.id, p.title, p.tag, p.source,
+                       length(coalesce(p.clean_text, p.full_text)) AS chars,
+                       (p.clean_text IS NOT NULL) AS has_clean,
+                       EXISTS (SELECT 1 FROM abstracts a
+                               WHERE a.publication_id = p.id
+                                 AND a.abstract_type = 'author') AS has_author_abstract
+                FROM publications p
+                {where}
+                ORDER BY p.id
+                {tail}
+                """,
+                params + params_tail,
+            )
+            return cur.fetchall()
+
     def count_publications_filtered(
         self,
         source: Optional[str] = None,
