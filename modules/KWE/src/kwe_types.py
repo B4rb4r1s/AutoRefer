@@ -242,6 +242,71 @@ class BatchStartResponse(BaseModel):
     status: str
 
 
+class EvaluationRequest(BaseModel):
+    """Оценка методов извлечения против авторских КС (бриф §6)."""
+    methods: Optional[List[str]] = Field(
+        default=None,
+        description="Какие методы оценивать; по умолчанию — все, чьи "
+                    "термины найдены в БД для выборки (наборы готовит /batch)")
+    source: Optional[str] = Field(default="480",
+                                  description="Фильтр publications.source")
+    tag: Optional[str] = Field(default=None, description="Фильтр publications.tag")
+    limit: Optional[int] = Field(default=None, ge=1,
+                                 description="Только первые N публикаций выборки")
+    match_mode: str = Field(
+        default="lemma",
+        description="Режим совпадения: exact | lemma | partial")
+    k_values: List[int] = Field(
+        default=[5, 10, 20], min_length=1,
+        description="Значения k для P@k / R@k / F1@k")
+    export: List[str] = Field(
+        default=["csv"],
+        description="Форматы экспорта таблицы: csv | markdown | latex "
+                    "(пустой список — без файлов)")
+    dsn: Optional[str] = Field(
+        default=None, description="Явный DSN PostgreSQL (уважается строго)")
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "source": "480", "limit": 50, "match_mode": "lemma",
+        "k_values": [5, 10, 20], "export": ["csv", "markdown"],
+    }]})
+
+
+class MethodEvaluationResult(BaseModel):
+    """Метрики одного метода (макроусреднение по документам выборки)."""
+    method: str
+    match_mode: str
+    num_documents: int = Field(description="Документов в базе сравнения")
+    docs_covered: int = Field(
+        description="Документов с терминами метода (пустые считаются нулями)")
+    precision_at_k: Dict[int, float]
+    recall_at_k: Dict[int, float]
+    f1_at_k: Dict[int, float]
+    map: float = Field(description="Mean Average Precision")
+    coverage: float = Field(
+        description="Доля авторских КС, покрытых полным списком терминов "
+                    "метода (формальное определение — README)")
+
+
+class EvaluationResponse(BaseModel):
+    """Сводная таблица «метод × метрика» по выборке корпуса."""
+    created: str
+    source: Optional[str] = None
+    tag: Optional[str] = None
+    limit: Optional[int] = None
+    match_mode: str
+    k_values: List[int]
+    num_documents: int = Field(
+        description="Публикаций выборки с авторскими КС (база сравнения)")
+    methods_found_in_db: List[str]
+    missing_methods: List[str] = Field(
+        description="Запрошенные методы без терминов в БД (сначала /batch)")
+    results: List[MethodEvaluationResult] = Field(
+        description="Отсортировано по F1 на максимальном k")
+    export_files: List[str] = Field(
+        default_factory=list, description="Сохранённые файлы таблицы")
+
+
 class BatchListResponse(BaseModel):
     """Список задач пакетной обработки (в памяти процесса)."""
     tasks: List[BatchStatus]

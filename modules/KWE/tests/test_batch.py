@@ -26,8 +26,10 @@ TEXT = ("Автоматическое реферирование научных 
 class FakeDatabase:
     """In-memory подмена data/db.py Database (только используемые методы)."""
 
-    def __init__(self, publications: List[dict]):
+    def __init__(self, publications: List[dict],
+                 author_keywords: Optional[Dict[int, List[str]]] = None):
         self.publications = publications
+        self.author_keywords = author_keywords or {}
         self.method_ids: Dict[str, int] = {}
         self.method_names: Dict[int, str] = {}
         # pub_id -> список записей {word, weight, method_id}
@@ -53,9 +55,19 @@ class FakeDatabase:
         return self.method_ids[name]
 
     def get_keywords(self, publication_id, source=None):
-        return [{"word": r["word"], "weight": r["weight"], "source": "extracted",
-                 "method": self.method_names[r["method_id"]]}
-                for r in self.extracted[publication_id]]
+        author = [{"word": w, "weight": None, "source": "author", "method": None}
+                  for w in self.author_keywords.get(publication_id, [])]
+        extracted = sorted(self.extracted[publication_id],
+                           key=lambda r: -r["weight"])  # как ORDER BY weight DESC
+        extracted = [{"word": r["word"], "weight": r["weight"],
+                      "source": "extracted",
+                      "method": self.method_names[r["method_id"]]}
+                     for r in extracted]
+        if source == "author":
+            return author
+        if source == "extracted":
+            return extracted
+        return author + extracted
 
     def delete_extracted_keywords(self, publication_id, extraction_method_id):
         self.extracted[publication_id] = [

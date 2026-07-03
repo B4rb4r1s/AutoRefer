@@ -14,12 +14,15 @@ from pydantic import ValidationError
 from . import __version__
 from .batch import BatchRunner
 from .extractors import DEFAULT_METHOD, MethodUnavailableError, build_registry
+from .evaluation import MatchMode, evaluate_from_db, export_summary
 from .kwe_types import (
     BatchListResponse,
     BatchRequest,
     BatchStartResponse,
     BatchStatus,
     BulkResponse,
+    EvaluationRequest,
+    EvaluationResponse,
     ExtractRequest,
     ExtractionOutput,
     HealthResponse,
@@ -264,6 +267,41 @@ async def cancel_batch(task_id: str):
                             detail=f"Задача уже завершена ({task.status})")
     batch_runner.cancel(task_id)
     return BatchStatus(**task.to_status())
+
+
+@app.post("/evaluation", response_model=EvaluationResponse, tags=["evaluation"],
+          summary="Оценка методов против авторских ключевых слов",
+          description="Сравнение извлечённых терминов (готовит `/batch`) с "
+                      "авторскими КС из БД на выборке корпуса: F1@k, MAP, "
+                      "Coverage; режимы совпадения exact/lemma/partial. "
+                      "Синхронно; для больших выборок используйте `limit`. "
+                      "Таблица «метод × метрика» дополнительно "
+                      "экспортируется в CSV/Markdown/LaTeX.",
+          responses={
+              422: {"description": "Некорректные параметры (режим/форматы)"},
+              500: {"description": "Ошибка (например, БД недоступна)"},
+          })
+async def run_evaluation(request: EvaluationRequest):
+    try:
+        match_mode = MatchMode(request.match_mode)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Неизвестный режим совпадения '{request.match_mode}'; "
+                   f"доступны: {[m.value for m in MatchMode]}")
+    try:
+        summary = evaluate_from_db(
+            source=request.source, tag=request.tag, limit=request.limit,
+            methods=request.methods, match_mode=match_mode,
+            k_values=request.k_values, dsn=request.dsn,
+        )
+        export_files = export_summary(summary, request.export)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("Evaluation failed")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    return EvaluationResponse(**summary, export_files=export_files)
 
 
 @app.get("/config", response_model=ExtractionConfig, tags=["service"],

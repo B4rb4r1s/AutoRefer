@@ -331,6 +331,44 @@
         }
       }
     },
+    "/evaluation": {
+      "post": {
+        "tags": [
+          "evaluation"
+        ],
+        "summary": "Оценка методов против авторских ключевых слов",
+        "description": "Сравнение извлечённых терминов (готовит `/batch`) с авторскими КС из БД на выборке корпуса: F1@k, MAP, Coverage; режимы совпадения exact/lemma/partial. Синхронно; для больших выборок используйте `limit`. Таблица «метод × метрика» дополнительно экспортируется в CSV/Markdown/LaTeX.",
+        "operationId": "run_evaluation_evaluation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры (режим/форматы)"
+          },
+          "500": {
+            "description": "Ошибка (например, БД недоступна)"
+          }
+        }
+      }
+    },
     "/config": {
       "get": {
         "tags": [
@@ -682,6 +720,225 @@
         ],
         "title": "BulkResponse",
         "description": "Результат пакетного извлечения по списку текстов."
+      },
+      "EvaluationRequest": {
+        "properties": {
+          "methods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Methods",
+            "description": "Какие методы оценивать; по умолчанию — все, чьи термины найдены в БД для выборки (наборы готовит /batch)"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Фильтр publications.source",
+            "default": "480"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Фильтр publications.tag"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit",
+            "description": "Только первые N публикаций выборки"
+          },
+          "match_mode": {
+            "type": "string",
+            "title": "Match Mode",
+            "description": "Режим совпадения: exact | lemma | partial",
+            "default": "lemma"
+          },
+          "k_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "K Values",
+            "description": "Значения k для P@k / R@k / F1@k",
+            "default": [
+              5,
+              10,
+              20
+            ]
+          },
+          "export": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Export",
+            "description": "Форматы экспорта таблицы: csv | markdown | latex (пустой список — без файлов)",
+            "default": [
+              "csv"
+            ]
+          },
+          "dsn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dsn",
+            "description": "Явный DSN PostgreSQL (уважается строго)"
+          }
+        },
+        "type": "object",
+        "title": "EvaluationRequest",
+        "description": "Оценка методов извлечения против авторских КС (бриф §6).",
+        "examples": [
+          {
+            "export": [
+              "csv",
+              "markdown"
+            ],
+            "k_values": [
+              5,
+              10,
+              20
+            ],
+            "limit": 50,
+            "match_mode": "lemma",
+            "source": "480"
+          }
+        ]
+      },
+      "EvaluationResponse": {
+        "properties": {
+          "created": {
+            "type": "string",
+            "title": "Created"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "match_mode": {
+            "type": "string",
+            "title": "Match Mode"
+          },
+          "k_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "K Values"
+          },
+          "num_documents": {
+            "type": "integer",
+            "title": "Num Documents",
+            "description": "Публикаций выборки с авторскими КС (база сравнения)"
+          },
+          "methods_found_in_db": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Methods Found In Db"
+          },
+          "missing_methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Methods",
+            "description": "Запрошенные методы без терминов в БД (сначала /batch)"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/MethodEvaluationResult"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "Отсортировано по F1 на максимальном k"
+          },
+          "export_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Export Files",
+            "description": "Сохранённые файлы таблицы"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created",
+          "match_mode",
+          "k_values",
+          "num_documents",
+          "methods_found_in_db",
+          "missing_methods",
+          "results"
+        ],
+        "title": "EvaluationResponse",
+        "description": "Сводная таблица «метод × метрика» по выборке корпуса."
       },
       "ExtractRequest": {
         "properties": {
@@ -1146,6 +1403,73 @@
         ],
         "title": "KeywordOutput",
         "description": "Один извлечённый термин ранжированного списка."
+      },
+      "MethodEvaluationResult": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "match_mode": {
+            "type": "string",
+            "title": "Match Mode"
+          },
+          "num_documents": {
+            "type": "integer",
+            "title": "Num Documents",
+            "description": "Документов в базе сравнения"
+          },
+          "docs_covered": {
+            "type": "integer",
+            "title": "Docs Covered",
+            "description": "Документов с терминами метода (пустые считаются нулями)"
+          },
+          "precision_at_k": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Precision At K"
+          },
+          "recall_at_k": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Recall At K"
+          },
+          "f1_at_k": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "F1 At K"
+          },
+          "map": {
+            "type": "number",
+            "title": "Map",
+            "description": "Mean Average Precision"
+          },
+          "coverage": {
+            "type": "number",
+            "title": "Coverage",
+            "description": "Доля авторских КС, покрытых полным списком терминов метода (формальное определение — README)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "match_mode",
+          "num_documents",
+          "docs_covered",
+          "precision_at_k",
+          "recall_at_k",
+          "f1_at_k",
+          "map",
+          "coverage"
+        ],
+        "title": "MethodEvaluationResult",
+        "description": "Метрики одного метода (макроусреднение по документам выборки)."
       },
       "MethodInfo": {
         "properties": {
