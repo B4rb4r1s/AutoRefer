@@ -5,11 +5,11 @@ version: '3.8'
 
 services:
   kwe:
-    image: kwe:offline-v2
-    # build:
-    #   context: .
-    #   dockerfile: Dockerfile
-    container_name: kwe-api
+    image: kwe-app
+    container_name: kwe-app
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "8008:8008"
     volumes:
@@ -27,13 +27,15 @@ services:
 
   # GUI Service
   gui:
-    # build:
-    #   context: ./GUI
-    #   dockerfile: Dockerfile
     image: kwe-gui
     container_name: kwe-gui
+    build:
+      context: ./GUI
+      dockerfile: Dockerfile
     ports:
       - "8501:8501"
+    volumes:
+      - ./GUI:/app
     environment:
       - API_URL=http://kwe:8008
     depends_on:

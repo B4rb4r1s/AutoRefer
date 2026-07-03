@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KWE — извлечение ключевых терминов</title>
+  <style>
+    :root { --bg:#0f1216; --card:#191d24; --line:#2a2f3a; --fg:#e6e9ef; --mut:#9aa4b2; --acc:#4c8bf5; --best:#1e2d1e; --warn:#e0a94c; --err:#ff8080; --ok:#6fd18b; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { color:var(--mut); font-size:13px; margin-bottom:16px; }
+    .sub a { color:var(--acc); text-decoration:none; }
+    .ok { color:var(--ok); } .err { color:var(--err); } .warn { color:var(--warn); }
+    .tabs { display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap; }
+    .tabs button { background:var(--card); color:var(--mut); border:1px solid var(--line); border-radius:8px 8px 0 0;
+      padding:9px 16px; font:inherit; cursor:pointer; margin:0; }
+    .tabs button.active { color:var(--fg); border-bottom-color:var(--card); background:#1f242d; font-weight:600; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+    fieldset { border:1px solid var(--line); border-radius:8px; margin:14px 0 0; padding:10px 12px 14px; }
+    legend { color:var(--mut); font-size:12px; padding:0 6px; }
+    label { display:block; font-size:13px; color:var(--mut); margin:8px 0 4px; }
+    textarea, input, select { width:100%; background:#0d1015; color:var(--fg); border:1px solid var(--line);
+      border-radius:8px; padding:9px 10px; font: inherit; }
+    textarea { min-height:140px; resize:vertical; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > div { flex:1; min-width:140px; }
+    .flags { display:flex; gap:18px; flex-wrap:wrap; margin-top:6px; }
+    .flags label { display:flex; align-items:center; gap:7px; color:var(--fg); margin:0; }
+    .flags input { width:auto; }
+    .note { color:var(--warn); font-size:12px; margin-top:6px; }
+    button.act { margin-top:14px; background:var(--acc); color:#fff; border:0; border-radius:8px; padding:10px 20px;
+      font:inherit; font-weight:600; cursor:pointer; }
+    button.act:disabled { opacity:.55; cursor:default; }
+    button.mini { background:transparent; color:var(--acc); border:1px solid var(--line); border-radius:6px;
+      padding:3px 10px; font:12px inherit; cursor:pointer; }
+    .status { margin-left:12px; color:var(--mut); font-size:13px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { color:var(--mut); font-weight:600; }
+    td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+    tr.best td { background:var(--best); }
+    .pill { display:inline-block; padding:1px 8px; border:1px solid var(--line); border-radius:20px; font-size:12px; }
+    .grid { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start; }
+    .grid .card { flex:1; min-width:260px; margin:0; }
+    .bar { height:6px; background:#0d1015; border:1px solid var(--line); border-radius:4px; overflow:hidden; min-width:120px; }
+    .bar > div { height:100%; background:var(--acc); }
+    .hint { color:var(--mut); font-size:12px; }
+    [hidden] { display:none; }
+    .dl { display:flex; gap:10px; margin-top:10px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>KWE — извлечение ключевых терминов</h1>
+  <div class="sub">
+    <span id="health">проверка сервиса…</span> ·
+    <span id="version"></span> ·
+    <a href="/docs" target="_blank">Swagger /docs</a>
+  </div>
+
+  <div class="tabs">
+    <button data-tab="extract" class="active">Извлечение</button>
+    <button data-tab="compare">Сравнение методов</button>
+    <button data-tab="batch">Пакетная обработка</button>
+    <button data-tab="eval">Оценка методов</button>
+  </div>
+
+  <!-- ================= Извлечение ================= -->
+  <section id="tab-extract">
+    <div class="card">
+      <label for="ex_text">Текст (русскоязычный научный)</label>
+      <textarea id="ex_text" placeholder="Вставьте текст…"></textarea>
+      <button class="mini" id="ex_sample" style="margin-top:6px">Образец текста</button>
+
+      <fieldset>
+        <legend>Метод и параметры</legend>
+        <div class="row">
+          <div>
+            <label for="ex_method">Метод извлечения</label>
+            <select id="ex_method"></select>
+            <div class="hint" id="ex_method_desc"></div>
+          </div>
+          <div style="max-width:130px">
+            <label for="ex_topk">top_k</label>
+            <input id="ex_topk" type="number" min="1" max="250" value="20">
+          </div>
+        </div>
+        <div id="ex_params"></div>
+      </fieldset>
+
+      <button class="act" id="ex_run" disabled>Извлечь термины</button>
+      <span class="status" id="ex_status"></span>
+    </div>
+
+    <div class="card" id="ex_result" hidden>
+      <div class="hint" id="ex_meta"></div>
+      <div style="overflow-x:auto"><table id="ex_table"></table></div>
+      <div class="dl">
+        <button class="mini" id="ex_csv">Скачать CSV</button>
+        <button class="mini" id="ex_json">Скачать JSON</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= Сравнение ================= -->
+  <section id="tab-compare" hidden>
+    <div class="card">
+      <label for="cmp_text">Текст (один для всех методов)</label>
+      <textarea id="cmp_text" placeholder="Вставьте текст…"></textarea>
+      <button class="mini" id="cmp_sample" style="margin-top:6px">Образец текста</button>
+      <fieldset>
+        <legend>Методы (доступные в этом окружении)</legend>
+        <div class="flags" id="cmp_methods"></div>
+        <div class="row" style="margin-top:10px">
+          <div style="max-width:130px">
+            <label for="cmp_topk">top_k</label>
+            <input id="cmp_topk" type="number" min="1" max="100" value="10">
+          </div>
+        </div>
+      </fieldset>
+      <button class="act" id="cmp_run" disabled>Сравнить</button>
+      <span class="status" id="cmp_status"></span>
+    </div>
+    <div class="grid" id="cmp_result"></div>
+  </section>
+
+  <!-- ================= Батч ================= -->
+  <section id="tab-batch" hidden>
+    <div class="card">
+      <div class="note">Пишет извлечённые термины в общую БД (publication_keywords).
+        Для пробы используйте limit — например 5.</div>
+      <fieldset>
+        <legend>Методы</legend>
+        <div class="flags" id="b_methods"></div>
+      </fieldset>
+      <div class="row" style="margin-top:10px">
+        <div><label for="b_source">source</label><input id="b_source" value="480"></div>
+        <div><label for="b_tag">tag (опц.)</label><input id="b_tag"></div>
+        <div><label for="b_limit">limit (опц.)</label><input id="b_limit" type="number" min="1" placeholder="все"></div>
+        <div><label for="b_topk">top_k</label><input id="b_topk" type="number" min="1" value="20"></div>
+      </div>
+      <div class="row">
+        <div><label for="b_dsn">DSN (опц., строго; пусто — авторежим)</label><input id="b_dsn" placeholder="postgresql://…"></div>
+      </div>
+      <div class="flags" style="margin-top:10px">
+        <label><input type="checkbox" id="b_overwrite"> перезаписывать уже извлечённые</label>
+      </div>
+      <button class="act" id="b_run" disabled>Запустить</button>
+      <span class="status" id="b_status"></span>
+    </div>
+    <div class="card">
+      <div class="hint" style="margin-bottom:8px">Задачи процесса (история не переживает рестарт сервиса)</div>
+      <div style="overflow-x:auto"><table id="b_table"><tr><th>задача</th><th>методы</th><th>статус</th>
+        <th>прогресс</th><th class="num">обраб.</th><th class="num">проп.</th><th class="num">ошиб.</th><th></th></tr></table></div>
+    </div>
+  </section>
+
+  <!-- ================= Оценка ================= -->
+  <section id="tab-eval" hidden>
+    <div class="card">
+      <div class="hint">Сравнение с авторскими КС по данным БД — наборы терминов готовит пакетная обработка.</div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="e_source">source</label><input id="e_source" value="480"></div>
+        <div><label for="e_limit">limit (опц.)</label><input id="e_limit" type="number" min="1" placeholder="вся выборка"></div>
+        <div>
+          <label for="e_match">Режим совпадения</label>
+          <select id="e_match">
+            <option value="lemma" selected>lemma — по леммам</option>
+            <option value="exact">exact — точное</option>
+            <option value="partial">partial — частичное</option>
+          </select>
+        </div>
+        <div><label for="e_k">k (через запятую)</label><input id="e_k" value="5, 10, 20"></div>
+      </div>
+      <div class="row">
+        <div><label for="e_methods">Методы (через запятую; пусто — все из БД)</label><input id="e_methods" placeholder="dep_tree, yake"></div>
+        <div><label for="e_dsn">DSN (опц.)</label><input id="e_dsn" placeholder="postgresql://…"></div>
+      </div>
+      <div class="flags" style="margin-top:10px">
+        <label><input type="checkbox" id="e_csv" checked> экспорт CSV</label>
+        <label><input type="checkbox" id="e_md"> Markdown</label>
+        <label><input type="checkbox" id="e_tex"> LaTeX</label>
+      </div>
+      <button class="act" id="e_run">Оценить</button>
+      <span class="status" id="e_status"></span>
+    </div>
+    <div class="card" id="e_result" hidden>
+      <div class="hint" id="e_meta"></div>
+      <div class="note" id="e_missing" hidden></div>
+      <div style="overflow-x:auto"><table id="e_table"></table></div>
+      <div class="hint" id="e_files" style="margin-top:8px"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SAMPLE = "Автоматическое реферирование научных публикаций опирается на извлечение ключевых терминов из дерева синтаксических зависимостей предложения. Предложенный метод выполняет рекурсивный обход дерева зависимостей и формирует кандидатов в ключевые термины из именных групп. Многофакторное ранжирование кандидатов использует четыре признака: TF-IDF, C-value, TextRank и позиционный признак. Экспериментальная проверка метода проводилась на корпусе русскоязычных научных статей с авторскими ключевыми словами.";
+
+let METHODS = [];          // из GET /methods
+let MODELS_LOADED = false; // /health.models_loaded
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail ? JSON.stringify(body.detail) : r.status);
+  return body;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function download(name, text, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: mime}));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* ---------------- вкладки ---------------- */
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+  ['extract','compare','batch','eval'].forEach(t => $('tab-' + t).hidden = (t !== b.dataset.tab));
+});
+
+/* ---------------- статус и методы ---------------- */
+async function refreshHealth() {
+  try {
+    const h = await api('/health');
+    MODELS_LOADED = !!h.models_loaded;
+    $('health').innerHTML = MODELS_LOADED
+      ? '<span class="ok">сервис готов</span>'
+      : '<span class="warn">модели загружаются… (бейзлайны уже доступны)</span>';
+  } catch (e) {
+    MODELS_LOADED = false;
+    $('health').innerHTML = '<span class="err">сервис недоступен</span>';
+  }
+  updateButtons();
+  if (!MODELS_LOADED) setTimeout(refreshHealth, 5000);
+}
+function methodReady(name) {
+  const m = METHODS.find(x => x.name === name);
+  if (!m || !m.available) return false;
+  return name === 'dep_tree' ? MODELS_LOADED : true;
+}
+function updateButtons() {
+  $('ex_run').disabled = !methodReady($('ex_method').value);
+  $('cmp_run').disabled = ![...document.querySelectorAll('#cmp_methods input:checked')].length;
+  const bChecked = [...document.querySelectorAll('#b_methods input:checked')].map(i => i.value);
+  $('b_run').disabled = !bChecked.length || (bChecked.includes('dep_tree') && !MODELS_LOADED);
+}
+async function boot() {
+  try { $('version').textContent = 'v' + (await api('/')).version; } catch (e) {}
+  try {
+    const data = await api('/methods');
+    METHODS = data.methods;
+    const sel = $('ex_method');
+    METHODS.forEach(m => {
+      const o = document.createElement('option');
+      o.value = m.name;
+      o.textContent = m.name + (m.default ? ' — основной' : '') + (m.available ? '' : ' (недоступен)');
+      o.disabled = !m.available;
+      if (m.default) o.selected = true;
+      sel.appendChild(o);
+    });
+    for (const box of ['cmp_methods', 'b_methods']) {
+      METHODS.filter(m => m.available).forEach(m => {
+        const l = document.createElement('label');
+        l.innerHTML = `<input type="checkbox" value="${m.name}" ${m.default ? 'checked' : ''}> ${m.name}`;
+        $(box).appendChild(l);
+      });
+      $(box).querySelectorAll('input').forEach(i => i.onchange = updateButtons);
+    }
+    renderParams();
+  } catch (e) { $('health').innerHTML = '<span class="err">не удалось получить /methods</span>'; }
+  refreshHealth();
+}
+
+/* ---------------- параметры метода ---------------- */
+function renderParams() {
+  const name = $('ex_method').value;
+  const m = METHODS.find(x => x.name === name) || {};
+  $('ex_method_desc').textContent = m.description || '';
+  const box = $('ex_params');
+  box.innerHTML = '';
+  if (name === 'dep_tree') {
+    box.innerHTML = `
+      <div class="row" style="margin-top:8px">
+        <div><label>Глубина обхода дерева (1–10)</label><input id="p_depth" type="number" min="1" max="10" value="6"></div>
+        <div><label>Порог оценки кандидата</label><input id="p_thr" type="number" min="0" max="1" step="0.05" value="0.1"></div>
+        <div><label>Порог семантического слияния</label><input id="p_merge_thr" type="number" min="0" max="1" step="0.01" value="0.95"></div>
+      </div>
+      <div class="flags" style="margin-top:8px">
+        <label><input type="checkbox" id="p_merge" checked> семантическое слияние</label>
+      </div>`;
+  } else {
+    (m.params || []).forEach((p, i) => {
+      const d = document.createElement('div');
+      d.style.marginTop = '8px';
+      if (p.type === 'bool') {
+        d.className = 'flags';
+        d.innerHTML = `<label><input type="checkbox" data-param="${p.name}" ${p.default ? 'checked' : ''}> ${p.name} — ${esc(p.description)}</label>`;
+      } else {
+        d.innerHTML = `<label>${p.name} — ${esc(p.description)}</label>
+          <input data-param="${p.name}" data-type="${p.type}" value="${p.default ?? ''}" style="max-width:320px">`;
+      }
+      box.appendChild(d);
+    });
+  }
+}
+function collectParams() {
+  const name = $('ex_method').value;
+  if (name === 'dep_tree') {
+    return {
+      dep_max_depth: +$('p_depth').value,
+      score_threshold: +$('p_thr').value,
+      use_semantic_merging: $('p_merge').checked,
+      semantic_merge_threshold: +$('p_merge_thr').value,
+    };
+  }
+  const params = {};
+  document.querySelectorAll('#ex_params [data-param]').forEach(el => {
+    const n = el.dataset.param;
+    if (el.type === 'checkbox') params[n] = el.checked;
+    else if (el.value !== '') params[n] = (el.dataset.type === 'int') ? parseInt(el.value)
+      : (el.dataset.type === 'float') ? parseFloat(el.value) : el.value;
+  });
+  return params;
+}
+$('ex_method').onchange = () => { renderParams(); updateButtons(); };
+
+/* ---------------- извлечение ---------------- */
+let LAST_RESULT = null;
+$('ex_sample').onclick = () => { $('ex_text').value = SAMPLE; };
+$('ex_run').onclick = async () => {
+  const text = $('ex_text').value.trim();
+  if (!text) { $('ex_status').textContent = 'введите текст'; return; }
+  $('ex_run').disabled = true;
+  $('ex_status').textContent = 'извлечение…';
+  try {
+    const res = await api('/extract', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text, method: $('ex_method').value, top_k: +$('ex_topk').value, params: collectParams()})});
+    LAST_RESULT = res;
+    const kws = res.keywords || [];
+    const hasFeat = kws.some(k => Object.keys(k.features || {}).length);
+    let html = '<tr><th>#</th><th>термин</th><th>нормализованная форма</th><th class="num">score</th>' +
+      (hasFeat ? '<th class="num">tfidf</th><th class="num">c_value</th><th class="num">textrank</th>' : '') +
+      '<th>origin</th></tr>';
+    kws.forEach((k, i) => {
+      const f = k.features || {};
+      html += `<tr><td class="num">${i + 1}</td><td>${esc(k.surface_form)}</td>` +
+        `<td class="hint">${esc((k.canonical_lemma_form || []).join(' '))}</td>` +
+        `<td class="num">${k.score.toFixed(4)}</td>` +
+        (hasFeat ? `<td class="num">${(f.tfidf ?? 0).toFixed(2)}</td><td class="num">${(f.c_value ?? 0).toFixed(2)}</td><td class="num">${(f.textrank ?? 0).toFixed(3)}</td>` : '') +
+        `<td><span class="pill">${esc((k.origin || []).join(', '))}</span></td></tr>`;
+    });
+    $('ex_table').innerHTML = html;
+    const m = res.processing_meta || {};
+    $('ex_meta').textContent = `метод ${m.method || $('ex_method').value} · терминов: ${kws.length} · время: ${(m.time_seconds ?? 0).toFixed(2)} с`;
+    $('ex_result').hidden = false;
+    $('ex_status').textContent = '';
+  } catch (e) { $('ex_status').textContent = 'ошибка: ' + e.message; }
+  updateButtons();
+};
+$('ex_csv').onclick = () => {
+  if (!LAST_RESULT) return;
+  const rows = [['rank', 'term', 'normalized', 'score', 'origin']];
+  (LAST_RESULT.keywords || []).forEach((k, i) => rows.push(
+    [i + 1, k.surface_form, (k.canonical_lemma_form || []).join(' '), k.score, (k.origin || []).join(';')]));
+  download('keywords.csv', rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+};
+$('ex_json').onclick = () => LAST_RESULT && download('keywords.json', JSON.stringify(LAST_RESULT, null, 2), 'application/json');
+
+/* ---------------- сравнение ---------------- */
+$('cmp_sample').onclick = () => { $('cmp_text').value = SAMPLE; };
+$('cmp_run').onclick = async () => {
+  const text = $('cmp_text').value.trim();
+  const methods = [...document.querySelectorAll('#cmp_methods input:checked')].map(i => i.value)
+    .filter(methodReady);
+  if (!text || !methods.length) { $('cmp_status').textContent = 'нужен текст и хотя бы один готовый метод'; return; }
+  $('cmp_run').disabled = true;
+  $('cmp_status').textContent = `сравнение ${methods.length} методов…`;
+  try {
+    const topK = +$('cmp_topk').value;
+    const res = await api('/bulk', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(methods.map(m => ({text, method: m, top_k: topK})))});
+    $('cmp_result').innerHTML = '';
+    res.results.forEach((r, idx) => {
+      const kws = r.keywords || [];
+      let rows = kws.map((k, i) =>
+        `<tr><td class="num">${i + 1}</td><td>${esc(k.surface_form)}</td><td class="num">${k.score.toFixed(3)}</td></tr>`).join('');
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<b>${esc(methods[idx])}</b>
+        <div class="hint">${(r.processing_meta?.time_seconds ?? 0).toFixed(2)} с · ${kws.length} терм.</div>
+        <table><tr><th>#</th><th>термин</th><th class="num">score</th></tr>${rows}</table>`;
+      $('cmp_result').appendChild(card);
+    });
+    $('cmp_status').textContent = '';
+  } catch (e) { $('cmp_status').textContent = 'ошибка: ' + e.message; }
+  updateButtons();
+};
+
+/* ---------------- пакетная обработка ---------------- */
+let batchTimer = null;
+$('b_run').onclick = async () => {
+  const methods = [...document.querySelectorAll('#b_methods input:checked')].map(i => i.value);
+  const body = {methods, source: $('b_source').value || null, tag: $('b_tag').value || null,
+    top_k: +$('b_topk').value, overwrite: $('b_overwrite').checked,
+    limit: $('b_limit').value ? +$('b_limit').value : null, dsn: $('b_dsn').value || null};
+  $('b_status').textContent = 'запуск…';
+  try {
+    await api('/batch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    $('b_status').textContent = '';
+    pollBatches();
+  } catch (e) { $('b_status').textContent = 'ошибка: ' + e.message; }
+};
+async function pollBatches() {
+  clearTimeout(batchTimer);
+  let tasks = [];
+  try { tasks = (await api('/batch')).tasks; } catch (e) { return; }
+  let html = '<tr><th>задача</th><th>методы</th><th>статус</th><th>прогресс</th>' +
+    '<th class="num">обраб.</th><th class="num">проп.</th><th class="num">ошиб.</th><th></th></tr>';
+  tasks.slice().reverse().forEach(t => {
+    const done = t.processed + t.skipped + t.failed;
+    const pct = t.total ? Math.round(100 * done / t.total) : 0;
+    const cls = {done: 'ok', failed: 'err', cancelled: 'warn'}[t.status] || '';
+    const cancel = ['pending', 'running'].includes(t.status)
+      ? `<button class="mini" onclick="cancelBatch('${t.task_id}')">отменить</button>` : '';
+    html += `<tr><td class="hint">${t.task_id.slice(0, 8)}</td><td>${esc(t.methods.join(', '))}</td>` +
+      `<td class="${cls}">${t.status}${t.error ? ' — ' + esc(t.error) : ''}</td>` +
+      `<td><div class="bar"><div style="width:${pct}%"></div></div><span class="hint">${done}/${t.total}</span></td>` +
+      `<td class="num">${t.processed}</td><td class="num">${t.skipped}</td><td class="num">${t.failed}</td><td>${cancel}</td></tr>`;
+  });
+  $('b_table').innerHTML = html;
+  if (tasks.some(t => ['pending', 'running'].includes(t.status))) batchTimer = setTimeout(pollBatches, 2000);
+}
+window.cancelBatch = async id => {
+  try { await api(`/batch/${id}/cancel`, {method: 'POST'}); } catch (e) {}
+  pollBatches();
+};
+
+/* ---------------- оценка ---------------- */
+$('e_run').onclick = async () => {
+  const exp = [];
+  if ($('e_csv').checked) exp.push('csv');
+  if ($('e_md').checked) exp.push('markdown');
+  if ($('e_tex').checked) exp.push('latex');
+  const methods = $('e_methods').value.split(',').map(s => s.trim()).filter(Boolean);
+  const body = {source: $('e_source').value || null,
+    limit: $('e_limit').value ? +$('e_limit').value : null,
+    match_mode: $('e_match').value,
+    k_values: $('e_k').value.split(',').map(s => parseInt(s.trim())).filter(n => n > 0),
+    methods: methods.length ? methods : null, export: exp, dsn: $('e_dsn').value || null};
+  $('e_run').disabled = true;
+  $('e_status').textContent = 'оценка (чтение БД)…';
+  try {
+    const res = await api('/evaluation', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)});
+    const ks = res.k_values;
+    let html = '<tr><th>метод</th><th>докум.</th>' +
+      ks.map(k => `<th class="num">P@${k}</th><th class="num">R@${k}</th><th class="num">F1@${k}</th>`).join('') +
+      '<th class="num">MAP</th><th class="num">Coverage</th></tr>';
+    res.results.forEach((r, i) => {
+      html += `<tr${i === 0 ? ' class="best"' : ''}><td>${esc(r.method)}</td>` +
+        `<td class="hint">${r.docs_covered}/${r.num_documents}</td>` +
+        ks.map(k => `<td class="num">${r.precision_at_k[k].toFixed(3)}</td><td class="num">${r.recall_at_k[k].toFixed(3)}</td><td class="num">${r.f1_at_k[k].toFixed(3)}</td>`).join('') +
+        `<td class="num">${r.map.toFixed(3)}</td><td class="num">${r.coverage.toFixed(3)}</td></tr>`;
+    });
+    $('e_table').innerHTML = html;
+    $('e_meta').textContent = `режим ${res.match_mode} · документов с авторскими КС: ${res.num_documents} · методы в БД: ${res.methods_found_in_db.join(', ') || 'нет'}`;
+    $('e_missing').hidden = !res.missing_methods.length;
+    $('e_missing').textContent = res.missing_methods.length
+      ? `Нет терминов в БД (сначала пакетная обработка): ${res.missing_methods.join(', ')}` : '';
+    $('e_files').textContent = res.export_files.length ? 'Файлы: ' + res.export_files.join(' · ') : '';
+    $('e_result').hidden = false;
+    $('e_status').textContent = '';
+  } catch (e) { $('e_status').textContent = 'ошибка: ' + e.message; }
+  $('e_run').disabled = false;
+};
+
+boot();
+pollBatches();
+</script>
+</body>
+</html>
