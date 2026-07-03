@@ -12,6 +12,7 @@
   <span class="ver" id="version"></span>
   <nav>
     <a href="/" class="active">Новый прогон</a>
+    <a href="/experiments">Эксперименты</a>
     <a href="/history">История</a>
     <a href="/docs">API</a>
   </nav>
@@ -46,8 +47,12 @@
         <label><span>лимит</span><input type="number" id="f-limit" value="50" min="1" max="1000"></label>
         <button type="button" id="load-pubs">Загрузить</button>
       </div>
-      <label><span>Публикация</span>
+      <label><span>Публикация (для одиночного прогона)</span>
         <select id="publication"><option value="">— загрузите список —</option></select></label>
+      <div class="row" style="margin-top:.7rem">
+        <button type="button" id="run-experiment">Запустить эксперимент над выборкой</button>
+        <span class="muted" id="exp-hint">та же конфигурация ниже — над всей выборкой по фильтрам</span>
+      </div>
     </div>
   </div>
 

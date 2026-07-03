@@ -43,7 +43,7 @@ class FakePortalDB:
         run_id = self._next_run
         self._next_run += 1
         self.runs[run_id] = {
-            "kind": kind, "status": "pending", "config": config,
+            "id": run_id, "kind": kind, "status": "pending", "config": config,
             "publication_id": publication_id, "parent_id": parent_id,
             "result": None, "progress": None, "error": None}
         return run_id
@@ -51,8 +51,22 @@ class FakePortalDB:
     def start_run(self, run_id):
         self.runs[run_id]["status"] = "running"
 
+    def get_run(self, run_id):
+        return self.runs.get(run_id)
+
     def get_run_status(self, run_id):
         return self.runs[run_id]["status"]
+
+    def set_result(self, run_id, result):
+        self.runs[run_id]["result"] = result
+
+    def list_runs(self, kind=None, status=None, parent_id=None, limit=50, offset=0):
+        rows = [r for r in self.runs.values()
+                if (kind is None or r["kind"] == kind)
+                and (status is None or r["status"] == status)
+                and (parent_id is None or r["parent_id"] == parent_id)]
+        rows.sort(key=lambda r: r["id"], reverse=True)   # как реальный (id DESC)
+        return len(rows), rows[offset:offset + limit]
 
     def update_progress(self, run_id, progress):
         self.runs[run_id]["progress"] = progress

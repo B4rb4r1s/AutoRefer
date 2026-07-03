@@ -166,6 +166,62 @@ def test_missing_publication_rejected():
         assert resp.status_code == 404, resp.text
 
 
+def _seed_publications(n: int) -> list[int]:
+    """Создать n временных публикаций (source='portal') для эксперимента."""
+    db = PortalDB(DSN)
+    ids = []
+    try:
+        for i in range(n):
+            pid = db.add_publication(
+                title=f"e2e-эксперимент {i}",
+                full_text="Текст публикации корпуса для эксперимента. " * 5,
+                source="portal")
+            ids.append(pid)
+    finally:
+        db.close()
+    _CLEANUP["pubs"].extend(ids)
+    return ids
+
+
+def test_experiment_end_to_end():
+    ids = _seed_publications(3)
+    with TestClient(app) as client:
+        resp = client.post("/api/experiments", json={
+            "config": {"profile_id": "dummy-profile"},
+            "selection": {"ids": ids}})
+        assert resp.status_code == 202, resp.text
+        exp_id = resp.json()["run_id"]
+        _CLEANUP["runs"].append(exp_id)
+
+        # Фоновая задача TestClient отрабатывает синхронно — эксперимент готов.
+        detail = client.get(f"/api/experiments/{exp_id}").json()
+        exp = detail["experiment"]
+        assert exp["status"] == "done", exp
+        assert exp["result"]["total"] == 3 and exp["result"]["processed"] == 3
+        assert exp["result"]["mean_q"] is not None
+        assert len(detail["items"]) == 3
+        for item in detail["items"]:
+            assert item["status"] == "done"
+            _CLEANUP["runs"].append(item["run_id"])
+        # Провенанс: конфигурация + выборка в строке эксперимента.
+        assert exp["config"]["selection"]["ids"] == ids
+
+        # CSV-выгрузка: заголовок + строка на документ.
+        csv_resp = client.get(f"/api/experiments/{exp_id}/export.csv")
+        assert csv_resp.status_code == 200
+        assert csv_resp.headers["content-type"].startswith("text/csv")
+        lines = csv_resp.text.strip().splitlines()
+        assert len(lines) == 4 and lines[0].startswith("run_id,publication_id")
+
+
+def test_empty_selection_rejected():
+    with TestClient(app) as client:
+        resp = client.post("/api/experiments", json={
+            "config": {"profile_id": "dummy-profile"},
+            "selection": {"source": "нет-такого-источника-zzz"}})
+        assert resp.status_code == 400, resp.text
+
+
 def teardown_module(module=None):
     """Уборка и возврат исходного DSN (plain-скрипт чистит в main)."""
     if DSN is not None:

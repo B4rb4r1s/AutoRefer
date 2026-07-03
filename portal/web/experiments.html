@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — эксперименты</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <span class="ver" id="version"></span>
+  <nav>
+    <a href="/">Новый прогон</a>
+    <a href="/experiments" class="active">Эксперименты</a>
+    <a href="/history">История</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main>
+  <div class="services" id="services"></div>
+
+  <h2>Эксперименты <button id="reload" style="font-size:.85rem">Обновить</button>
+    <span id="msg" class="notice"></span></h2>
+  <p class="muted">Пакетный прогон одной конфигурации над подвыборкой корпуса
+  (§5). Запуск — из консоли «Новый прогон» → вкладка «Из корпуса».</p>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>статус</th><th>прогресс</th><th>средняя Q</th>
+        <th>доля c1</th><th>ошибок</th><th>создан</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="7" class="muted">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="detail-card" hidden>
+    <div class="row">
+      <h2 style="margin:0">Эксперимент <span id="detail-id" class="muted"></span></h2>
+      <a id="csv-link" class="pill" href="#" hidden>⤓ CSV</a>
+    </div>
+    <div id="detail-summary"></div>
+    <h3 style="margin-top:1rem">Документы</h3>
+    <div style="max-height:26rem; overflow:auto">
+      <table>
+        <thead><tr><th>#</th><th>публикация</th><th>статус</th><th>класс</th>
+          <th>Q</th><th>ошибка</th></tr></thead>
+        <tbody id="items"></tbody>
+      </table>
+    </div>
+    <details style="margin-top:1rem"><summary class="muted">Конфигурация и выборка (провенанс)</summary>
+      <pre id="detail-config"></pre></details>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/experiments.js"></script>
+</body>
+</html>

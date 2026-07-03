@@ -12,14 +12,13 @@
 (проксирует выбор в KGS), не калибрует сам (зовёт TSM `/calibrate`); термины
 извлекает portal (зовёт KWE) и передаёт их в KGS готовым списком.
 
-> **Статус: Ф0–Ф2 (операторский интерфейс).** Полноценная консоль запуска
-> (`/`): выбор источника (новый текст | публикация из корпуса), три флага
-> режима + пресеты E1–E5, модель/бэкенд, θ0 (ι/f из реестров + свои тексты,
-> k/τ/s/T_max), источник терминов с параметрами метода, профиль TSM; живой
-> прогресс по шагам, результат (реферат, класс, Q, z, тайминги, термины,
-> траектория) и отмена. Страница истории (`/history`) из БД с деталями
-> прогона. `POST /api/runs` исполняет сценарий в фоне. `/api/experiments`
-> → 501 до Ф3, `/api/calibrations` → до Ф4. См. корневой `CHANGELOG.md`.
+> **Статус: Ф0–Ф3 (эксперименты над выборкой).** Консоль запуска (`/`) со
+> всеми настройками §4, страница истории (`/history`) и страница
+> экспериментов (`/experiments`): пакетный прогон одной конфигурации над
+> подвыборкой корпуса в фоне — прогресс по документам, агрегаты (средняя Q,
+> доля c1, по классам), CSV-выгрузка (`results/` + `GET …/export.csv`).
+> `POST /api/runs` и `POST /api/experiments` исполняются в фоне.
+> `/api/calibrations` → 501 до Ф4. См. корневой `CHANGELOG.md`.
 
 ## Структура
 
@@ -33,10 +32,11 @@ src/
   api.py          # FastAPI: прогоны, индикаторы, история, прокси (реализовано)
   orchestrator.py # сквозной сценарий одного документа           (реализовано, Ф1)
   tasks.py        # фоновое исполнение, статусы в БД             (реализовано, Ф1)
-  experiments.py  # пакетный запуск конфигурации над выборкой    (Ф3)
-  results.py      # CSV-выгрузки, таблицы Markdown/LaTeX         (Ф3)
+  experiments.py  # пакетный запуск конфигурации над выборкой    (реализовано, Ф3)
+  results.py      # CSV-выгрузка результатов эксперимента        (реализовано, Ф3)
 web/              # операторский интерфейс (vanilla JS, без сборки):
                   #   index.html + run.js — консоль запуска (§4)
+                  #   experiments.html + experiments.js — эксперименты (§5)
                   #   history.html + history.js — история из БД
                   #   common.js — индикаторы, палитра c1…c7, рендер результата
                   #   styles.css — светлая/тёмная тема
@@ -55,13 +55,15 @@ results/          # CSV-выгрузки экспериментов (runtime, в
 | POST | `/api/runs` | одиночный прогон сквозного сценария (Ф1) |
 | GET  | `/api/runs` · `/api/runs/{id}` | история и состояние прогонов (из БД) |
 | POST | `/api/runs/{id}/cancel` | мягкая отмена (Ф1) |
-| POST | `/api/experiments` | конфигурация × выборка, в фоне (Ф3) |
+| POST | `/api/experiments` | пакетный прогон конфигурации над выборкой, в фоне |
+| GET  | `/api/experiments/{id}` | эксперимент + его элементы по документам |
+| GET  | `/api/experiments/{id}/export.csv` | CSV-выгрузка результатов (§8) |
 | POST | `/api/calibrations` | калибровка через TSM `/calibrate` (Ф4) |
 | GET  | `/api/kwe/methods` | методы извлечения KWE (прокси) |
 | GET  | `/api/kgs/models` · POST `/api/kgs/load_model` | модели KGS (прокси) |
 | GET  | `/api/kgs/registries` | реестры ι/f KGS (прокси) |
 | GET  | `/api/profiles[/{id}]` | профили TSM (прокси) |
-| GET  | `/` · `/history` | операторский интерфейс: консоль запуска и история |
+| GET  | `/` · `/experiments` · `/history` | операторский интерфейс |
 
 Swagger — `/docs`; экспорт схемы — `python scripts/export_openapi.py` →
 `docs/api/portal.openapi.json`.
@@ -129,7 +131,8 @@ docker run --rm -p 8080:8080 -e KWE_URL=http://kwe:8008 \
 .auref/bin/python portal/tests/test_contracts.py
 .auref/bin/python portal/tests/test_clients.py
 .auref/bin/python portal/tests/test_orchestrator.py
-# Слой прогонов и живой e2e-прогон (нужен локальный postgres; без него — SKIP):
+.auref/bin/python portal/tests/test_experiments.py
+# Слой прогонов и живой e2e (прогон + эксперимент; нужен postgres, иначе SKIP):
 .auref/bin/python portal/tests/test_db_runs.py
 .auref/bin/python portal/tests/test_e2e_run.py
 # или всё разом:
@@ -139,6 +142,6 @@ docker run --rm -p 8080:8080 -e KWE_URL=http://kwe:8008 \
 ## Фазы (бриф §11)
 
 Ф0 каркас+клиенты ✓ → Ф1 сквозной сценарий + фон ✓ → Ф2 операторский
-интерфейс (§4) ✓ **(сейчас)** → Ф3 пакетные эксперименты + CSV (§5) →
+интерфейс (§4) ✓ → Ф3 пакетные эксперименты + CSV (§5) ✓ **(сейчас)** →
 Ф4 калибровка (§6) → Ф5 индикаторы во всех страницах (§7) →
 Ф6 задел движка экспериментов Главы 4 (§9).

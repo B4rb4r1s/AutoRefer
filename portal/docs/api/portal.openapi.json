@@ -3,7 +3,7 @@
   "info": {
     "title": "AutoRefer Portal",
     "description": "Оркестратор и главное приложение AutoRefer: сквозной сценарий текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; эксперименты над выборкой корпуса; управление калибровкой TSM. Portal не считает метрики и не грузит модели.",
-    "version": "0.3.0-phase2"
+    "version": "0.4.0-phase3"
   },
   "paths": {
     "/health": {
@@ -371,7 +371,8 @@
         "tags": [
           "experiments"
         ],
-        "summary": "Пакетный запуск конфигурации над выборкой (Ф3)",
+        "summary": "Пакетный запуск конфигурации над выборкой (в фоне)",
+        "description": "Применить одну конфигурацию (§4) к подвыборке корпуса (§8) в фоне.\n\nВыборка резолвится сразу (400 за пустую), список документов передаётся в\nфоновую задачу. Строка эксперимента хранит и конфигурацию, и выборку\n(провенанс §9); прогресс/итог — GET /api/experiments/{id}.",
         "operationId": "create_experiment_api_experiments_post",
         "requestBody": {
           "content": {
@@ -391,6 +392,88 @@
                 "schema": {
                   "$ref": "#/components/schemas/RunAccepted"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/experiments/{experiment_id}": {
+      "get": {
+        "tags": [
+          "experiments"
+        ],
+        "summary": "Эксперимент и его элементы по документам",
+        "operationId": "get_experiment_api_experiments__experiment_id__get",
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Experiment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/experiments/{experiment_id}/export.csv": {
+      "get": {
+        "tags": [
+          "experiments"
+        ],
+        "summary": "Выгрузка результатов эксперимента в CSV (§8)",
+        "operationId": "export_experiment_api_experiments__experiment_id__export_csv_get",
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Experiment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -700,6 +783,27 @@
         "type": "object",
         "title": "CorpusSelection",
         "description": "Подвыборка корпуса (§8): фильтры по publications либо явные id."
+      },
+      "ExperimentDetail": {
+        "properties": {
+          "experiment": {
+            "$ref": "#/components/schemas/RunInfo"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunInfo"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiment",
+          "items"
+        ],
+        "title": "ExperimentDetail",
+        "description": "Эксперимент (родительский прогон) + его элементы по документам."
       },
       "ExperimentRequest": {
         "properties": {

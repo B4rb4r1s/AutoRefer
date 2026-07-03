@@ -30,6 +30,7 @@ async function init() {
   $("load-pubs").addEventListener("click", loadPublications);
   $("run").addEventListener("click", startRun);
   $("cancel").addEventListener("click", cancelRun);
+  $("run-experiment").addEventListener("click", startExperiment);
 }
 
 // ── Справочники (прокси к сервисам) ───────────────────────────────────
@@ -307,6 +308,29 @@ async function cancelRun() {
   const runId = $("cancel").dataset.runId;
   try { await api("/api/runs/" + runId + "/cancel", { method: "POST" }); }
   catch (e) { $("run-msg").textContent = "Отмена: " + e.message; }
+}
+
+// ── Эксперимент над выборкой (§5): та же конфигурация, вся выборка ─────
+async function startExperiment() {
+  $("run-msg").textContent = "";
+  let cfg;
+  try {
+    cfg = collectConfig();
+    if (!cfg.profile_id) throw new Error("выберите калибровочный профиль TSM");
+  } catch (e) { $("run-msg").textContent = e.message; return; }
+
+  const selection = { source: $("f-source").value || null,
+    tag: $("f-tag").value || null,
+    limit: numOrNull("f-limit") };
+  try {
+    const accepted = await api("/api/experiments",
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: cfg, selection }) });
+    // Мониторинг — на странице экспериментов.
+    window.location.href = "/experiments?highlight=" + accepted.run_id;
+  } catch (e) {
+    $("run-msg").textContent = "Эксперимент не запущен — " + e.message;
+  }
 }
 
 init();

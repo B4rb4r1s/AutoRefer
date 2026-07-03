@@ -1,9 +1,9 @@
 """api.py — FastAPI портала: оркестрация, история, справочники, индикаторы.
 
-Статус Ф1 (сквозной сценарий): ``POST /api/runs`` живой — прогон одного
-документа в фоне со статусом/прогрессом/итогом в БД, мягкая отмена;
-плюс всё из Ф0: индикаторы, публикации, история, справочники-прокси.
-``/api/experiments`` (Ф3) и ``/api/calibrations`` (Ф4) — 501 до своих фаз.
+Статус Ф3 (пакетные эксперименты): ``POST /api/experiments`` живой — одна
+конфигурация над подвыборкой корпуса в фоне (прогресс/агрегаты в БД, CSV в
+results/); плюс сквозной прогон Ф1, индикаторы, публикации, история,
+справочники-прокси. ``/api/calibrations`` (Ф4) — 501 до своей фазы.
 
 Соглашения об ошибках: недоступный сосед → 502 (UpstreamError), проблемы
 БД → 503 (psycopg.Error или отсутствие DB_DSN).
@@ -18,7 +18,7 @@ from typing import Optional
 
 import psycopg
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .clients import (UpstreamError, build_kgs_client, build_kwe_client,
@@ -26,14 +26,18 @@ from .clients import (UpstreamError, build_kgs_client, build_kwe_client,
 from .config import settings
 from .db import PortalDB, run_row_to_info
 from .health import check_services
-from .schemas import (CalibrationRequest, ExperimentRequest, HealthResponse,
-                      LoadModelRequest, PublicationList, RunAccepted, RunInfo,
-                      RunList, RunRequest, ServicesResponse)
-from .tasks import run_single_task
+from .experiments import (inner_config, resolve_selection,
+                          wrap_experiment_config)
+from .results import experiment_csv
+from .schemas import (CalibrationRequest, ExperimentDetail, ExperimentRequest,
+                      HealthResponse, LoadModelRequest, PublicationList,
+                      RunAccepted, RunInfo, RunList, RunRequest,
+                      ServicesResponse)
+from .tasks import run_experiment_task, run_single_task
 
 logger = logging.getLogger("portal")
 
-VERSION = "0.3.0-phase2"
+VERSION = "0.4.0-phase3"
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -219,9 +223,58 @@ def cancel_run(run_id: int) -> RunAccepted:
 
 @app.post("/api/experiments", response_model=RunAccepted, status_code=202,
           tags=["experiments"],
-          summary="Пакетный запуск конфигурации над выборкой (Ф3)")
-def create_experiment(request: ExperimentRequest) -> RunAccepted:
-    raise HTTPException(status_code=501, detail="Эксперименты — фаза Ф3")
+          summary="Пакетный запуск конфигурации над выборкой (в фоне)")
+def create_experiment(request: ExperimentRequest,
+                      background_tasks: BackgroundTasks) -> RunAccepted:
+    """Применить одну конфигурацию (§4) к подвыборке корпуса (§8) в фоне.
+
+    Выборка резолвится сразу (400 за пустую), список документов передаётся в
+    фоновую задачу. Строка эксперимента хранит и конфигурацию, и выборку
+    (провенанс §9); прогресс/итог — GET /api/experiments/{id}.
+    """
+    with _db() as db:
+        pub_ids = resolve_selection(db, request.selection)
+        if not pub_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="Подвыборка корпуса пуста — уточните source/tag/limit/ids")
+        exp_id = db.create_run(
+            "experiment",
+            config=wrap_experiment_config(request.config, request.selection))
+    background_tasks.add_task(
+        run_experiment_task, exp_id,
+        request.config.model_dump(mode="json"), pub_ids)
+    return RunAccepted(run_id=exp_id)
+
+
+@app.get("/api/experiments/{experiment_id}", response_model=ExperimentDetail,
+         tags=["experiments"], summary="Эксперимент и его элементы по документам")
+def get_experiment(experiment_id: int) -> ExperimentDetail:
+    with _db() as db:
+        row = db.get_run(experiment_id)
+        if row is None or row["kind"] != "experiment":
+            raise HTTPException(status_code=404,
+                                detail=f"Эксперимент {experiment_id} не найден")
+        _, items = db.list_runs(
+            kind="experiment_item", parent_id=experiment_id, limit=100_000)
+    return ExperimentDetail(
+        experiment=RunInfo(**run_row_to_info(row)),
+        items=[RunInfo(**run_row_to_info(r)) for r in reversed(items)])
+
+
+@app.get("/api/experiments/{experiment_id}/export.csv", tags=["experiments"],
+         summary="Выгрузка результатов эксперимента в CSV (§8)")
+def export_experiment(experiment_id: int) -> Response:
+    with _db() as db:
+        row = db.get_run(experiment_id)
+        if row is None or row["kind"] != "experiment":
+            raise HTTPException(status_code=404,
+                                detail=f"Эксперимент {experiment_id} не найден")
+        csv_text = experiment_csv(db, experiment_id)
+    return Response(
+        content=csv_text, media_type="text/csv",
+        headers={"Content-Disposition":
+                 f'attachment; filename="experiment_{experiment_id}.csv"'})
 
 
 @app.post("/api/calibrations", response_model=RunAccepted, status_code=202,
@@ -287,3 +340,8 @@ def index() -> FileResponse:
 @app.get("/history", include_in_schema=False)
 def history_page() -> FileResponse:
     return FileResponse(_WEB_DIR / "history.html")
+
+
+@app.get("/experiments", include_in_schema=False)
+def experiments_page() -> FileResponse:
+    return FileResponse(_WEB_DIR / "experiments.html")

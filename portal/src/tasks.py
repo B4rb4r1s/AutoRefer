@@ -17,6 +17,7 @@ import logging
 from .clients import build_kgs_client, build_kwe_client
 from .config import settings
 from .db import PortalDB
+from .experiments import run_experiment
 from .orchestrator import execute_run
 from .schemas import RunRequest
 
@@ -36,5 +37,21 @@ def run_single_task(run_id: int, request: RunRequest) -> None:
         return
     try:
         execute_run(db, _kwe_client, _kgs_client, run_id, request)
+    finally:
+        db.close()
+
+
+def run_experiment_task(experiment_id: int, config_dict: dict,
+                        pub_ids: list[int]) -> None:
+    """Фоновая задача эксперимента: пакетный прогон над выборкой."""
+    try:
+        db = PortalDB(settings.db_dsn)
+    except RuntimeError:
+        logger.error("Эксперимент %d: DB_DSN не задан, задача не исполнена",
+                     experiment_id)
+        return
+    try:
+        run_experiment(db, _kwe_client, _kgs_client, experiment_id,
+                       config_dict, pub_ids, settings.results_dir)
     finally:
         db.close()

@@ -145,9 +145,7 @@ def test_theta0_payload():
 
 
 def test_stubs_501():
-    exp = client.post("/api/experiments", json={"config": _CONFIG})
-    assert exp.status_code == 501, exp.text
-
+    # Калибровка — фаза Ф4 (эксперименты уже живые, см. test_db_endpoints_503).
     cal = client.post("/api/calibrations", json={"source": "480"})
     assert cal.status_code == 501, cal.text
 
@@ -171,6 +169,12 @@ def test_db_endpoints_503_without_dsn():
     cancel = client.post("/api/runs/1/cancel")
     assert cancel.status_code == 503, cancel.text
 
+    # Эксперименты (запуск/детали/экспорт) без БД — тоже 503.
+    exp = client.post("/api/experiments", json={"config": _CONFIG})
+    assert exp.status_code == 503, exp.text
+    assert client.get("/api/experiments/1").status_code == 503
+    assert client.get("/api/experiments/1/export.csv").status_code == 503
+
 
 def test_index_served():
     resp = client.get("/")
@@ -184,8 +188,13 @@ def test_pages_and_assets_served():
     assert history.status_code == 200
     assert "История прогонов" in history.text
 
+    experiments = client.get("/experiments")
+    assert experiments.status_code == 200
+    assert "Эксперименты" in experiments.text
+
     for asset in ("/static/styles.css", "/static/common.js",
-                  "/static/run.js", "/static/history.js"):
+                  "/static/run.js", "/static/history.js",
+                  "/static/experiments.js"):
         resp = client.get(asset)
         assert resp.status_code == 200, f"{asset}: {resp.status_code}"
 

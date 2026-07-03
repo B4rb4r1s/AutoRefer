@@ -154,6 +154,12 @@ class RunList(BaseModel):
     items: List[RunInfo]
 
 
+class ExperimentDetail(BaseModel):
+    """Эксперимент (родительский прогон) + его элементы по документам."""
+    experiment: "RunInfo"
+    items: List["RunInfo"]
+
+
 class PublicationInfo(BaseModel):
     """Лёгкая строка публикации для выбора подвыборки (без текстов)."""
     id: int

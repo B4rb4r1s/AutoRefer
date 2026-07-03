@@ -136,6 +136,15 @@ class PortalDB(Database):
                 (Jsonb(result), run_id),
             )
 
+    def set_result(self, run_id: int, result: dict) -> None:
+        """Записать result, НЕ трогая статус (для отменённых экспериментов:
+        частичный итог сохраняется, статус остаётся cancelled)."""
+        with self.cursor() as cur:
+            cur.execute(
+                "UPDATE portal_runs SET result = %s WHERE id = %s",
+                (Jsonb(result), run_id),
+            )
+
     def fail_run(self, run_id: int, error: str,
                  result: Optional[dict] = None) -> None:
         with self.cursor() as cur:
