@@ -14,11 +14,15 @@ const STEP_LABELS = { prepare: "подготовка", extract: "извлече�
 
 let pollTimer = null;
 let methodsCache = {};
+let runActive = false;      // идёт прогон — не переопределять кнопку гейтингом
+let kweDown = false;        // KWE недоступен — режим «с КС» заблокирован (§7)
+let lastServices = null;
 
 // ── Инициализация ─────────────────────────────────────────────────────
 async function init() {
   fetch("/health").then((r) => r.json())
     .then((h) => { $("version").textContent = h.version; }).catch(() => {});
+  onServices(applyGating);
   refreshServices();
   setInterval(refreshServices, 10000);
 
@@ -31,6 +35,30 @@ async function init() {
   $("run").addEventListener("click", startRun);
   $("cancel").addEventListener("click", cancelRun);
   $("run-experiment").addEventListener("click", startExperiment);
+}
+
+// ── Гейтинг операций по доступности сервисов (бриф §7) ────────────────
+// Генерация (прогон и эксперимент) требует KGS + TSM + БД: KGS генерирует,
+// внутри цикла зовёт TSM за диагнозом, portal пишет прогон в БД. Без KWE
+// доступен только режим без ключевых слов (KWE извлекает термины).
+function applyGating(svc) {
+  lastServices = svc;
+  const canGenerate = serviceUp(svc, "kgs") && serviceUp(svc, "tsm")
+    && serviceUp(svc, "db");
+  const missing = ["kgs", "tsm", "db"].filter((n) => !serviceUp(svc, n))
+    .map((n) => ({ kgs: "KGS", tsm: "TSM", db: "БД" }[n]));
+  $("gate-msg").textContent = canGenerate ? ""
+    : "Генерация недоступна: нет " + missing.join(", ")
+      + " (KGS генерирует, TSM диагностирует, БД хранит прогоны).";
+  if (!runActive) $("run").disabled = !canGenerate;
+  $("run-experiment").disabled = !canGenerate;
+
+  kweDown = !serviceUp(svc, "kwe");
+  const note = $("kwe-gate");
+  note.hidden = !kweDown;
+  if (kweDown) note.textContent =
+    "KWE недоступен — доступен только режим без ключевых слов.";
+  syncModeDeps();
 }
 
 // ── Справочники (прокси к сервисам) ───────────────────────────────────
@@ -169,8 +197,12 @@ function wireModeFlags() {
 }
 
 // Зависимости UI: ревизия и T_max — только для итерационного режима;
-// источник терминов — только при use_keywords.
+// источник терминов — только при use_keywords. При недоступном KWE (§7)
+// режим «с КС» принудительно выключен и заблокирован.
 function syncModeDeps() {
+  if (kweDown) { $("use_keywords").checked = false; }
+  $("use_keywords").disabled = kweDown;
+
   const iterative = $("use_feedback").checked;
   const withKw = $("use_keywords").checked;
   $("revise").disabled = !iterative;
@@ -252,6 +284,7 @@ async function startRun() {
   try { request = buildRequest(); }
   catch (e) { $("run-msg").textContent = e.message; return; }
 
+  runActive = true;
   $("run").disabled = true;
   try {
     const accepted = await api("/api/runs",
@@ -260,7 +293,8 @@ async function startRun() {
     watchRun(accepted.run_id);
   } catch (e) {
     $("run-msg").textContent = "Запуск не удался — " + e.message;
-    $("run").disabled = false;
+    runActive = false;
+    if (lastServices) applyGating(lastServices); else $("run").disabled = false;
   }
 }
 
@@ -298,7 +332,8 @@ function setStatus(text, spinning = false) {
 
 function finishRun(info) {
   $("cancel").hidden = true;
-  $("run").disabled = false;
+  runActive = false;
+  if (lastServices) applyGating(lastServices); else $("run").disabled = false;
   const label = { done: "готово", error: "ошибка", cancelled: "отменён" }[info.status];
   setStatus(label);
   renderResult($("result"), info);

@@ -9,16 +9,30 @@ const NUM_FIELDS = ["h_sem", "h_comp", "beta", "alpha", "kfold", "bootstrap"];
 const STR_FIELDS = ["source", "tag", "label", "encoder"];
 
 let calTimer = null;
+let calActive = false;      // калибровка идёт — не переопределять кнопку гейтингом
+let lastServices = null;
 
 async function init() {
   fetch("/health").then((r) => r.json())
     .then((h) => { $("version").textContent = h.version; }).catch(() => {});
+  onServices(applyGating);
   refreshServices();
   setInterval(refreshServices, 10000);
 
   $("run-calibration").addEventListener("click", startCalibration);
   $("reload-profiles").addEventListener("click", loadProfiles);
   await Promise.all([loadCalibrations(), loadProfiles()]);
+}
+
+// Гейтинг (§7): калибровку считает TSM, прогон пишется в БД — нужны оба.
+function applyGating(svc) {
+  lastServices = svc;
+  const canCalibrate = serviceUp(svc, "tsm") && serviceUp(svc, "db");
+  const missing = ["tsm", "db"].filter((n) => !serviceUp(svc, n))
+    .map((n) => ({ tsm: "TSM", db: "БД" }[n]));
+  $("cal-gate").textContent = canCalibrate ? ""
+    : "Калибровка недоступна: нет " + missing.join(", ") + ".";
+  if (!calActive) $("run-calibration").disabled = !canCalibrate;
 }
 
 function collectParams() {
@@ -36,6 +50,7 @@ function collectParams() {
 
 async function startCalibration() {
   $("msg").textContent = "";
+  calActive = true;
   $("run-calibration").disabled = true;
   try {
     const accepted = await api("/api/calibrations",
@@ -45,7 +60,8 @@ async function startCalibration() {
     loadCalibrations();
   } catch (e) {
     $("msg").textContent = "Калибровка не запущена — " + e.message;
-    $("run-calibration").disabled = false;
+    calActive = false;
+    if (lastServices) applyGating(lastServices); else $("run-calibration").disabled = false;
   }
 }
 

@@ -43,22 +43,41 @@ async function api(path, opts) {
   return body;
 }
 
-// ── Индикаторы сервисов ──────────────────────────────────────────────
+// ── Индикаторы сервисов и гейтинг (бриф §7) ──────────────────────────
+// Сервис считается доступным при статусе ok или dummy; unavailable / error /
+// not_configured — недоступен (операция, которой он нужен, блокируется).
+function serviceUp(data, name) {
+  const s = data && data[name];
+  return !!s && (s.status === "ok" || s.status === "dummy");
+}
+
+// Страницы подписываются на изменения доступности (onServices) и включают/
+// выключают свои операции — единый источник опроса, без дублирования.
+const _serviceListeners = [];
+function onServices(cb) { _serviceListeners.push(cb); }
+
 async function refreshServices() {
   const box = document.getElementById("services");
-  if (!box) return;
   let data;
   try { data = await api("/api/services"); }
-  catch (_) { box.innerHTML = '<span class="notice">портал недоступен</span>'; return; }
-  box.replaceChildren(...Object.keys(SERVICE_NAMES).map((key) => {
-    const s = data[key] || { status: "error" };
-    const extra = s.latency_ms != null ? ` · ${s.latency_ms} мс` : "";
-    return el("span", { class: "svc " + s.status, title: s.detail || "" }, [
-      el("span", { class: "dot" }),
-      el("b", { text: SERVICE_NAMES[key] }),
-      el("span", { class: "st", text: s.status + extra }),
-    ]);
-  }));
+  catch (_) {
+    if (box) box.innerHTML = '<span class="notice">портал недоступен</span>';
+    return;
+  }
+  if (box) {
+    box.replaceChildren(...Object.keys(SERVICE_NAMES).map((key) => {
+      const s = data[key] || { status: "error" };
+      const extra = s.latency_ms != null ? ` · ${s.latency_ms} мс` : "";
+      return el("span", { class: "svc " + s.status, title: s.detail || "" }, [
+        el("span", { class: "dot" }),
+        el("b", { text: SERVICE_NAMES[key] }),
+        el("span", { class: "st", text: s.status + extra }),
+      ]);
+    }));
+  }
+  for (const cb of _serviceListeners) {
+    try { cb(data); } catch (e) { /* слушатель страницы не должен ронять опрос */ }
+  }
   return data;
 }
 

@@ -69,6 +69,7 @@
       <label><input type="checkbox" id="use_feedback" checked><span>итерационная генерация</span></label>
       <label><input type="checkbox" id="revise"><span>ревизия (передавать предыдущий реферат)</span></label>
     </div>
+    <p class="notice" id="kwe-gate" hidden></p>
   </div>
 
   <!-- ── Модель и θ0 ────────────────────────────────────────────────── -->
@@ -117,6 +118,7 @@
     <div class="grid">
       <label><span>Калибровочный профиль TSM</span><select id="profile_id"></select></label>
     </div>
+    <p class="notice" id="gate-msg"></p>
     <div class="row" style="margin-top:1rem">
       <button class="primary" id="run">Запустить прогон</button>
       <button class="danger" id="cancel" hidden>Отменить</button>
