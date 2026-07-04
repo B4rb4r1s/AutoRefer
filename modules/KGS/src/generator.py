@@ -135,14 +135,24 @@ class _RetryingGenerator:
 
     def generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
         last = ""
+        last_error: Optional[Exception] = None
         for _ in range(self.max_retries + 1):
             try:
                 text = self._raw_generate(messages, decoding)
-            except Exception:  # noqa: BLE001 — тайм-аут/сбой → повтор без расхода итерации
+            except Exception as exc:  # noqa: BLE001 — сбой/тайм-аут → повтор без расхода итерации
+                last_error = exc
                 continue
             if self._is_acceptable(text):
                 return text
             last = text
+        # Если бэкенд НИ РАЗУ не ответил (все попытки — исключение), сообщаем
+        # настоящую причину (недоступность ollama, 404 модели, тайм-аут), а не
+        # пустой фрагмент — иначе диагностировать невозможно.
+        if not last and last_error is not None:
+            raise GenerationError(
+                f"Генерация не удалась за {self.max_retries + 1} попыток — "
+                f"{type(last_error).__name__}: {last_error}"
+            ) from last_error
         raise GenerationError(
             f"Генерация не дала приемлемого ответа за {self.max_retries + 1} "
             f"попыток (последний фрагмент: {last[:80]!r})"
