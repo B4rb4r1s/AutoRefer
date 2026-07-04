@@ -336,11 +336,24 @@ class GeneratorService:
     def default_model(self) -> str:
         return self.default_model_for(self.default_backend)
 
+    def _ollama_tags(self) -> List[str]:
+        """Реально скачанные модели ollama (`GET /api/tags`). Best-effort:
+        при недоступности сервиса — пустой список (список выше даст статику)."""
+        try:
+            resp = httpx.get(
+                f"{self.settings.ollama_url.rstrip('/')}/api/tags", timeout=5.0)
+            resp.raise_for_status()
+            return [m["name"] for m in resp.json().get("models", []) if m.get("name")]
+        except Exception:  # noqa: BLE001 — сеть/формат: молча откатываемся на статику
+            return []
+
     def _known_ids(self, backend: str) -> List[str]:
         if backend == "dummy":
             base = ["dummy"]
         elif backend == "ollama":
-            base = list(DEFAULT_OLLAMA_MODELS)
+            # Реальный перечень скачанных моделей ollama; если сервис недоступен
+            # (тесты/офлайн) — статический список по умолчанию.
+            base = self._ollama_tags() or list(DEFAULT_OLLAMA_MODELS)
         else:
             base = list(DEFAULT_AVAILABLE_MODELS)
         d = self.default_model_for(backend)
@@ -381,5 +394,31 @@ class GeneratorService:
         return gen
 
     def load(self, model_id: str, backend: Optional[str] = None) -> Generator:
-        """Загрузить конкретную модель выбранного бэкенда (для /load_model)."""
+        """Загрузить конкретную модель выбранного бэкенда (для /load_model).
+
+        Для ollama модель при необходимости СКАЧИВАЕТСЯ (`/api/pull`), чтобы её
+        можно было добавить из UI без `docker compose exec ollama ollama pull`.
+        Операция долгая (веса); прогоны (`ensure`) веса не тянут.
+        """
+        b = self.resolve_backend(backend)
+        if b == "ollama":
+            self._pull_ollama(model_id or self.default_model_for(b))
         return self.ensure(model_id, backend)
+
+    def _pull_ollama(self, model_id: str) -> None:
+        """Скачать модель в ollama (`POST /api/pull`), если её ещё нет."""
+        if model_id in self._ollama_tags():
+            return
+        url = f"{self.settings.ollama_url.rstrip('/')}/api/pull"
+        try:
+            resp = httpx.post(
+                url, json={"name": model_id, "stream": False},
+                timeout=self.settings.ollama_pull_timeout_s)
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"ollama /api/pull недоступен: {exc}") from exc
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"ollama /api/pull вернул {resp.status_code}: {resp.text[:200]}")
+        data = resp.json() if resp.content else {}
+        if isinstance(data, dict) and data.get("error"):
+            raise RuntimeError(f"ollama pull: {data['error']}")

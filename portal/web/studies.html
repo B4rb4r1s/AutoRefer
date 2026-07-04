@@ -40,7 +40,8 @@
   </div>
 
   <div class="card">
-    <h3>Оси перебора</h3>
+    <h3>Оси перебора
+      <button type="button" id="reload-ref" style="font-size:.8rem; font-weight:normal">🔄 Обновить справочники</button></h3>
     <div class="grid">
       <label><span>Режим — ключевые слова</span><select id="ax-use_keywords" class="axis-flag">
         <option value="">не варьировать</option><option value="both">оба (нет/да)</option></select></label>
@@ -99,6 +100,11 @@
     <details style="margin-top:1rem"><summary class="muted">Конфигурации и провенанс</summary>
       <pre id="detail-config"></pre></details>
   </div>
+
+  <details class="card" id="class-legend">
+    <summary class="muted">Классы диагноза c1…c7 — что означают</summary>
+    <div id="class-legend-body" style="margin-top:.6rem"></div>
+  </details>
 </main>
 
 <script src="/static/common.js"></script>

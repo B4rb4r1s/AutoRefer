@@ -24,7 +24,8 @@ from scipy import stats
 from . import db
 from . import q_kernel as qk
 from .config import settings
-from .metrics import bertscore_f1, compression_ratio_chars, rouge_l_precision
+from .metrics import (bertscore_f1_batch, compression_ratio_chars,
+                      rouge_l_precision)
 from .profile import (
     AxisStats,
     CalibrationProfile,
@@ -206,10 +207,15 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
     writer = db.get_writer()
     samples: list[tuple[float, float, float]] = []
     ids: list = []
-    for row in pairs:
-        orig, summ = row["original_text"] or "", row["summary_text"] or ""
+
+    # Семантику (BERTScore) считаем ОДНИМ батчем по всем парам — иначе на
+    # корпусе идёт перезагрузка/по-парный forward и калибровка тянется минутами.
+    originals = [row["original_text"] or "" for row in pairs]
+    summaries = [row["summary_text"] or "" for row in pairs]
+    sem_scores = bertscore_f1_batch(originals, summaries, encoder=encoder)
+
+    for row, orig, summ, s_sem in zip(pairs, originals, summaries, sem_scores):
         s_lex = rouge_l_precision(orig, summ, settings.lemmatize)
-        s_sem = bertscore_f1(orig, summ, encoder=encoder)
         s_comp = compression_ratio_chars(orig, summ)
         samples.append((s_lex, s_sem, s_comp))
         ids.append(row["publication_id"])

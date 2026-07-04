@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen2.5:7b-instruct"  # тег Ollama (не HF-repo id)
     ollama_keep_alive: str = "5m"
     ollama_timeout_s: float = 300.0
+    ollama_pull_timeout_s: float = 1800.0      # скачивание весов через /load_model
     ollama_seed: Optional[int] = None          # для детерминизма (опц.)
 
     # ── Режимы заглушек (тесты/демо без GPU и без поднятого TSM) ─────────

@@ -94,6 +94,13 @@
       <label id="tmax-wrap"><span>T_max — бюджет итераций</span>
         <input type="number" id="t_max" min="1" placeholder="из конфига KGS"></label>
     </div>
+    <div class="row" style="margin-top:.6rem; gap:.5rem; flex-wrap:wrap; align-items:center">
+      <button type="button" id="reload-models" title="Обновить список моделей выбранного бэкенда">🔄 Обновить</button>
+      <input type="text" id="load-model-name" style="max-width:20rem"
+        placeholder="имя модели для загрузки (ollama-тег или HF-repo)">
+      <button type="button" id="load-model-btn">Загрузить</button>
+      <span id="model-msg" class="muted"></span>
+    </div>
     <details style="margin-top:.7rem"><summary class="muted">Свои тексты ι/f (override)</summary>
       <label style="margin-top:.5rem"><span>Свой текст инструкции</span>
         <textarea id="instruction_text" rows="2" placeholder="перекрывает выбранную ι"></textarea></label>
@@ -133,6 +140,12 @@
       <span id="run-status" class="step-badge"></span></h2>
     <div id="result"></div>
   </div>
+
+  <!-- ── Легенда классов диагноза (цвета — как в TSM) ──────────────────── -->
+  <details class="card" id="class-legend">
+    <summary class="muted">Классы диагноза c1…c7 — что означают</summary>
+    <div id="class-legend-body" style="margin-top:.6rem"></div>
+  </details>
 </main>
 
 <script src="/static/common.js"></script>

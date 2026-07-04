@@ -171,6 +171,32 @@ def bertscore_f1(original_text: str, summary_text: str,
     return float(F1[0].item())
 
 
+def bertscore_f1_batch(original_texts, summary_texts,
+                       encoder: str | None = None, device: str | None = None,
+                       num_layers: int | None = None) -> list[float]:
+    """BERTScore F1 сразу для СПИСКА пар (реферат-i vs оригинал-i).
+
+    Один вызов `BERTScorer.score` по спискам вместо вызова на каждую пару:
+    bert_score батчит внутри (batch_size), поэтому калибровка по всему корпусу
+    идёт кратно быстрее (модель энкодера уже кэширована; forward-проходы
+    группируются). Значения совпадают с поэлементным `bertscore_f1`
+    (idf выключен — пары независимы).
+    """
+    originals = list(original_texts)
+    summaries = list(summary_texts)
+    if not originals:
+        return []
+    enc = (encoder if encoder is not None else settings.encoder or "").strip()
+    dev = device if device is not None else settings.bertscore_device
+    nl = num_layers if num_layers is not None else settings.bertscore_num_layers
+    if enc and nl is None:
+        nl = _resolve_num_layers(enc)
+
+    scorer = _get_scorer(enc, nl, dev)
+    P, R, F1 = scorer.score(summaries, originals)
+    return [float(x) for x in F1]
+
+
 def compute_metrics(original_text: str, summary_text: str) -> RawMetrics:
     """Главная операция сервиса: посчитать (s_lex, s_sem, s_comp) по двум текстам."""
     return RawMetrics(

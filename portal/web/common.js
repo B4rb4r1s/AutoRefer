@@ -4,9 +4,17 @@
 
 const SERVICE_NAMES = { kwe: "KWE", kgs: "KGS", tsm: "TSM", db: "БД" };
 
-// Классы диагноза: c1 — целевая зона; c2/c5/c7 — «избыток», c3/c4/c6 —
-// «нехватка»/выброс. Цвет — только подсказка, код класса показывается всегда.
-const CLASS_KIND = { c1: "c1", c2: "cx", c3: "cl", c4: "cl", c5: "cx", c6: "cl", c7: "co" };
+// Классы диагноза c1…c7 — цвета и названия ЕДИНЫ с TSM (dashboard
+// styling.CLASS_COLORS + q_kernel.CLASS_LABELS), чтобы совпадать с дашбордом.
+const CLASS_INFO = {
+  c1: { color: "#2ecc71", label: "целевая зона" },
+  c2: { color: "#3498db", label: "избыточное копирование" },
+  c3: { color: "#9b59b6", label: "семантическая неполнота" },
+  c4: { color: "#f39c12", label: "лексическая неполнота" },
+  c5: { color: "#e74d3c", label: "недостаточное сжатие" },
+  c6: { color: "#008f8f", label: "избыточное сжатие" },
+  c7: { color: "#95a5a6", label: "семантический выброс" },
+};
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -25,7 +33,27 @@ function el(tag, attrs = {}, children = []) {
 
 function classPill(cls) {
   if (!cls) return el("span", { class: "muted", text: "—" });
-  return el("span", { class: "pill " + (CLASS_KIND[cls] || ""), text: cls });
+  const info = CLASS_INFO[cls];
+  if (!info) return el("span", { class: "pill", text: cls });
+  return el("span", {
+    class: "pill",
+    style: `background: color-mix(in srgb, ${info.color} 22%, transparent);`
+      + `color: ${info.color}; font-weight: 600`,
+    title: info.label, text: cls,
+  });
+}
+
+// Легенда классов c1…c7 (словесные описания + цвета TSM).
+function renderClassLegend(container) {
+  container.replaceChildren(...Object.entries(CLASS_INFO).map(([cls, info]) =>
+    el("div", { style: "display:flex; gap:.5rem; align-items:center; margin:.25rem 0" },
+      [classPill(cls), el("span", { text: info.label })])));
+}
+
+// Автомонтаж легенды на страницах, где есть контейнер #class-legend-body.
+function mountClassLegend() {
+  const box = document.getElementById("class-legend-body");
+  if (box) renderClassLegend(box);
 }
 
 function fmtNum(x, digits = 3) {
@@ -180,3 +208,6 @@ function trajectoryTable(traj, file) {
   if (file) wrap.append(el("p", { class: "muted", text: "Траектория (H): " + file }));
   return wrap;
 }
+
+// Скрипты подключены в конце body — DOM уже разобран, легенду можно монтировать.
+mountClassLegend();

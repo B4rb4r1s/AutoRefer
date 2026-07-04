@@ -25,6 +25,7 @@ async function init() {
 
   $("run-study").addEventListener("click", startStudy);
   $("reload").addEventListener("click", loadList);
+  $("reload-ref").addEventListener("click", () => loadReference().then(updateGridSize));
   $("resume-btn").addEventListener("click", resumeStudy);
   // Живой пересчёт размера сетки при любой правке осей.
   document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods").forEach(

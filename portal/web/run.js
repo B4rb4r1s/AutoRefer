@@ -35,6 +35,9 @@ async function init() {
   $("run").addEventListener("click", startRun);
   $("cancel").addEventListener("click", cancelRun);
   $("run-experiment").addEventListener("click", startExperiment);
+  $("reload-models").addEventListener("click", loadModels);
+  $("backend").addEventListener("change", loadModels);   // список — под бэкенд
+  $("load-model-btn").addEventListener("click", loadNewModel);
 }
 
 // ── Гейтинг операций по доступности сервисов (бриф §7) ────────────────
@@ -73,15 +76,45 @@ async function fillSelect(sel, items, { value, label, def } = {}) {
 }
 
 async function loadModels() {
+  // Список зависит от бэкенда (ollama показывает реально скачанные модели).
+  const backend = $("backend").value;
+  const q = backend ? "?backend=" + encodeURIComponent(backend) : "";
   try {
-    const d = await api("/api/kgs/models");
+    const d = await api("/api/kgs/models" + q);
     // KGS /models → {default, models:[{id, loaded, backend}]}: берём id.
     await fillSelect($("model"), d.models || [], {
       value: (m) => m.id,
       label: (m) => m.id + (m.loaded ? " ✓" : ""),
       def: d.default,
     });
+    delete $("model").dataset.unavailable;
   } catch (e) { markUnavailable($("model"), "KGS недоступен"); }
+}
+
+// Загрузка/скачивание модели через KGS (для ollama — pull; для transformers —
+// загрузка весов с HF). Долгая операция — показываем спиннер.
+async function loadNewModel() {
+  const name = $("load-model-name").value.trim();
+  if (!name) { $("model-msg").textContent = "укажите имя модели"; return; }
+  const backend = strOrNull("backend");
+  const btn = $("load-model-btn");
+  btn.disabled = true;
+  $("model-msg").replaceChildren(el("span", { class: "spinner" }),
+    document.createTextNode(" загрузка модели… (может занять минуты)"));
+  try {
+    await api("/api/kgs/load_model", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: name, backend }),
+    });
+    await loadModels();
+    $("model").value = name;                 // выбрать только что загруженную
+    $("model-msg").textContent = "загружена: " + name;
+    $("load-model-name").value = "";
+  } catch (e) {
+    $("model-msg").textContent = "не удалось загрузить — " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function loadRegistries() {
