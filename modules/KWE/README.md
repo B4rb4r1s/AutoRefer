@@ -30,11 +30,13 @@
 ### Docker (рекомендуется)
 
 ```bash
-docker compose up -d          # kwe-api на :8008, kwe-gui (Streamlit) на :8501
+docker compose up -d          # API + веб-интерфейс на :8008
 curl http://localhost:8008/health
 ```
 
 Порт KWE — канон **8008** (портал ходит на `http://kwe:8008`).
+Веб-интерфейс — на корне `http://localhost:8008/` (вкладки: извлечение,
+сравнение методов, пакетная обработка, оценка); Swagger — `/docs`.
 
 ### Локально (WSL, venv .auref)
 
@@ -253,10 +255,11 @@ modules/KWE/
     ranking/            # rule-based (канон) и ML-ранжер (опц.)
     postproc/           # фильтры, дедупликация, семантическое слияние
     outputs/            # сборка JSON-результата
-  scripts/              # export_openapi, batch_extract (БД), обучение ранжера
+    app.py              # FastAPI: UI на /, API, /docs
+  web/                  # веб-интерфейс (index.html, vanilla JS, отдаётся сервисом)
+  scripts/              # export_openapi, evaluate, batch_extract (БД), обучение ранжера
   tests/                # регрессия + юнит-тесты
   MODELS/               # stanza/, corpus_stats.json, cc.ru.300.bin (вне VCS)
-  GUI/                  # Streamlit-интерфейс (:8501)
   docs/                 # plan.md, api/kwe.openapi.json
 ```
 

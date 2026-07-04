@@ -6,13 +6,13 @@
     "version": "0.3.0"
   },
   "paths": {
-    "/": {
+    "/info": {
       "get": {
         "tags": [
           "service"
         ],
         "summary": "Информация о сервисе",
-        "operationId": "root__get",
+        "operationId": "info_info_get",
         "responses": {
           "200": {
             "description": "Successful Response",

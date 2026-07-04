@@ -5,10 +5,12 @@ Swagger UI: /docs, спецификация: /openapi.json
 (экспорт в файл — scripts/export_openapi.py).
 """
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import List
 import uuid
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from . import __version__
@@ -138,9 +140,18 @@ def _extract_one(request: ExtractRequest) -> ExtractionOutput:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@app.get("/", response_model=ServiceInfo, tags=["service"],
+_WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+
+
+@app.get("/", include_in_schema=False)
+async def ui():
+    """Веб-интерфейс KWE (vanilla JS, отдаётся самим сервисом)."""
+    return FileResponse(_WEB_DIR / "index.html", media_type="text/html")
+
+
+@app.get("/info", response_model=ServiceInfo, tags=["service"],
          summary="Информация о сервисе")
-async def root():
+async def info():
     return ServiceInfo(
         service="KWE — Keyword Extraction API",
         version=__version__,

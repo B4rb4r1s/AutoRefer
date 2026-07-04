@@ -25,13 +25,23 @@ def test_openapi_schema():
     resp = client.get("/openapi.json")
     assert resp.status_code == 200
     schema = resp.json()
-    # Все эндпоинты сервиса описаны
-    for path in ("/", "/health", "/extract", "/bulk", "/config"):
+    # Все эндпоинты сервиса описаны (корень / отдаёт UI и не в схеме)
+    for path in ("/info", "/health", "/extract", "/methods", "/bulk",
+                 "/batch", "/evaluation", "/config"):
         assert path in schema["paths"], f"нет {path} в OpenAPI"
     # Ключевые модели присутствуют в components
     for model in ("ExtractRequest", "ExtractionOutput", "KeywordOutput",
-                  "BulkResponse", "HealthResponse", "ExtractionConfig"):
+                  "BulkResponse", "HealthResponse", "ExtractionConfig",
+                  "EvaluationResponse"):
         assert model in schema["components"]["schemas"], f"нет модели {model}"
+
+
+def test_ui_served_at_root():
+    """Корень отдаёт веб-интерфейс (HTML)."""
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "KWE" in resp.text
 
 
 def test_health_without_service():

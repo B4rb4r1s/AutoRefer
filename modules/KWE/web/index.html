@@ -249,7 +249,7 @@ function updateButtons() {
   $('b_run').disabled = !bChecked.length || (bChecked.includes('dep_tree') && !MODELS_LOADED);
 }
 async function boot() {
-  try { $('version').textContent = 'v' + (await api('/')).version; } catch (e) {}
+  try { $('version').textContent = 'v' + (await api('/info')).version; } catch (e) {}
   try {
     const data = await api('/methods');
     METHODS = data.methods;
