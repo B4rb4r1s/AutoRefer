@@ -86,7 +86,9 @@ def test_reference_proxies_dummy():
 
     models = client.get("/api/kgs/models")
     assert models.status_code == 200
-    assert "dummy-model" in models.json()["models"]
+    # KGS-контракт: models — список объектов {id, loaded, backend}.
+    model_ids = [m["id"] for m in models.json()["models"]]
+    assert "dummy-model" in model_ids
 
     registries = client.get("/api/kgs/registries")
     assert registries.status_code == 200

@@ -75,7 +75,12 @@ async function fillSelect(sel, items, { value, label, def } = {}) {
 async function loadModels() {
   try {
     const d = await api("/api/kgs/models");
-    await fillSelect($("model"), d.models || [], { def: d.default });
+    // KGS /models → {default, models:[{id, loaded, backend}]}: берём id.
+    await fillSelect($("model"), d.models || [], {
+      value: (m) => m.id,
+      label: (m) => m.id + (m.loaded ? " ✓" : ""),
+      def: d.default,
+    });
   } catch (e) { markUnavailable($("model"), "KGS недоступен"); }
 }
 

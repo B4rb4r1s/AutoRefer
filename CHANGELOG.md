@@ -5,6 +5,24 @@
 
 ## 2026-07-04
 
+### Исправления по итогам тестирования на сервере
+- **TSM · калибровка падала `OverflowError: int too big to convert`.**
+  У токенизатора `ai-forever/ruRoberta-large` `model_max_length` = сентинел
+  transformers (VERY_LARGE_INTEGER ≈ 1e30); `bert_score` передавал его в
+  `enable_truncation()`, где Rust-usize переполнялся. `src/metrics.py`:
+  переход на кэшируемый **`BERTScorer`** (модель энкодера грузится один раз,
+  а не на каждую пару — критично для калибровки по корпусу) + `_cap_tokenizer`
+  ограничивает `model_max_length` до `max_position_embeddings−2` (512), только
+  когда значение «бесконечное». Smoke на rubert-tiny2 — тот же F1=0.7872;
+  metrics 7/7, api_diagnose 6/6.
+- **Portal · в списке «Модель генерации» отображалось `[object Object]`**
+  (консоль и исследования), из-за чего в KGS уходила невалидная модель →
+  пустая генерация (502 «не дала приемлемого ответа»). KGS `/models` отдаёт
+  `models: [{id, loaded, backend}]`; `run.js`/`studies.js` теперь берут `.id`
+  (значение опции — строка id, метка — id + «✓» для загруженных).
+  `DummyKGSClient.models` приведён к реальной форме (объекты ModelInfo),
+  контрактный тест сверяет `id`. pytest 45 (+1 e2e skip без PG).
+
 ### KWE · веб-интерфейс (замена Streamlit)
 - **Новый UI** `web/index.html` (vanilla JS, без сборки) — отдаётся самим
   сервисом на корне `/` (как в KGS; `FileResponse`). Четыре вкладки:

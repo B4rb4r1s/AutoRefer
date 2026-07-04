@@ -118,7 +118,10 @@ class DummyKGSClient:
                 "backends": ["dummy"]}
 
     def models(self, backend=None) -> dict:
-        return {"default": "dummy-model", "models": ["dummy-model"]}
+        # Форма как у реального KGS: models — список объектов ModelInfo.
+        return {"default": "dummy-model",
+                "models": [{"id": "dummy-model", "loaded": True,
+                            "backend": backend or "dummy"}]}
 
     def registries(self) -> dict:
         return {

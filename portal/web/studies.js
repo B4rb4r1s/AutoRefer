@@ -59,7 +59,8 @@ async function loadReference() {
   } catch (e) { $("base-profile").replaceChildren(el("option", { text: "(TSM недоступен)" })); }
   try {
     const models = await api("/api/kgs/models");
-    fillChecks($("ax-models"), models.models || []);
+    // {default, models:[{id, loaded, backend}]} — оси перебора по id модели.
+    fillChecks($("ax-models"), (models.models || []).map((m) => m.id));
     const reg = await api("/api/kgs/registries");
     fillSelect($("ax-instruction"), reg.instructions || []);
     fillSelect($("ax-fmt"), reg.formats || []);

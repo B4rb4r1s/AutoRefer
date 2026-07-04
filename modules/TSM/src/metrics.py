@@ -93,6 +93,62 @@ def _resolve_num_layers(model_type: str) -> int | None:
         return None
 
 
+# Кэш скореров по (encoder, num_layers, device): модель энкодера грузится
+# ОДИН раз, а не на каждую пару (калибровка идёт по всему корпусу — иначе
+# перезагрузка весов на каждый вызов). Также даёт доступ к токенизатору, чтобы
+# ограничить model_max_length (см. _cap_tokenizer).
+_SCORER_CACHE: dict = {}
+
+# Разумный потолок длины на случай, когда у токенизатора model_max_length —
+# «бесконечный» сентинел transformers (VERY_LARGE_INTEGER ≈ 1e30). Такой
+# гигантский int ломает Rust-токенизатор в enable_truncation
+# (`OverflowError: int too big to convert`). 512 — предел позиций BERT/RoBERTa.
+_MAXLEN_SENTINEL = 100_000
+_MAXLEN_FALLBACK = 512
+
+
+def _cap_tokenizer(scorer) -> None:
+    """Ограничить model_max_length токенизатора скорера, если он «бесконечный».
+
+    Для энкодеров вроде ai-forever/ruRoberta-large transformers выставляет
+    model_max_length в VERY_LARGE_INTEGER; bert_score передаёт его в
+    tokenizer.encode(..., max_length=model_max_length, truncation=True), а
+    быстрый (Rust) токенизатор переполняется. Ставим потолок = число позиций
+    модели (max_position_embeddings − 2) либо 512.
+    """
+    tok = getattr(scorer, "_tokenizer", None) or getattr(scorer, "tokenizer", None)
+    if tok is None:
+        return
+    mm = getattr(tok, "model_max_length", None)
+    if mm is not None and mm <= _MAXLEN_SENTINEL:
+        return
+    cap = _MAXLEN_FALLBACK
+    model = getattr(scorer, "_model", None) or getattr(scorer, "model", None)
+    max_pos = getattr(getattr(model, "config", None), "max_position_embeddings", None)
+    if max_pos:
+        cap = int(max_pos) - 2
+    tok.model_max_length = cap
+
+
+def _get_scorer(enc: str, num_layers: int | None, device: str):
+    """Построить/взять из кэша BERTScorer с ограниченным токенизатором."""
+    key = (enc, num_layers, device)
+    scorer = _SCORER_CACHE.get(key)
+    if scorer is None:
+        from bert_score import BERTScorer
+
+        if enc:
+            kwargs: dict = {"model_type": enc}
+            if num_layers is not None:
+                kwargs["num_layers"] = num_layers
+        else:
+            kwargs = {"lang": "ru"}
+        scorer = BERTScorer(device=device, **kwargs)
+        _cap_tokenizer(scorer)
+        _SCORER_CACHE[key] = scorer
+    return scorer
+
+
 def bertscore_f1(original_text: str, summary_text: str,
                  encoder: str | None = None, device: str | None = None,
                  num_layers: int | None = None) -> float:
@@ -100,26 +156,18 @@ def bertscore_f1(original_text: str, summary_text: str,
 
     Импорт bert_score ленивый, чтобы модуль грузился на CPU без torch. Для
     моделей вне встроенной карты bert_score слой выбирается автоматически
-    (последний из конфига), если не задан явно.
+    (последний из конфига), если не задан явно. Модель энкодера кэшируется
+    между вызовами; токенизатору ограничивается model_max_length (иначе
+    «бесконечный» сентинел ломает усечение в bert_score).
     """
-    from bert_score import score as bert_score_fn
-
     enc = (encoder if encoder is not None else settings.encoder or "").strip()
     dev = device if device is not None else settings.bertscore_device
-    if enc:
-        kwargs: dict = {"model_type": enc}
-        nl = num_layers if num_layers is not None else settings.bertscore_num_layers
-        if nl is None:
-            nl = _resolve_num_layers(enc)
-        if nl is not None:
-            kwargs["num_layers"] = nl
-    else:
-        kwargs = {"lang": "ru"}
+    nl = num_layers if num_layers is not None else settings.bertscore_num_layers
+    if enc and nl is None:
+        nl = _resolve_num_layers(enc)
 
-    P, R, F1 = bert_score_fn(
-        [summary_text], [original_text],
-        device=dev, verbose=False, **kwargs,
-    )
+    scorer = _get_scorer(enc, nl, dev)
+    P, R, F1 = scorer.score([summary_text], [original_text])
     return float(F1[0].item())
 
 
