@@ -34,7 +34,7 @@ from .schemas import (CalibrationRequest, ExperimentDetail, ExperimentRequest,
                       HealthResponse, LoadModelRequest, PublicationList,
                       RunAccepted, RunInfo, RunList, RunRequest,
                       ServicesResponse, StudyDetail, StudyRequest)
-from .study import build_grid, grid_size, study_summary
+from .study import build_grid, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
                     run_single_task, run_study_task)
 
@@ -122,6 +122,22 @@ def health() -> HealthResponse:
          summary="Индикаторы доступности KWE/KGS/TSM и БД")
 def services() -> ServicesResponse:
     return ServicesResponse(**check_services(settings))
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    """Минимальный Prometheus-эндпоинт: снимает шум `GET /metrics 404` от
+    внешнего мониторинга и даёт базовые показатели живости портала."""
+    body = (
+        "# HELP portal_up Portal availability\n"
+        "# TYPE portal_up gauge\n"
+        "portal_up 1\n"
+        "# HELP portal_db_configured Whether DB_DSN is set\n"
+        "# TYPE portal_db_configured gauge\n"
+        f"portal_db_configured {1 if settings.db_dsn else 0}\n"
+        f'portal_info{{version="{VERSION}"}} 1\n'
+    )
+    return Response(content=body, media_type="text/plain; version=0.0.4")
 
 
 # ────────────────────────────────────────────────────────────────────────
@@ -318,6 +334,22 @@ def create_study(request: StudyRequest,
         run_study_task, study_id,
         request.base.model_dump(mode="json"), factors, pub_ids)
     return RunAccepted(run_id=study_id)
+
+
+@app.post("/api/studies/preview", tags=["studies"],
+          summary="Реальный размер сетки конфигураций (после дедупликации осей)")
+def preview_study(request: StudyRequest) -> dict:
+    """Сколько УНИКАЛЬНЫХ конфигураций даст дизайн — для превью в UI.
+
+    Нерелевантные в режиме оси схлопываются (без КС метод извлечения не влияет;
+    без итераций нет ревизии/T_max), поэтому число может быть меньше
+    произведения уровней. БД не нужна.
+    """
+    try:
+        grid = build_grid(request.base, request.design.factors())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"grid_size": len(grid)}
 
 
 @app.get("/api/studies/{study_id}", response_model=StudyDetail, tags=["studies"],

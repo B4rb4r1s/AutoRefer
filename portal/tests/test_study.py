@@ -43,14 +43,43 @@ def _db_with_corpus(n: int) -> FakePortalDB:
 
 
 def test_build_grid_cartesian():
-    # 2 (use_feedback) × 2 (use_keywords) = 4 конфигурации.
+    # 2 (use_feedback) × 2 (use_keywords) = 4 конфигурации (флаги различают все).
     factors = {"use_feedback": [False, True], "use_keywords": [False, True]}
     grid = build_grid(_base(), factors)
-    assert len(grid) == 4 == grid_size(factors)
+    assert len(grid) == 4 == grid_size(_base(), factors)
     combos = {(c["use_feedback"], c["use_keywords"]) for c in grid}
     assert combos == {(False, False), (False, True), (True, False), (True, True)}
     # Базовые поля сохранены.
     assert all(c["profile_id"] == "p1" for c in grid)
+
+
+def test_grid_collapses_terms_without_keywords():
+    # use_keywords[нет,да] × 4 метода → 5 (4 метода с КС + 1 без КС), а не 8:
+    # без КС метод извлечения не влияет на прогон.
+    grid = build_grid(_base(), {
+        "use_keywords": [False, True],
+        "terms_method": ["dep_tree", "yake", "rake", "textrank"]})
+    assert len(grid) == 5
+    without_kw = [c for c in grid if not c["use_keywords"]]
+    with_kw = [c for c in grid if c["use_keywords"]]
+    assert len(without_kw) == 1        # все «без КС» схлопнуты в одну
+    assert {c["terms"]["method"] for c in with_kw} == {
+        "dep_tree", "yake", "rake", "textrank"}
+
+
+def test_grid_revision_requires_iteration():
+    # Все три флага [нет,да] → 6 конфигураций: ревизия без итераций невозможна.
+    grid = build_grid(_base(), {
+        "use_keywords": [False, True],
+        "use_feedback": [False, True],
+        "revise": [False, True]})
+    triples = {(c["use_keywords"], c["use_feedback"], c["revise"]) for c in grid}
+    assert triples == {
+        (False, False, False), (True, False, False),
+        (False, True, False), (True, True, False),
+        (False, True, True), (True, True, True)}
+    assert len(grid) == 6
+    assert not any(c["revise"] and not c["use_feedback"] for c in grid)
 
 
 def test_build_grid_theta_and_terms_axes():

@@ -63,12 +63,38 @@ def _apply_axis(cfg: dict, axis: str, value) -> None:
         raise ValueError(f"неизвестная ось перебора: {axis}")
 
 
+def _canonicalize(cfg: dict, base_dict: dict) -> dict:
+    """Обнулить оси, нерелевантные в данном режиме, до значений базы.
+
+    Иначе перебор плодит дубликаты-прогоны: комбинации, различающиеся только
+    неиспользуемой осью, эквивалентны. Правила совпадают с зависимостями UI
+    (`syncModeDeps`):
+    - **без КС** (``use_keywords=False``) источник терминов и КС-поля θ0
+      (``k``, ``fmt``) не влияют на прогон;
+    - **без итераций** (``use_feedback=False``) ревизии не бывает
+      (``revise=False``) и бюджет ``t_max`` не важен.
+    """
+    cfg = json.loads(json.dumps(cfg))
+    if not cfg.get("use_keywords"):
+        cfg["terms"] = json.loads(json.dumps(base_dict.get("terms")))
+        if cfg.get("theta0") is not None:
+            base_theta = base_dict.get("theta0") or {}
+            cfg["theta0"]["k"] = base_theta.get("k")
+            cfg["theta0"]["fmt"] = base_theta.get("fmt")
+    if not cfg.get("use_feedback"):
+        cfg["revise"] = False
+        cfg["t_max"] = base_dict.get("t_max")
+    return cfg
+
+
 def build_grid(base: RunConfig, factors: dict) -> list[dict]:
-    """Декартово произведение осей → список нормализованных RunConfig-словарей.
+    """Декартово произведение осей → список УНИКАЛЬНЫХ конфигураций.
 
     ``factors`` — {ось: [уровни]}; оси без уровней игнорируются. Каждая
-    комбинация накладывается на ``base``; результат валидируется через
-    RunConfig (нормализация — стабильная сигнатура для идемпотентности).
+    комбинация накладывается на ``base``, канонизируется (нерелевантные в
+    режиме оси сбрасываются, см. ``_canonicalize``) и дедуплицируется по
+    сигнатуре — так «без КС × N методов» даёт одну конфигурацию, а комбинации
+    ревизии без итераций исключаются. Порядок — первого появления.
     """
     active = [(a, list(levels)) for a, levels in factors.items() if levels]
     for axis, _ in active:
@@ -78,24 +104,27 @@ def build_grid(base: RunConfig, factors: dict) -> list[dict]:
 
     base_dict = base.model_dump(mode="json")
     if not active:
-        return [RunConfig(**base_dict).model_dump(mode="json")]
+        return [_canonicalize(RunConfig(**base_dict).model_dump(mode="json"), base_dict)]
 
     names = [a for a, _ in active]
-    configs = []
+    configs: list[dict] = []
+    seen: set[str] = set()
     for combo in itertools.product(*[levels for _, levels in active]):
         cfg = json.loads(json.dumps(base_dict))       # глубокая копия
         for axis, value in zip(names, combo):
             _apply_axis(cfg, axis, value)
-        configs.append(RunConfig(**cfg).model_dump(mode="json"))
+        cfg = _canonicalize(RunConfig(**cfg).model_dump(mode="json"), base_dict)
+        sig = config_signature(cfg)
+        if sig in seen:
+            continue
+        seen.add(sig)
+        configs.append(cfg)
     return configs
 
 
-def grid_size(factors: dict) -> int:
-    size = 1
-    for levels in factors.values():
-        if levels:
-            size *= len(levels)
-    return size
+def grid_size(base: RunConfig, factors: dict) -> int:
+    """Реальный размер сетки (после канонизации/дедупликации осей)."""
+    return len(build_grid(base, factors))
 
 
 def config_signature(cfg: dict) -> str:

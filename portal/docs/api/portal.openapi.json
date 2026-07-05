@@ -532,6 +532,50 @@
         }
       }
     },
+    "/api/studies/preview": {
+      "post": {
+        "tags": [
+          "studies"
+        ],
+        "summary": "Реальный размер сетки конфигураций (после дедупликации осей)",
+        "description": "Сколько УНИКАЛЬНЫХ конфигураций даст дизайн — для превью в UI.\n\nНерелевантные в режиме оси схлопываются (без КС метод извлечения не влияет;\nбез итераций нет ревизии/T_max), поэтому число может быть меньше\nпроизведения уровней. БД не нужна.",
+        "operationId": "preview_study_api_studies_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Preview Study Api Studies Preview Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studies/{study_id}": {
       "get": {
         "tags": [

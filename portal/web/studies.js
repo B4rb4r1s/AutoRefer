@@ -122,10 +122,23 @@ function collectDesign() {
   return design;
 }
 
+let gridTimer = null;
+// Реальный размер сетки считает бэкенд (после дедупликации нерелевантных осей:
+// без КС метод не влияет, без итераций нет ревизии/T_max). Дебаунс — на правки.
 function updateGridSize() {
-  const design = collectDesign();
-  const size = Object.values(design).reduce((acc, lv) => acc * lv.length, 1);
-  $("grid-size").textContent = size;
+  clearTimeout(gridTimer);
+  gridTimer = setTimeout(async () => {
+    const body = {
+      base: { profile_id: $("base-profile").value || "preview" },
+      design: collectDesign(), selection: {},
+    };
+    try {
+      const d = await api("/api/studies/preview",
+        { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body) });
+      $("grid-size").textContent = d.grid_size;
+    } catch (e) { /* оставить прежнее значение */ }
+  }, 300);
 }
 
 async function startStudy() {

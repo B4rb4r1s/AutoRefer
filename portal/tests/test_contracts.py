@@ -146,6 +146,22 @@ def test_theta0_payload():
     assert payload == {"k": 10, "temperature": 0.5}
 
 
+def test_study_preview_collapses_grid():
+    # Превью сетки не требует БД: без КС метод извлечения не плодит дубликаты.
+    resp = client.post("/api/studies/preview", json={
+        "base": {"profile_id": "p"},
+        "design": {"use_keywords": [False, True],
+                   "terms_method": ["a", "b", "c", "d"]}})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["grid_size"] == 5
+
+
+def test_metrics_endpoint():
+    resp = client.get("/metrics")
+    assert resp.status_code == 200
+    assert "portal_up 1" in resp.text
+
+
 def test_invalid_run_request_422():
     resp = client.post("/api/runs", json={"config": _CONFIG})  # нет источника
     assert resp.status_code == 422, resp.text
