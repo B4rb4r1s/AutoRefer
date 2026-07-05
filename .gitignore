@@ -38,6 +38,7 @@ data/articles_pgdata/
 data/DB_backup/
 data/2026-04_PDF/
 data/*.db
+data/*.sql
 modules/DepTrees/models/
 modules/DepTrees/DepTree-figures/
 *.bin
