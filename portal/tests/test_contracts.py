@@ -222,6 +222,8 @@ def test_pages_and_assets_served():
                   "/static/studies.js"):
         resp = client.get(asset)
         assert resp.status_code == 200, f"{asset}: {resp.status_code}"
+        # no-cache — чтобы после пересборки образа бралась свежая версия ассета.
+        assert "no-cache" in resp.headers.get("cache-control", ""), asset
 
 
 def main() -> int:

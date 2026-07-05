@@ -475,30 +475,47 @@ def tsm_profile(profile_id: str):
 # Операторский интерфейс (Ф2; в Ф0 — заглавная страница с индикаторами)
 # ────────────────────────────────────────────────────────────────────────
 
+# `no-cache` = браузер обязан ревалидировать ассет (ETag → 304, если не менялся;
+# 200 с новым содержимым после пересборки образа). Без этого браузер эвристически
+# кэширует статику и после обновления портала отдаёт старый JS/CSS.
+_NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class _NoCacheStatic(StaticFiles):
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 if _WEB_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(_WEB_DIR)), name="static")
+    app.mount("/static", _NoCacheStatic(directory=str(_WEB_DIR)), name="static")
+
+
+def _page(name: str) -> FileResponse:
+    return FileResponse(_WEB_DIR / name, headers=_NO_CACHE)
 
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
-    return FileResponse(_WEB_DIR / "index.html")
+    return _page("index.html")
 
 
 @app.get("/history", include_in_schema=False)
 def history_page() -> FileResponse:
-    return FileResponse(_WEB_DIR / "history.html")
+    return _page("history.html")
 
 
 @app.get("/experiments", include_in_schema=False)
 def experiments_page() -> FileResponse:
-    return FileResponse(_WEB_DIR / "experiments.html")
+    return _page("experiments.html")
 
 
 @app.get("/calibration", include_in_schema=False)
 def calibration_page() -> FileResponse:
-    return FileResponse(_WEB_DIR / "calibration.html")
+    return _page("calibration.html")
 
 
 @app.get("/studies", include_in_schema=False)
 def studies_page() -> FileResponse:
-    return FileResponse(_WEB_DIR / "studies.html")
+    return _page("studies.html")
