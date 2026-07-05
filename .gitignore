@@ -30,6 +30,7 @@ __pycache__/
 *.pyo
 .ipynb_checkpoints/
 .DS_Store
+samples/
 
 # --- Тяжёлые данные / модели / кэши (вне VCS) ---
 **/.hf_cache/

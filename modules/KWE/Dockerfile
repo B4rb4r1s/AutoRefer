@@ -28,7 +28,9 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
 RUN pip install fasttext --no-build-isolation
-
+RUN python -m spacy download ru_core_news_sm
+RUN python -m spacy download ru_core_news_md
+RUN python -m spacy download ru_core_news_lg
 # Copy application code
 # COPY src/ ./src/
 

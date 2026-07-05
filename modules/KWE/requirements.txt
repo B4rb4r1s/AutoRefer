@@ -3,6 +3,9 @@ fastapi==0.104.1
 uvicorn[standard]==0.24.0
 pydantic==2.5.0
 pydantic-settings==2.1.0
+psycopg
+psycopg-binary
+
 
 # NLP libraries
 # pymorphy2==0.9.1
@@ -38,8 +41,8 @@ yake==0.7.3
 rake-nltk==1.0.6
 rutermextract==0.3
 # Опциональные тяжёлые методы (включать в образ по необходимости):
-# keybert
-# spacy  (+ python -m spacy download ru_core_news_sm)
+keybert
+spacy  #(+ python -m spacy download ru_core_news_sm)
 
 # Utilities
 pyyaml==6.0.1

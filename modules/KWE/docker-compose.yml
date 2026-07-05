@@ -15,6 +15,7 @@ services:
     volumes:
       - ./src:/app/src
       - ./web:/app/web
+      - ../../data:/app/data
     environment:
       - LOG_LEVEL=INFO
       - MODEL_DIR=/app/models
@@ -25,3 +26,21 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
+
+
+  kwe-db:
+    image: postgres:17
+    container_name: kwe-db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: articles
+    ports:
+      - "5535:5432"   # хост-порт 5535, чтобы не конфликтовать с локальным 5534
+    volumes:
+      - ../../data/articles_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d articles"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
