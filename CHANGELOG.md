@@ -3,6 +3,39 @@
 Краткие сводки изменений после каждого обновления (что создано / отредактировано).
 Прежний changelog сохранён в `.old/CHANGELOG.md`.
 
+## 2026-07-12
+
+### Аналитика Главы 4 · Фаза A: снапшот, блоки 3/4/5, аномалии (`analysis/`)
+- **Экспорт-снапшот БД** (`analysis/export_snapshot.py`, строго локальный DSN,
+  только SELECT): `results/snapshot/` — items.parquet (25 867 элементов,
+  config/result развёрнуты в колонки), trajectories.parquet (25 634 записей
+  11 781 прогонов, без текстов), experiments/studies/publications,
+  manifest.json (git-коммит, счётчики, sha256 профилей).
+- **Ноутбук `analysis/chapter4_analysis.ipynb`** (25 ячеек; генератор
+  `_build_nb.py` — источник истины) + библиотека `analysis/ch4lib/`
+  (data/stats/style): канон 5 моделей × профиль `calib-480-v15-rRl`,
+  дедуп повторов «последний run_id» (−4170), Wilcoxon+Холм+rank-biserial,
+  bootstrap-CI; kernel `auref` (`.auref`, абсолютный путь). Рисунки
+  `results/figures/*.png` (валидированная палитра, русские подписи),
+  таблицы `results/tables/*.csv|md|tex`, находки `results/findings.md`.
+- **Ключевые результаты:** критическая проверка §4.4 подтверждена —
+  E2 не лучше E1 (0/5 значимо, у 3/5 хуже до −13.6%); ОС значима у всех
+  (E3/E4−E1 = +8.8…+27.6%, ***); E4≈E3 — поверх ОС термины Q не добавляют;
+  ablation §4.4.5 отрицательный (dep-trees 0/25 значимых преимуществ,
+  разброс источников ≤3.5%); best-so-far обоснован (немонотонность 48–54%
+  среди длинных, финал≠последняя у 28–37%); T_max=5 с запасом (плато к 3-й
+  итерации). Аномалии: 1174 ошибки KGS — 98% «неприемлемый ответ», почти
+  все у Qwen3-4B/8B (до 18% в E4).
+- **Серверный скрипт `analysis/server/recompute_baselines.py`** (Фаза B,
+  запуск за автором): пересчёт s_lex/s_sem/s_comp базлайнов (rut5, mbart,
+  mT5-XLSum, t5-utrobinmv, lexrank, textrank; 6×479 пар) под
+  ruRoberta-large конвенцией `modules/TSM/src/metrics.py`, GPU, `--limit`
+  для пробы, без записи в БД → `results/snapshot/baseline_raw_ruroberta.csv`.
+- **Фаза B ждёт:** профили `calib-480-v10/15/20-rRl.json` и серверный CSV →
+  блоки 1 (сравнение с дообученными/экстрактивными), 2 (z-диаграммы, классы
+  по семействам), 6 (α-чувствительность классов; Q α-инвариантна).
+- В `.auref` добавлены jupyter/ipykernel/pyarrow.
+
 ## 2026-07-04
 
 ### Portal · статика с no-cache (свежий UI после пересборки)

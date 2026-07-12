@@ -183,7 +183,7 @@ services:
     networks: [autorefer-net]
 
   # ── KWE GUI (Streamlit, демо-страница компонента) — опционально ──────
-  kkwe-gui:
+  kwe-gui:
     image: autorefer-kwe
     container_name: autorefer-kwe-gui
     build:
