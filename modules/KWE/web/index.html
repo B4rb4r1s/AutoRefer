@@ -342,13 +342,15 @@ $('ex_run').onclick = async () => {
     LAST_RESULT = res;
     const kws = res.keywords || [];
     const hasFeat = kws.some(k => Object.keys(k.features || {}).length);
-    let html = '<tr><th>#</th><th>термин</th><th>нормализованная форма</th><th class="num">score</th>' +
+    let html = '<tr><th>#</th><th>термин (норм.)</th><th>в тексте</th><th class="num">score</th>' +
       (hasFeat ? '<th class="num">tfidf</th><th class="num">c_value</th><th class="num">textrank</th>' : '') +
       '<th>origin</th></tr>';
     kws.forEach((k, i) => {
       const f = k.features || {};
-      html += `<tr><td class="num">${i + 1}</td><td>${esc(k.surface_form)}</td>` +
-        `<td class="hint">${esc((k.canonical_lemma_form || []).join(' '))}</td>` +
+      const norm = k.normalized_surface_form || k.surface_form;
+      const inText = norm !== k.surface_form ? esc(k.surface_form) : '';
+      html += `<tr><td class="num">${i + 1}</td><td>${esc(norm)}</td>` +
+        `<td class="hint">${inText}</td>` +
         `<td class="num">${k.score.toFixed(4)}</td>` +
         (hasFeat ? `<td class="num">${(f.tfidf ?? 0).toFixed(2)}</td><td class="num">${(f.c_value ?? 0).toFixed(2)}</td><td class="num">${(f.textrank ?? 0).toFixed(3)}</td>` : '') +
         `<td><span class="pill">${esc((k.origin || []).join(', '))}</span></td></tr>`;
@@ -363,9 +365,10 @@ $('ex_run').onclick = async () => {
 };
 $('ex_csv').onclick = () => {
   if (!LAST_RESULT) return;
-  const rows = [['rank', 'term', 'normalized', 'score', 'origin']];
+  const rows = [['rank', 'normalized', 'surface', 'lemmas', 'score', 'origin']];
   (LAST_RESULT.keywords || []).forEach((k, i) => rows.push(
-    [i + 1, k.surface_form, (k.canonical_lemma_form || []).join(' '), k.score, (k.origin || []).join(';')]));
+    [i + 1, k.normalized_surface_form || k.surface_form, k.surface_form,
+     (k.canonical_lemma_form || []).join(' '), k.score, (k.origin || []).join(';')]));
   download('keywords.csv', rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
 };
 $('ex_json').onclick = () => LAST_RESULT && download('keywords.json', JSON.stringify(LAST_RESULT, null, 2), 'application/json');
@@ -387,7 +390,7 @@ $('cmp_run').onclick = async () => {
     res.results.forEach((r, idx) => {
       const kws = r.keywords || [];
       let rows = kws.map((k, i) =>
-        `<tr><td class="num">${i + 1}</td><td>${esc(k.surface_form)}</td><td class="num">${k.score.toFixed(3)}</td></tr>`).join('');
+        `<tr><td class="num">${i + 1}</td><td>${esc(k.normalized_surface_form || k.surface_form)}</td><td class="num">${k.score.toFixed(3)}</td></tr>`).join('');
       const card = document.createElement('div');
       card.className = 'card';
       card.innerHTML = `<b>${esc(methods[idx])}</b>

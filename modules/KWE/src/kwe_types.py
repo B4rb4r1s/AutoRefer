@@ -103,7 +103,9 @@ class KeywordOutput(BaseModel):
     surface_form: str = Field(
         description="Поверхностная форма термина, как в тексте")
     normalized_surface_form: str = Field(
-        description="Нормализованная поверхностная форма")
+        description="Нормализованная форма: для основного метода — "
+                    "согласованный им. падеж (главное слово в начальной "
+                    "форме, определения согласованы); для бейзлайнов = термин")
     canonical_lemma_form: List[str] = Field(
         description="Леммы токенов термина (ключ дедупликации)")
     tokens: List[Dict] = Field(

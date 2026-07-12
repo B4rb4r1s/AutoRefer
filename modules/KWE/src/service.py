@@ -9,6 +9,7 @@ from .preprocess.tokenizer import Tokenizer
 from .linguistics.morph import MorphAnalyzer
 from .linguistics.parser import DependencyParser
 from .linguistics.chunker import NPChunker
+from .linguistics.phrase_normalizer import PhraseNormalizer
 from .candidates.generator import CandidateGenerator
 from .candidates.validator import CandidateValidator
 from .features.stats import FeatureComputer
@@ -101,6 +102,15 @@ class KeywordExtractionService:
         self.feature_computer = FeatureComputer()
         self.ranker = RuleBasedRanker(config.weights)
         self.postprocessor = PostProcessor(config)
+
+        # Нормализаторы именных групп по политике числа (ленивый кэш —
+        # pymorphy инициализируется один раз на политику)
+        self._normalizers = {}
+
+    def _get_normalizer(self, number_policy: str) -> PhraseNormalizer:
+        if number_policy not in self._normalizers:
+            self._normalizers[number_policy] = PhraseNormalizer(number_policy)
+        return self._normalizers[number_policy]
     
     def extract(self, document: Document, 
                 config_overrides: Optional[Dict] = None) -> ExtractionOutput:
@@ -218,7 +228,18 @@ class KeywordExtractionService:
             embedding_model=self.embedding_model if config.use_semantic_merging else None
         )
         logger.info("Step 8: Post-process.")
-        
+
+        # Step 8b: Нормализация именной группы к согласованному им. падежу
+        # (главное слово → начальная форма, определения согласуются) —
+        # кладётся в normalized_surface. Нужны deprel из дерева зависимостей.
+        if config.normalize_phrases and config.use_dependency_parsing:
+            normalizer = self._get_normalizer(config.normalize_number)
+            for cand in final_candidates:
+                normalized = normalizer.normalize(cand.tokens)
+                if normalized:
+                    cand.normalized_surface = normalized
+            logger.info("Step 8b: Phrase normalization applied.")
+
         # Step 9: Build output
         processing_time = time.time() - start_time
         

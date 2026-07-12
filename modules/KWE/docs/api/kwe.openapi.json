@@ -1074,6 +1074,22 @@
           "weights": {
             "$ref": "#/components/schemas/WeightsConfig"
           },
+          "normalize_phrases": {
+            "type": "boolean",
+            "title": "Normalize Phrases",
+            "description": "Normalize phrases to agreed nominative form",
+            "default": true
+          },
+          "normalize_number": {
+            "type": "string",
+            "enum": [
+              "preserve",
+              "singular"
+            ],
+            "title": "Normalize Number",
+            "description": "Число головы: preserve — как в тексте; singular — ед. число",
+            "default": "preserve"
+          },
           "use_dependency_parsing": {
             "type": "boolean",
             "title": "Use Dependency Parsing",
@@ -1350,7 +1366,7 @@
           "normalized_surface_form": {
             "type": "string",
             "title": "Normalized Surface Form",
-            "description": "Нормализованная поверхностная форма"
+            "description": "Нормализованная форма: для основного метода — согласованный им. падеж (главное слово в начальной форме, определения согласованы); для бейзлайнов = термин"
           },
           "canonical_lemma_form": {
             "items": {

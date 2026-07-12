@@ -192,7 +192,10 @@ class BatchRunner:
 
                     if has_for_method and task.overwrite:
                         db.delete_extracted_keywords(pub_id, method_id)
-                    pairs = [(t.term, t.score) for t in terms]
+                    # В БД пишем нормализованную форму (для dep_tree —
+                    # согласованный им. падеж): лучше совпадает с авторскими
+                    # КС при оценке. term (как в тексте) — в meta извлечения.
+                    pairs = [(t.normalized or t.term, t.score) for t in terms]
                     if pairs:
                         db.add_extracted_keywords(pub_id, method_id, pairs)
                     task.processed += 1

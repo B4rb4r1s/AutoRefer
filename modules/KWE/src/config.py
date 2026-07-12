@@ -37,7 +37,17 @@ class ExtractionConfig(BaseModel):
     stopword_ratio_threshold: float = Field(default=0.5, description="Max stopword ratio in phrase")
     top_k: Optional[int] = Field(default=None, description="Return top K results")
     weights: WeightsConfig = Field(default_factory=WeightsConfig)
-    
+
+    # Нормализация именной группы к согласованному им. падежу: главное слово
+    # приводится к начальной форме, прямые определения (amod) согласуются,
+    # родительные дополнения сохраняются (использует дерево зависимостей).
+    # Результат кладётся в normalized_surface_form.
+    normalize_phrases: bool = Field(
+        default=True, description="Normalize phrases to agreed nominative form")
+    normalize_number: Literal['preserve', 'singular'] = Field(
+        default='preserve',
+        description="Число головы: preserve — как в тексте; singular — ед. число")
+
     # Parsing options
     ## Dependency parsing
     use_dependency_parsing: bool = Field(default=True, description="Use dependency parsing")

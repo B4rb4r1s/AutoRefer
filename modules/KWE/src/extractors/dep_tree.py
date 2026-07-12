@@ -62,9 +62,11 @@ class DepTreeExtractor(BaseExtractor):
         return [
             ExtractedTerm(
                 term=kw.surface_form,
-                normalized=" ".join(kw.canonical_lemma_form),
+                # согласованная нормализованная форма (им. падеж); для БД/оценки
+                normalized=kw.normalized_surface_form,
                 score=kw.score,
-                meta={**kw.features, "origin": kw.origin},
+                meta={**kw.features, "origin": kw.origin,
+                      "lemmas": kw.canonical_lemma_form},
             )
             for kw in output.keywords
         ]
