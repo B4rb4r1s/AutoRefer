@@ -59,13 +59,13 @@ ENCODER_NUM_LAYERS = 24
 
 # Базлайны блока 1 (утверждено): 4 дообученных трансформера + 2 экстрактивных.
 BASELINE_MODELS = {
-    # models.name                          → семейство для анализа
-    "IlyaGusev/rut5_base_sum_gazeta":        "transformer",
-    "IlyaGusev/mbart_ru_sum_gazeta":         "transformer",
-    "csebuetnlp/mT5_multilingual_XLSum":     "transformer",
-    "utrobinmv/t5_summary_en_ru_zh_base":    "transformer",
-    "lexrank":                               "extractive",
-    "textrank":                              "extractive",
+    # models.name                              → семейство для анализа
+    "IlyaGusev/rut5_base_sum_gazeta":            "transformer",
+    "IlyaGusev/mbart_ru_sum_gazeta":             "transformer",
+    "csebuetnlp/mT5_multilingual_XLSum":         "transformer",
+    "utrobinmv/t5_summary_en_ru_zh_base_2048":   "transformer",
+    "lexrank":                                   "extractive",
+    "textrank":                                  "extractive",
 }
 
 PAIRS_SQL = """
@@ -105,7 +105,16 @@ def main() -> None:
                     help="размер чанка BERTScore (пар за один вызов score)")
     ap.add_argument("--limit", type=int, default=None,
                     help="пробный прогон: только первые N пар (проверка GPU/энкодера)")
+    ap.add_argument("--models", default=None,
+                    help="фильтр по именам моделей (через запятую); по умолчанию все")
     args = ap.parse_args()
+
+    models = list(BASELINE_MODELS)
+    if args.models:
+        models = [m.strip() for m in args.models.split(",")]
+        unknown = [m for m in models if m not in BASELINE_MODELS]
+        if unknown:
+            sys.exit(f"Неизвестные модели (нет в BASELINE_MODELS): {unknown}")
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,7 +124,7 @@ def main() -> None:
     conn = psycopg.connect(args.dsn)
     try:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(sql, [list(BASELINE_MODELS)])
+            cur.execute(sql, [models])
             pairs = cur.fetchall()
     finally:
         conn.close()

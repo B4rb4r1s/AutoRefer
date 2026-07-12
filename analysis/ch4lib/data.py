@@ -57,6 +57,44 @@ TERMS_LABELS = {
 }
 
 CLASS_ORDER = ["c1", "c2", "c3", "c4", "c5", "c6", "c7"]
+CLASS_LABELS = {
+    "c1": "c1 целевая зона", "c2": "c2 избыточное копирование",
+    "c3": "c3 семантическая неполнота", "c4": "c4 лексическая неполнота",
+    "c5": "c5 недостаточное сжатие", "c6": "c6 избыточное сжатие",
+    "c7": "c7 семантический выброс",
+}
+
+# ── Базлайны блока 1 (abstracts, source=480) ─────────────────────────────
+BASELINE_LABELS = {
+    "IlyaGusev/rut5_base_sum_gazeta":          "ruT5-Gazeta",
+    "IlyaGusev/mbart_ru_sum_gazeta":           "mBART-Gazeta",
+    "csebuetnlp/mT5_multilingual_XLSum":       "mT5-XLSum",
+    "utrobinmv/t5_summary_en_ru_zh_base_2048": "T5-sum (utrobinmv)",
+    "lexrank":                                 "LexRank",
+    "textrank":                                "TextRank",
+}
+FAMILY_RU = {"llm": "LLM", "transformer": "трансформер",
+             "extractive": "экстрактивный"}
+
+# Новая внутренняя оценка методов извлечения (modules/KWE, 2026-07-11):
+# три режима сопоставления с авторскими КС; KWE == dep_tree сетки.
+KWE_EVAL_DIRS = {
+    "exact":   ROOT / "modules/KWE/results/evaluation/20260711_213626",
+    "lemma":   ROOT / "modules/KWE/results/evaluation/20260711_212633",
+    "partial": ROOT / "modules/KWE/results/evaluation/20260711_223733",
+}
+# Старая оценка (KWE-evaluation, 2026-04-03, 5000 док 17k, partial):
+KWE_EVAL_OLD_CSV = ROOT / "modules/KWE-evaluation/reports/5000-17k/final_ranking.csv"
+# Имя метода старого отчёта → ключ новой оценки.
+KWE_OLD_NAME_MAP = {
+    "KWE": "KWE", "TextRank": "textrank", "SpaCy": "spacy",
+    "ruTermExtrac": "rutermextract", "TF-IDF": "tfidf", "YAKE": "yake",
+    "BM25": "bm25", "RAKE": "rake", "KeyBERT": "keybert",
+}
+# Ключ внутренней оценки → метод сетки (для сопоставления с блоком 4).
+KWE_TO_TERMS = {"KWE": "dep_tree", "tfidf": "tfidf", "spacy": "spacy",
+                "keybert": "keybert", "textrank": "textrank",
+                "rutermextract": "rutermextract"}
 
 
 # ── Загрузка ─────────────────────────────────────────────────────────────
@@ -82,6 +120,60 @@ def load_trajectories() -> pd.DataFrame:
 
 def load_publications() -> pd.DataFrame:
     return pd.read_csv(SNAPSHOT / "publications.csv")
+
+
+def load_raw_metrics() -> pd.DataFrame:
+    """Сырые s_lex/s_sem/s_comp рефератов прогонов (по abstract_id)."""
+    return pd.read_parquet(SNAPSHOT / "raw_metrics.parquet")
+
+
+def load_baseline_raw() -> pd.DataFrame:
+    """Сырые метрики базлайнов (серверный CSV + локальный доп. utrobinmv).
+
+    Дедупликация по abstract_id (последний файл в списке приоритетнее).
+    """
+    frames = []
+    for name in ("baseline_raw_ruroberta.csv",
+                 "baseline_raw_ruroberta_utrobinmv.csv"):
+        p = SNAPSHOT / name
+        if p.exists():
+            frames.append(pd.read_csv(p))
+    if not frames:
+        raise FileNotFoundError("нет baseline_raw_ruroberta*.csv в snapshot/")
+    df = (pd.concat(frames, ignore_index=True)
+          .drop_duplicates(subset="abstract_id", keep="last"))
+    df = df[df["empty_summary"] == False].copy()  # noqa: E712
+    df["method_label"] = df["model_name"].map(BASELINE_LABELS)
+    df["family"] = df["family"].map(FAMILY_RU).fillna(df["family"])
+    return df
+
+
+def load_kwe_eval_new() -> pd.DataFrame:
+    """Новая внутренняя оценка (3 режима сопоставления) → tidy DataFrame."""
+    import json as _json
+    rows = []
+    for mode, d in KWE_EVAL_DIRS.items():
+        j = _json.loads((d / "summary.json").read_text(encoding="utf-8"))
+        for r in j["results"]:
+            rows.append({
+                "match_mode": mode, "method": r["method"],
+                "docs_covered": r["docs_covered"],
+                "num_documents": r["num_documents"],
+                "p_at_5": r["precision_at_k"]["5"],
+                "r_at_5": r["recall_at_k"]["5"],
+                "f1_at_5": r["f1_at_k"]["5"],
+                "f1_at_10": r["f1_at_k"]["10"],
+                "map": r["map"], "coverage": r["coverage"],
+            })
+    df = pd.DataFrame(rows)
+    return df[df["docs_covered"] > 0].reset_index(drop=True)
+
+
+def load_kwe_eval_old() -> pd.DataFrame:
+    """Старая оценка (2026-04, 5000 док, partial) из final_ranking.csv."""
+    df = pd.read_csv(KWE_EVAL_OLD_CSV)
+    df["method"] = df[df.columns[0]].map(KWE_OLD_NAME_MAP)
+    return df
 
 
 # ── Срезы и дедупликация ─────────────────────────────────────────────────

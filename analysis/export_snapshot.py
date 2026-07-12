@@ -146,6 +146,15 @@ WHERE s.kind = 'study'
 ORDER BY s.id
 """
 
+# Сырые базовые метрики рефератов прогонов (пишет TSM при /diagnose):
+# нужны для верификации, каким профилем считался арм (μ/σ-сверка, §3/блок 6).
+RAW_METRICS_SQL = """
+SELECT sm.abstract_id, sm.metric_name, sm.metric_value
+FROM similarity_metrics sm
+WHERE sm.comparison_type = 'text_vs_machine'
+  AND sm.metric_name IN ('BERTScore-F1', 'ROUGE-L-P', 'compression_ratio_chars')
+"""
+
 PUBLICATIONS_SQL = """
 SELECT p.id, p.source, p.tag,
        length(coalesce(p.clean_text, p.full_text)) AS chars,
@@ -210,6 +219,15 @@ def main() -> None:
         print(f"trajectories.parquet: {len(traj)} строк "
               f"({traj['run_id'].nunique()} прогонов)")
 
+        raw = fetch_df(conn, RAW_METRICS_SQL)
+        raw = (raw.pivot_table(index="abstract_id", columns="metric_name",
+                               values="metric_value", aggfunc="first")
+               .rename(columns={"BERTScore-F1": "s_sem", "ROUGE-L-P": "s_lex",
+                                "compression_ratio_chars": "s_comp"})
+               .reset_index())
+        raw.to_parquet(SNAPSHOT_DIR / "raw_metrics.parquet", index=False)
+        print(f"raw_metrics.parquet: {len(raw)} рефератов")
+
         experiments = fetch_df(conn, EXPERIMENTS_SQL)
         experiments.to_csv(SNAPSHOT_DIR / "experiments.csv", index=False)
         studies = fetch_df(conn, STUDIES_SQL)
@@ -230,6 +248,7 @@ def main() -> None:
                 "items_done": int((items["status"] == "done").sum()),
                 "items_error": int((items["status"] == "error").sum()),
                 "trajectory_rows": int(len(traj)),
+                "raw_metrics_abstracts": int(len(raw)),
                 "experiments": int(len(experiments)),
                 "studies": int(len(studies)),
                 "publications_480": int(len(pubs)),

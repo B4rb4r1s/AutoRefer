@@ -46,6 +46,17 @@ TERMS_COLORS = {  # dep_tree (предложенный KWE) — всегда с�
 }
 FAMILY_COLORS = {"LLM": SLOTS[0], "трансформер": SLOTS[1],
                  "экстрактивный": SLOTS[2]}
+FAMILY_MARKERS = {"LLM": "o", "трансформер": "s", "экстрактивный": "^"}
+
+# Классы c1…c7 — ЕДИНЫЕ цвета с TSM-дашбордом и порталом
+# (modules/TSM/dashboard/styling.CLASS_COLORS).
+CLASS_COLORS = {"c1": "#2ecc71", "c2": "#3498db", "c3": "#9b59b6",
+                "c4": "#f39c12", "c5": "#e74d3c", "c6": "#008f8f",
+                "c7": "#95a5a6"}
+
+# Режимы сопоставления внутренней оценки KWE.
+MATCH_COLORS = {"exact": SLOTS[0], "lemma": SLOTS[1], "partial": SLOTS[2]}
+MATCH_MARKERS = {"exact": "o", "lemma": "s", "partial": "^"}
 
 # Маркеры — вторичное кодирование (ч/б печать, CVD): свой маркер на сущность.
 MODEL_MARKERS = {"YandexGPT-5-Lite-8B": "o", "GigaChat3-10B-A1.8B": "s",

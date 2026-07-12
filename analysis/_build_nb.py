@@ -58,6 +58,7 @@ import json
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from scipy import stats as sps
 
 import ch4lib
 from ch4lib import data as D, stats as S, style as ST
@@ -657,24 +658,514 @@ md("""
 """)
 
 # ══════════════════════════════════════════════════════════════════════════
-# Финал Фазы A
+# Блок 1 (Фаза B)
 # ══════════════════════════════════════════════════════════════════════════
 
 md("""
-## Блоки 1, 2, 6 — Фаза B
+## Блок 1. Сравнение методов реферирования по качеству, E1 (§4.5, положение №2)
 
-Ожидают внешних зависимостей (у автора):
-1. **Профили** `calib-480-v10/15/20-rRl.json` → `modules/TSM/profiles/`
-   (нужны μ/σ/ν и границы зон; также эмпирическая сверка, что арм α=10,
-   ссылающийся на `profile_id='calib-480-v10'`, считался ruRoberta-профилем).
-2. **Серверный пересчёт** сырых метрик базлайнов под ruRoberta:
-   `analysis/server/recompute_baselines.py` →
-   `results/snapshot/baseline_raw_ruroberta.csv`.
+Базлайны из `abstracts` (4 дообученных трансформера + 2 экстрактивных):
+сырые метрики s_lex/s_sem/s_comp пересчитаны **той же конвенцией TSM** под
+энкодером ruRoberta-large (`analysis/server/recompute_baselines.py`; CPU —
+значения не зависят от устройства), Q и классы вычисляются здесь ядром TSM
+(`ch4lib.qtools` → `modules/TSM/src/q_kernel`) под каноническим профилем.
+LLM — режим E1 канонического среза (Q/z из прогонов). Одна метрика, один
+энкодер, один профиль — таблицы сопоставимы (бриф §1.2).
+""")
 
-После этого здесь появятся: блок 1 (сводное сравнение с дообученными и
-экстрактивными в E1), блок 2 (диагностические z-диаграммы с границами зон,
-классы по семействам), блок 6 (стабильность калибровки; чувствительность
-**классов** к α — сама Q от α не зависит по построению).
+code("""
+# Т1A: все методы в E1 под каноническим профилем
+from ch4lib import qtools as Q
+
+prof15 = Q.load_alpha_profile(15)
+base = Q.diagnose_raw(prof15, D.load_baseline_raw())
+print("Базлайны:", base.groupby("method_label")["abstract_id"].count().to_dict())
+
+llm_e1 = canon[canon["mode"] == "E1"].copy()
+llm_e1["method_label"] = llm_e1["model_label"]
+llm_e1["family"] = "LLM"
+
+cols = ["method_label", "family", "publication_id", "q", "class",
+        "z_lex", "z_sem", "z_comp"]
+e1_all = pd.concat([llm_e1[cols], base[cols]], ignore_index=True)
+
+rows = []
+for (lbl, fam), g in e1_all.groupby(["method_label", "family"]):
+    lo, hi = S.bootstrap_ci_mean(g["q"])
+    rows.append({"method": lbl, "family": fam, "n": len(g),
+                 "mean_q": round(g["q"].mean(), 4),
+                 "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
+                 "median_q": round(g["q"].median(), 4),
+                 "share_c1": round((g["class"] == "c1").mean(), 4),
+                 "mean_z_lex": round(g["z_lex"].mean(), 3),
+                 "mean_z_sem": round(g["z_sem"].mean(), 3),
+                 "mean_z_comp": round(g["z_comp"].mean(), 3)})
+t1a = (pd.DataFrame(rows).sort_values("mean_q", ascending=False)
+       .reset_index(drop=True))
+ST.save_table(t1a, "block1_e1_methods_summary", markdown=True, latex=True)
+print(t1a.to_string(index=False))
+keynums["b1_top"] = t1a.head(3)[["method", "mean_q"]].to_dict(orient="records")
+keynums["b1_bottom"] = t1a.tail(3)[["method", "mean_q"]].to_dict(orient="records")
+""")
+
+code("""
+# Парные сравнения: средний Q пяти LLM (per-doc) против каждого базлайна
+llm_doc = (llm_e1.groupby("publication_id")["q"].mean()
+           .rename("llm_mean"))
+fam_rows = []
+for lbl, g in base.groupby("method_label"):
+    b = g.set_index("publication_id")["q"]
+    common = llm_doc.index.intersection(b.index)
+    r = S.wilcoxon_paired(b.loc[common].values, llm_doc.loc[common].values)
+    r.update({"baseline": lbl,
+              "family": g["family"].iloc[0]})
+    fam_rows.append(r)
+adj = S.holm([r["p"] for r in fam_rows])
+for r, pa in zip(fam_rows, adj):
+    r["p_holm"] = pa
+    r["sig"] = S.stars(pa)
+t1b = pd.DataFrame(fam_rows)[[
+    "baseline", "family", "n_pairs", "mean_base", "mean_treat", "delta_abs",
+    "delta_rel_pct", "p", "p_holm", "r_rb", "sig"]]
+t1b = t1b.rename(columns={"mean_base": "mean_q_baseline",
+                          "mean_treat": "mean_q_llm",
+                          "delta_abs": "delta_llm_minus_baseline"})
+ST.save_table(t1b, "block1_paired_llm_vs_baselines", markdown=True, latex=True)
+print(t1b.to_string(index=False))
+keynums["b1_llm_vs_baselines"] = t1b.to_dict(orient="records")
+""")
+
+code("""
+# Рис. F1A: средняя Q методов в E1 (сортировка по Q, цвет — семейство)
+t1s = t1a.sort_values("mean_q", ascending=True).reset_index(drop=True)
+fig, ax = plt.subplots(figsize=(7.6, 0.42 * len(t1s) + 1.4))
+ys = np.arange(len(t1s))
+for yi, r in t1s.iterrows():
+    c = ST.FAMILY_COLORS[r["family"]]
+    ax.plot([r["ci_lo"], r["ci_hi"]], [yi, yi], color=c, lw=1.6, zorder=2)
+    ax.plot(r["mean_q"], yi, ST.FAMILY_MARKERS[r["family"]], color=c,
+            ms=7, zorder=3)
+    ax.annotate(f"{r['mean_q']:.3f}", (r["mean_q"], yi),
+                textcoords="offset points", xytext=(0, 7),
+                ha="center", fontsize=8, color=ST.INK_2)
+ax.set_yticks(ys)
+ax.set_yticklabels(t1s["method"])
+handles = [plt.Line2D([], [], marker=ST.FAMILY_MARKERS[f], color=c, ls="",
+                      ms=7, label=f) for f, c in ST.FAMILY_COLORS.items()]
+ax.legend(handles=handles, loc="lower right", fontsize=8.5)
+ax.set_xlabel("Средняя Q в режиме E1 (профиль α=15, ruRoberta; 95% CI)")
+ax.set_title("Сравнение методов реферирования по метрике Q (базовая линия E1)")
+ax.grid(axis="x")
+ax.grid(axis="y", visible=False)
+ST.savefig(fig, "block1_F1A_methods_q")
+plt.show()
+""")
+
+md("""
+**Что показывают данные (блок 1).**
+В базовой линии E1 все пять LLM занимают верх рейтинга (средняя Q
+0.630–0.760); лучший не-LLM метод — ruT5-Gazeta (0.566) — ниже худшей LLM
+(Qwen3-8B, 0.630). Разрыв среднего Q пяти LLM на общих документах:
++11.4% отн. к ruT5-Gazeta (**), +26.1% к mT5-XLSum (***), +175.6% к LexRank
+и +232.3% к TextRank (***; r_rb=1.0 — LLM лучше на каждом документе),
++272.7% к mBART-Gazeta (***). Доля целевой зоны: LLM 34–61%, ruT5 20%,
+mT5 4.6%, экстрактивные и mBART — 0%. Отдельная находка: **mBART-Gazeta
+деградирует вне новостного домена** (Q=0.164, z̄_sem=−5.8 — вырожденные
+короткие рефераты), тогда как ruT5, обученный на том же корпусе Газеты,
+переносится заметно лучше — доменный сдвиг требует явной оговорки. Метрики
+базлайнов пересчитаны той же конвенцией (ruRoberta) — сопоставимость
+обеспечена; T5-sum (utrobinmv, имя в БД с суффиксом `_2048`) добавляется
+тем же скриптом и подхватится автоматически при появлении CSV.
+""")
+
+# ══════════════════════════════════════════════════════════════════════════
+# Блок 2 (Фаза B)
+# ══════════════════════════════════════════════════════════════════════════
+
+md("""
+## Блок 2. Диагностичность метрики: различает ли она типы методов (§4.3.6, положение №3)
+
+Тот же E1-датасет, что в блоке 1 (LLM + трансформеры + экстрактивные, один
+профиль/энкодер). Диаграммы рассеяния в пространстве z с границами зон ν
+канонического профиля; распределение диагностических классов по семействам.
+Проверка: дают ли разные ТИПЫ методов разные характерные классы (метрика
+диагностична), а не сводится к одному числу.
+""")
+
+code("""
+# Рис. F2A: z-пространство с границами зон (две проекции)
+nu15 = Q.nu_dict(prof15)
+fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.6), sharey=True)
+
+def zone_lines(ax, xnu, ynu):
+    for v in (-xnu["lo"], xnu["hi"]):
+        ax.axvline(v, color=ST.INK_MUTED, lw=1.0, ls="--", zorder=1)
+    for v in (-ynu["lo"], ynu["hi"]):
+        ax.axhline(v, color=ST.INK_MUTED, lw=1.0, ls="--", zorder=1)
+
+def axis_lims(vals, bound_lo, bound_hi, cap=25.0):
+    lo = min(float(np.quantile(vals, 0.005)), -bound_lo) - 0.8
+    hi = max(float(np.quantile(vals, 0.995)), bound_hi) + 0.8
+    return max(lo, -cap), min(hi, cap)
+
+for fam in ["LLM", "трансформер", "экстрактивный"]:
+    g = e1_all[e1_all["family"] == fam]
+    for ax, (xc, yc) in zip(axes, (("z_lex", "z_sem"), ("z_comp", "z_sem"))):
+        ax.scatter(g[xc], g[yc], s=11, alpha=0.35, lw=0,
+                   color=ST.FAMILY_COLORS[fam],
+                   marker=ST.FAMILY_MARKERS[fam], label=fam)
+
+zone_lines(axes[0], nu15["lex"], nu15["sem"])
+axes[0].set_xlabel("z_lex (лексическое перекрытие)")
+axes[0].set_ylabel("z_sem (семантическая близость)")
+zone_lines(axes[1], nu15["comp"], nu15["sem"])
+axes[1].set_xlabel("z_comp (коэффициент сжатия)")
+
+ylims = axis_lims(e1_all["z_sem"], nu15["sem"]["lo"], nu15["sem"]["hi"])
+axes[0].set_xlim(*axis_lims(e1_all["z_lex"], nu15["lex"]["lo"],
+                            nu15["lex"]["hi"]))
+axes[1].set_xlim(*axis_lims(e1_all["z_comp"], nu15["comp"]["lo"],
+                            nu15["comp"]["hi"]))
+for ax in axes:
+    ax.set_ylim(*ylims)
+n_out = int(((e1_all["z_sem"] < ylims[0]) | (e1_all["z_sem"] > ylims[1])).sum())
+if n_out:
+    axes[0].annotate(f"вне поля по z_sem: {n_out} точек (0.5% хвост)",
+                     xy=(0.98, 0.02), xycoords="axes fraction", ha="right",
+                     fontsize=8, color=ST.INK_MUTED)
+leg = axes[0].legend(loc="upper left", fontsize=8.5, markerscale=1.8)
+for lh in leg.legend_handles:
+    lh.set_alpha(1.0)
+fig.suptitle("Диагностическое пространство z (E1; пунктир — границы зон ν, α=15)",
+             y=0.98)
+ST.savefig(fig, "block2_F2A_z_scatter")
+plt.show()
+""")
+
+code("""
+# Т2B + рис. F2C: распределение классов c1–c7 по семействам
+t2b = (e1_all.groupby(["family", "class"]).size().rename("n").reset_index())
+t2b["share"] = t2b.groupby("family")["n"].transform(lambda s: s / s.sum())
+ST.save_table(t2b, "block2_class_by_family", markdown=True)
+pv = (t2b.pivot(index="family", columns="class", values="share")
+      .reindex(["LLM", "трансформер", "экстрактивный"])
+      .reindex(columns=D.CLASS_ORDER).fillna(0))
+print((pv * 100).round(1).to_string())
+keynums["b2_class_by_family"] = pv.round(4).to_dict(orient="index")
+
+fig, ax = plt.subplots(figsize=(7.6, 3.6))
+left = np.zeros(len(pv))
+for cls in D.CLASS_ORDER:
+    vals = pv[cls].values * 100
+    ax.barh(np.arange(len(pv)), vals, left=left, height=0.62,
+            color=ST.CLASS_COLORS[cls], label=D.CLASS_LABELS[cls],
+            edgecolor="white", lw=1.2)
+    for yi, (v, l) in enumerate(zip(vals, left)):
+        if v >= 6:
+            ax.text(l + v / 2, yi, f"{v:.0f}%", va="center", ha="center",
+                    fontsize=8, color="white", fontweight="bold")
+    left += vals
+ax.set_yticks(np.arange(len(pv)))
+ax.set_yticklabels(pv.index)
+ax.invert_yaxis()
+ax.set_xlabel("Доля рефератов, %")
+ax.set_title("Диагностические классы по семействам методов (E1, α=15)")
+ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncols=2,
+          fontsize=8)
+ax.grid(axis="x")
+ax.grid(axis="y", visible=False)
+ST.savefig(fig, "block2_F2C_classes_by_family")
+plt.show()
+""")
+
+md("""
+**Что показывают данные (блок 2).**
+Метрика **диагностична**: три семейства дают три разных характерных профиля
+классов. LLM — 47% c1 при 26% c5 (недостаточное сжатие — «пишут длинно»);
+дообученные трансформеры — 75% c6 (избыточное сжатие: короткие рефераты
+новостного формата) и 12% c3 (семантическая неполнота); экстрактивные —
+86% c5 и 12% c2 при **нуле** c1. Ожидание «экстрактивные тяготеют к c2»
+уточняется данными: копирование отчётливо видно в z-пространстве
+(вертикальная полоса z_lex=+3.18 — потолок ROUGE-P=1 у выдержек из
+оригинала), но приоритетная классификация κ(z) проверяет сжатие раньше
+копирования, поэтому большинство экстрактивных рефератов получает c5, а c2
+достаётся 12%. Кластеры семейств в z-пространстве разделяются визуально
+(полоса экстрактивных; вырожденный кластер mBART при z_sem≈−6) — метрика
+различает ТИПЫ методов по характеру отклонений, а не сводится к одному
+числу.
+""")
+
+# ══════════════════════════════════════════════════════════════════════════
+# Блок 6 (Фаза B)
+# ══════════════════════════════════════════════════════════════════════════
+
+md("""
+## Блок 6. Устойчивость калибровки и чувствительность метрики к α (§4.3)
+
+Тройка ruRoberta-профилей: α=10 (файл `calib_480_2026-07-05`), α=15
+(`calib-480-v15-rRl`, канонический), α=20 (`calib-480-v20-rRl`) — метод
+`kfold_avg`, корпус 412. **По построению Q не зависит от α** (α задаёт лишь
+q-перцентильные пороги → границы ν для классификации; в Q входят только
+μ/σ и ядра h_x/β, у тройки они общие) — чувствительность к α корректно
+формулировать как сдвиг **классов** и доли целевой зоны.
+
+Дополнительно — верификация: какими параметрами реально считались армы
+сетки (сверка сохранённых z/Q/классов с пересчётом из сырых метрик БД).
+""")
+
+code("""
+# Параметры тройки профилей + верификация армов
+profs = {a: Q.load_alpha_profile(a) for a in (10, 15, 20)}
+rows = []
+for a, p in profs.items():
+    rows.append({
+        "alpha": a, "file": Q.ALPHA_PROFILE_FILES[a],
+        "thr_lex": round(p.thresholds.lex, 4),
+        "thr_sem": round(p.thresholds.sem, 4),
+        "thr_comp": round(p.thresholds.comp, 4),
+        "nu_lex": round(p.nu["lex"].hi, 3),
+        "nu_sem_lo": round(p.nu["sem"].lo, 3),
+        "nu_sem_hi": round(p.nu["sem"].hi, 3),
+        "nu_comp_lo": round(p.nu["comp"].lo, 3),
+        "nu_comp_hi": round(p.nu["comp"].hi, 3),
+    })
+t6a = pd.DataFrame(rows)
+ST.save_table(t6a, "block6_profiles_by_alpha", markdown=True, latex=True)
+print(t6a.to_string(index=False))
+p15 = profs[15]
+print(f"\\nОбщие μ: lex={p15.mu.lex:.4f} sem={p15.mu.sem:.4f} "
+      f"comp={p15.mu.comp:.4f};  σ: {p15.sigma.lex:.4f}/"
+      f"{p15.sigma.sem:.4f}/{p15.sigma.comp:.4f}")
+print(f"meta: corpus={p15.meta.corpus_size}, method={p15.meta.method}, "
+      f"выбросов={p15.meta.outliers.get('count')}, "
+      f"нормальность p: {p15.meta.normality_p}")
+print("bootstrap_ci:", p15.meta.bootstrap_ci or "не сохранён в профиле")
+
+# Верификация армов: пересчёт z/класса/Q из сырых метрик БД
+raw_m = D.load_raw_metrics()
+ver_rows = []
+for arm, alpha in D.PROFILE_ALPHA.items():
+    g = canon_all[(canon_all["profile_id"] == arm)
+                  & canon_all["abstract_id"].notna()]
+    g = g.assign(abstract_id=g["abstract_id"].astype("int64"))
+    g = g.merge(raw_m, on="abstract_id", how="inner")
+    dz = Q.z_from_raw(profs[alpha], g["s_lex"], g["s_sem"], g["s_comp"])
+    dz.index = g.index
+    dev = (dz["z_sem"] - g["z_sem"]).abs()
+    cls = Q.classify_z(profs[alpha], dz)
+    q_re = Q.quality_z(profs[alpha], dz)
+    bad = g[dev > 1e-6]
+    ver_rows.append({
+        "arm_profile_id": arm, "alpha": alpha, "n": len(g),
+        "max_abs_dz_sem": f"{float(dev.max()):.2e}",
+        "n_deviant": int(len(bad)),
+        "deviant_dates": (f"{bad['created_at'].min():%m-%d}…"
+                          f"{bad['created_at'].max():%m-%d}"
+                          if len(bad) else "—"),
+        "class_match": round((cls.values == g["class"].values).mean(), 4),
+        "max_abs_dq": f"{float(np.abs(q_re.values - g['q'].values).max()):.2e}",
+    })
+t6v = pd.DataFrame(ver_rows)
+ST.save_table(t6v, "block6_arm_verification", markdown=True)
+print()
+print(t6v.to_string(index=False))
+keynums["b6_verification"] = t6v.to_dict(orient="records")
+""")
+
+code("""
+# Чувствительность классов к α: фиксированный срез (v15-арм), переклассификация
+zc = b3[["model_label", "mode", "q", "z_lex", "z_sem", "z_comp"]].copy()
+sens_rows = []
+for a in (10, 15, 20):
+    cls = Q.classify_z(profs[a], zc)
+    zc[f"class_a{a}"] = cls.values
+    for mode, g in zc.groupby("mode"):
+        sens_rows.append({"alpha": a, "mode": mode, "n": len(g),
+                          "share_c1": round((g[f"class_a{a}"] == "c1").mean(), 4)})
+t6s = pd.DataFrame(sens_rows)
+ST.save_table(t6s, "block6_alpha_sensitivity_c1", markdown=True, latex=True)
+print(t6s.pivot(index="mode", columns="alpha", values="share_c1").to_string())
+keynums["b6_alpha_c1"] = t6s.to_dict(orient="records")
+
+dist = {a: zc[f"class_a{a}"].value_counts(normalize=True)
+        .reindex(D.CLASS_ORDER).fillna(0) for a in (10, 15, 20)}
+t6d = pd.DataFrame(dist).rename_axis("class").reset_index()
+t6d.columns = ["class", "a10", "a15", "a20"]
+ST.save_table(t6d.round(4), "block6_alpha_class_distribution")
+
+# Упорядочение режимов по Q — α-инвариантно (Q не пересчитывается):
+order_by_mode = zc.groupby("mode")["q"].mean().sort_values(ascending=False)
+print("\\nПорядок режимов по средней Q (одинаков для любого α):",
+      list(order_by_mode.index))
+
+fig, axes = plt.subplots(1, 2, figsize=(10.4, 3.9))
+fig.subplots_adjust(wspace=0.35)
+for mode in D.MODE_ORDER:
+    sub = t6s[t6s["mode"] == mode]
+    axes[0].plot(sub["alpha"], sub["share_c1"] * 100,
+                 marker=ST.MODE_MARKERS[mode], color=ST.MODE_COLORS[mode],
+                 label=mode)
+axes[0].set_xticks([10, 15, 20])
+axes[0].set_xlabel("α (перцентиль отсечения)")
+axes[0].set_ylabel("Доля целевой зоны (c1), %")
+axes[0].set_title("Доля c1 при переклассификации под α")
+axes[0].legend(fontsize=8.5)
+
+bottoms = np.zeros(3)
+xs6 = np.arange(3)
+for cls in D.CLASS_ORDER:
+    vals = t6d.set_index("class").loc[cls, ["a10", "a15", "a20"]].values * 100
+    axes[1].bar(xs6, vals, bottom=bottoms, width=0.58,
+                color=ST.CLASS_COLORS[cls], label=D.CLASS_LABELS[cls],
+                edgecolor="white", lw=1.0)
+    bottoms += vals
+axes[1].set_xticks(xs6)
+axes[1].set_xticklabels(["α=10", "α=15", "α=20"])
+axes[1].set_ylabel("Доля рефератов, %")
+axes[1].set_title("Распределение классов (E1–E4, v15-арм)")
+axes[1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.5)
+ST.savefig(fig, "block6_F6A_alpha_sensitivity")
+plt.show()
+""")
+
+md("""
+**Что показывают данные (блок 6).**
+Тройка ruRoberta-профилей построена методом `kfold_avg` (корпус 412,
+исключено 67 выбросов) и имеет **общие μ/σ** — профили различаются только
+порогами и границами ν (α=10 — самые широкие, α=20 — самые узкие);
+нормальность осей: sem p=0.95 (нормальна), lex p=0.01, comp p≈10⁻¹⁸
+(не нормальны — использование перцентильных порогов, а не параметрических,
+обосновано); bootstrap-CI в профилях не сохранён. **Верификация армов:**
+v15/v20 — точное совпадение с пересчётом из сырых метрик (Δz=0, классы
+100%, ΔQ=0); в арме α=10 — 379 из 7103 прогонов (5.3%), датированных
+04–05.07 (переходное окно установки ruRoberta-профилей на сервере),
+считались другим профилем; совпадение классов 99.4%; канонический анализ
+(v15-арм) не затронут, при работе с v10-армом это подмножество следует
+исключать по датам. **Чувствительность к α:** доля целевой зоны монотонно
+сужается с ростом α (E1: 56→47→39%; E3: 86→80→66%; E4: 81→74→62%), но
+упорядочение режимов (E3 ≳ E4 > E1 > E2) сохраняется при всех α; сама Q
+α-инвариантна по построению (подтверждено пересчётом: ΔQ=0 под любым
+профилем тройки) — основные выводы главы робастны к выбору α.
+""")
+
+# ══════════════════════════════════════════════════════════════════════════
+# Блок 4 — дополнение: внутренняя оценка KWE
+# ══════════════════════════════════════════════════════════════════════════
+
+md("""
+## Блок 4 — дополнение: внутренняя оценка методов извлечения (KWE)
+
+Ablation по Q (блок 4) показал нечувствительность контура к источнику
+терминов → обоснование KWE переносится на **внутренние метрики извлечения**.
+Здесь: (а) новая оценка (2026-07-11) — методы из БД (`publication_keywords`,
+корпус 17k, N=16 866) против авторских КС, три режима сопоставления
+(exact / lemma / partial); (б) сверка со старой оценкой (2026-04, выборка
+5000 док, partial) — воспроизводимость; (в) сопоставление внутреннего
+качества терминов с внешним поведением в контуре (Q из блока 4).
+""")
+
+code("""
+# Новая внутренняя оценка: таблица метод × режим сопоставления
+kwe_new = D.load_kwe_eval_new()
+t_kwe = (kwe_new.pivot_table(index="method", columns="match_mode",
+                             values="map")
+         .sort_values("partial", ascending=False).round(4))
+t_kwe.columns = [f"MAP_{c}" for c in t_kwe.columns]
+extra = (kwe_new[kwe_new["match_mode"] == "partial"]
+         .set_index("method")[["p_at_5", "f1_at_10", "coverage"]].round(4))
+t_kwe = t_kwe.join(extra).reset_index()
+ST.save_table(t_kwe, "block4x_kwe_intrinsic_new", markdown=True, latex=True)
+print(t_kwe.to_string(index=False))
+keynums["kwe_new_top"] = t_kwe.head(3).to_dict(orient="records")
+
+# Сверка со старой оценкой (партиальное сопоставление)
+kwe_old = D.load_kwe_eval_old()
+merged = (kwe_old[["method", "MAP"]].rename(columns={"MAP": "map_old_5000"})
+          .merge(kwe_new[kwe_new["match_mode"] == "partial"]
+                 [["method", "map"]].rename(columns={"map": "map_new_16866"}),
+                 on="method", how="inner"))
+rho_on = sps.spearmanr(merged["map_old_5000"], merged["map_new_16866"])
+merged = merged.sort_values("map_new_16866", ascending=False).round(4)
+ST.save_table(merged, "block4x_kwe_old_vs_new", markdown=True)
+print()
+print(merged.to_string(index=False))
+print(f"Spearman ρ(старая, новая) = {rho_on.statistic:.3f} "
+      f"(p={rho_on.pvalue:.2g}, n={len(merged)})")
+keynums["kwe_old_new_spearman"] = round(float(rho_on.statistic), 3)
+""")
+
+code("""
+# Внутреннее качество терминов vs внешний Q контура (блок 4)
+q_e4 = (pd.Series(keynums["b4_macro"]).rename("mean_q_e4")
+        .rename_axis("terms_method").reset_index())
+kwe_map = (kwe_new[kwe_new["match_mode"] == "partial"][["method", "map"]]
+           .assign(terms_method=lambda d: d["method"].map(D.KWE_TO_TERMS))
+           .dropna(subset=["terms_method"]))
+ix = kwe_map.merge(q_e4, on="terms_method")
+rho_ie = sps.spearmanr(ix["map"], ix["mean_q_e4"])
+ST.save_table(ix.round(4), "block4x_intrinsic_vs_q")
+print(ix.round(4).to_string(index=False))
+print(f"\\nSpearman ρ(MAP_partial, Q̄_E4) = {rho_ie.statistic:.3f} "
+      f"(p={rho_ie.pvalue:.2g}, n={len(ix)})")
+keynums["kwe_intrinsic_vs_q"] = {
+    "rho": round(float(rho_ie.statistic), 3),
+    "p": round(float(rho_ie.pvalue), 3), "n": int(len(ix))}
+""")
+
+code("""
+# Рис. B4X: внутренняя оценка (MAP по режимам) и связь с Q контура
+fig, axes = plt.subplots(1, 2, figsize=(10.8, 4.2),
+                         gridspec_kw={"width_ratios": [1.35, 1]})
+fig.subplots_adjust(wspace=0.3)
+
+order_m = (kwe_new[kwe_new["match_mode"] == "partial"]
+           .sort_values("map")["method"].tolist())
+for mode in ("exact", "lemma", "partial"):
+    sub = kwe_new[kwe_new["match_mode"] == mode].set_index("method")
+    vals = [sub.loc[m, "map"] if m in sub.index else np.nan for m in order_m]
+    axes[0].plot(vals, np.arange(len(order_m)), ST.MATCH_MARKERS[mode],
+                 color=ST.MATCH_COLORS[mode], ms=6.5, label=mode)
+axes[0].set_yticks(np.arange(len(order_m)))
+axes[0].set_yticklabels(["KWE (dep-trees)" if m == "KWE" else m
+                         for m in order_m])
+for lbl in axes[0].get_yticklabels():
+    if "KWE" in lbl.get_text():
+        lbl.set_fontweight("bold")
+axes[0].set_xlabel("MAP против авторских КС (корпус 17k, N=16 866)")
+axes[0].set_title("Внутренняя оценка методов извлечения")
+axes[0].legend(title="сопоставление", fontsize=8.5, loc="lower right")
+axes[0].grid(axis="x")
+axes[0].grid(axis="y", visible=False)
+
+axes[1].scatter(ix["map"], ix["mean_q_e4"], s=46, color=ST.SLOTS[0], zorder=3)
+for _, r in ix.iterrows():
+    name = "KWE" if r["terms_method"] == "dep_tree" else r["terms_method"]
+    axes[1].annotate(name, (r["map"], r["mean_q_e4"]),
+                     textcoords="offset points", xytext=(5, 4), fontsize=8.5,
+                     color=ST.INK_2)
+axes[1].set_xlabel("MAP (partial, внутренняя оценка)")
+axes[1].set_ylabel("Средняя Q в E4 (блок 4)")
+axes[1].set_title(f"Внутреннее качество ≠ Q контура\\n"
+                  f"(Spearman ρ={rho_ie.statistic:.2f}, p={rho_ie.pvalue:.2f})")
+ST.savefig(fig, "block4x_kwe_intrinsic")
+plt.show()
+""")
+
+md("""
+**Что показывают данные (блок 4 — дополнение).**
+По **внутренним метрикам извлечения** (полный корпус 17k, N=16 866, против
+авторских КС) предложенный KWE — лучший при лемматизированном (MAP 0.118
+против 0.065 у ближайшего конкурента, ×1.8) и частичном сопоставлении
+(0.277 против 0.263 у TextRank); при точном совпадении поверхностных форм
+лидирует rutermextract (0.047 против 0.033) — он нормализует термины к
+канонической форме, характерной для авторских КС. Новая оценка
+**воспроизводит** апрельскую (5000 док): Spearman ρ=0.976 по MAP.
+При этом корреляция внутреннего качества терминов с Q контура (блок 4)
+**отсутствует** (ρ=0.26, p=0.62, n=6): контур обратной связи нивелирует
+различия источников — согласуется с отрицательным ablation. Итог для
+главы: KWE обосновывается терминологическим качеством (внутренние метрики,
+где он устойчиво лидирует), а не приростом Q итерационного контура;
+KWE-термины при этом «не мешают» контуру (E4·dep-trees ≈ лучшим).
 """)
 
 code("""

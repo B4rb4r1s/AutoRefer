@@ -9,4 +9,4 @@
 метрики Q НЕ дублируется (импортируется из ``modules/TSM/src`` в Фазе B).
 """
 
-from . import data, stats, style  # noqa: F401
+from . import data, qtools, stats, style  # noqa: F401
