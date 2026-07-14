@@ -179,6 +179,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             "model": data.get("model"),
             "abstract_id": data.get("abstract_id"),
             "iterations": data.get("total_iterations"),
+            "best_iteration": data.get("best_iteration"),  # для пометки r* в UI
             "stop_reason": data.get("stop_reason"),
             "reached_target": data.get("reached_target"),
             "trajectory": data.get("trajectory"),

@@ -155,7 +155,9 @@ function renderResult(container, info) {
 
   if (r.trajectory && r.trajectory.length) {
     container.append(el("h3", { text: "Траектория итераций" }),
-      trajectoryTable(r.trajectory, r.trajectory_file));
+      el("p", { class: "muted", text: "Кликните строку, чтобы прочитать "
+        + "сгенерированный на итерации текст (в т.ч. неудачных)." }),
+      trajectoryTable(r.trajectory, r.trajectory_file, r.best_iteration));
   }
 }
 
@@ -193,17 +195,41 @@ function kvItem(label, value) {
     value && value.nodeType ? value : document.createTextNode(value ?? "—")]);
 }
 
-function trajectoryTable(traj, file) {
-  const head = el("tr", {}, ["#", "класс", "Q", "действие", "сек"].map((h) =>
+function trajectoryTable(traj, file, bestIteration) {
+  const head = el("tr", {}, ["", "#", "класс", "Q", "действие", "сек", ""].map((h) =>
     el("th", { text: h })));
-  const rows = traj.map((rec) => el("tr", {}, [
-    el("td", { text: rec.iteration }),
-    el("td", {}, classPill(rec.class)),
-    el("td", { text: fmtNum(rec.q) }),
-    el("td", { text: rec.action || "—" }),
-    el("td", { text: fmtNum(rec.seconds, 2) }),
-  ]));
-  const table = el("table", {}, [el("thead", {}, head), el("tbody", {}, rows)]);
+  const body = el("tbody", {});
+  for (const rec of traj) {
+    const hasText = !!(rec.summary_text && rec.summary_text.trim());
+    const isBest = bestIteration != null && rec.iteration === bestIteration;
+
+    // Скрытая строка-раскрытие с текстом итерации (в т.ч. неудачной).
+    const detail = el("tr", { hidden: true }, el("td", { colspan: "7" },
+      el("div", { class: "summary-text",
+        text: rec.summary_text || "(пустой ответ на этой итерации)" })));
+    const caret = el("td", { class: "muted", text: hasText ? "▶" : "" });
+    const row = el("tr", {
+      class: hasText ? "clickable" : "",
+      onclick: () => {
+        if (!hasText) return;
+        detail.hidden = !detail.hidden;
+        caret.textContent = detail.hidden ? "▶" : "▼";
+      },
+    }, [
+      caret,
+      el("td", { text: rec.iteration }),
+      el("td", {}, classPill(rec.class)),
+      el("td", { text: fmtNum(rec.q) }),
+      el("td", { text: rec.action || "—" }),
+      el("td", { text: fmtNum(rec.seconds, 2) }),
+      el("td", {}, isBest
+        ? el("span", { class: "pill", title: "лучшая итерация (реферат r*)",
+            style: "color: var(--ok); font-weight:600", text: "r*" })
+        : null),
+    ]);
+    body.append(row, detail);
+  }
+  const table = el("table", {}, [el("thead", {}, head), body]);
   const wrap = el("div", {}, [table]);
   if (file) wrap.append(el("p", { class: "muted", text: "Траектория (H): " + file }));
   return wrap;
