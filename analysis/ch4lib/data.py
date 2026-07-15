@@ -6,9 +6,20 @@
     * режимы E1–E4 (E5/revise в исследовании не участвует);
     * dep_tree = предложенный метод KWE («dep-trees» в брифе).
 
-Дедупликация: у ~3.3 тыс. групп (модель, режим, метод, профиль, документ)
-есть повторные прогоны (ранние тестовые исследования) — берём ПОСЛЕДНИЙ
-(max run_id); политика фиксируется в §3 ноутбука.
+Дедупликация: у групп (модель, режим, метод, профиль, документ) есть повторные
+прогоны — берём ПОСЛЕДНИЙ (max run_id); политика фиксируется в §3 ноутбука.
+
+**Эпохи KWE (решение автора).** 12–13.07 метод `dep_tree` (KWE) обновлён —
+термины приводятся к согласованному именительному падежу; исследование
+`study=26226` перепрогнало этим KWE арм `dep_tree` и режимы без КС (E1/E3)
+по всем моделям и профилям. Между эпохами не менялось НИЧЕГО, кроме KWE
+(подтверждено автором), поэтому разница эпох = эффект обновления.
+
+Канон: для армов, затронутых перепрогоном, берём ТОЛЬКО новую эпоху — иначе
+дедуп «последний run_id» откатывался бы на старый KWE там, где новый прогон
+упал (2–8% ячеек), и арм становился бы молчаливой смесью двух версий метода.
+Нетронутые источники терминов (tfidf/spacy/keybert/textrank/rutermextract)
+остаются старой эпохи — их код не менялся.
 """
 
 from __future__ import annotations
@@ -16,6 +27,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,9 +54,16 @@ MODEL_NOTES = {
     "Qwen2.5-7B": "7B, instruct",
 }
 
+# CANONICAL_PROFILE = "calib-480-v10"
 CANONICAL_PROFILE = "calib-480-v15-rRl"
+# CANONICAL_PROFILE = "calib-480-v20-rRl"
 PROFILE_ALPHA = {"calib-480-v10": 10, "calib-480-v15-rRl": 15,
                  "calib-480-v20-rRl": 20}
+
+# Граница эпох KWE: прогоны с created_at >= ERA_CUT сделаны обновлённым
+# dep_tree (study 26226, 12–13.07; смоук 32322, 14.07).
+ERA_CUT = pd.Timestamp("2026-07-12")
+ERA_NEW, ERA_OLD = "новый KWE", "старый KWE"
 
 MODE_ORDER = ["E1", "E2", "E3", "E4"]
 
@@ -76,25 +95,36 @@ BASELINE_LABELS = {
 FAMILY_RU = {"llm": "LLM", "transformer": "трансформер",
              "extractive": "экстрактивный"}
 
-# Новая внутренняя оценка методов извлечения (modules/KWE, 2026-07-11):
-# три режима сопоставления с авторскими КС; KWE == dep_tree сетки.
+# Внутренняя оценка методов извлечения (modules/KWE), тройка режимов
+# сопоставления с авторскими КС на полном корпусе 17k (N=16 866).
+# Эпоха ПОСЛЕ обновления dep_tree — прогон 13.07 (в нём метод присутствует
+# как отдельная строка `dep_tree`); тройка 11.07 — до обновления.
 KWE_EVAL_DIRS = {
+    "exact":   ROOT / "modules/KWE/results/evaluation/20260713_195424",
+    "lemma":   ROOT / "modules/KWE/results/evaluation/20260713_204241",
+    "partial": ROOT / "modules/KWE/results/evaluation/20260713_192247",
+}
+KWE_EVAL_DIRS_PRE = {   # до обновления (для сверки воспроизводимости)
     "exact":   ROOT / "modules/KWE/results/evaluation/20260711_213626",
     "lemma":   ROOT / "modules/KWE/results/evaluation/20260711_212633",
     "partial": ROOT / "modules/KWE/results/evaluation/20260711_223733",
 }
 # Старая оценка (KWE-evaluation, 2026-04-03, 5000 док 17k, partial):
 KWE_EVAL_OLD_CSV = ROOT / "modules/KWE-evaluation/reports/5000-17k/final_ranking.csv"
-# Имя метода старого отчёта → ключ новой оценки.
+# Имя метода старого отчёта → ключ оценки.
 KWE_OLD_NAME_MAP = {
     "KWE": "KWE", "TextRank": "textrank", "SpaCy": "spacy",
     "ruTermExtrac": "rutermextract", "TF-IDF": "tfidf", "YAKE": "yake",
     "BM25": "bm25", "RAKE": "rake", "KeyBERT": "keybert",
 }
-# Ключ внутренней оценки → метод сетки (для сопоставления с блоком 4).
-KWE_TO_TERMS = {"KWE": "dep_tree", "tfidf": "tfidf", "spacy": "spacy",
+# Ключ внутренней оценки → источник терминов сетки.
+# ВАЖНО: сеточный `dep_tree` пишут портал и KWE /batch (имя из реестра
+# DepTreeExtractor.name); строка `KWE` — легаси-пайплайн
+# modules/KWE-evaluation (другая реализация/конфиг), в сетке НЕ участвует.
+KWE_TO_TERMS = {"dep_tree": "dep_tree", "tfidf": "tfidf", "spacy": "spacy",
                 "keybert": "keybert", "textrank": "textrank",
                 "rutermextract": "rutermextract"}
+KWE_LEGACY_ROW = "KWE"   # показывается справочно, вне сопоставления с сеткой
 
 
 # ── Загрузка ─────────────────────────────────────────────────────────────
@@ -111,6 +141,7 @@ def load_items() -> pd.DataFrame:
     # У режимов без КС источник терминов не участвует в прогоне —
     # нормализуем к '—', чтобы дедуп/группировки не дробились (ср. study.py).
     df["terms_key"] = df["terms_method"].where(df["use_keywords"], "—")
+    df["era"] = np.where(df["created_at"] >= ERA_CUT, ERA_NEW, ERA_OLD)
     return df
 
 
@@ -148,11 +179,11 @@ def load_baseline_raw() -> pd.DataFrame:
     return df
 
 
-def load_kwe_eval_new() -> pd.DataFrame:
-    """Новая внутренняя оценка (3 режима сопоставления) → tidy DataFrame."""
+def load_kwe_eval_new(dirs: dict | None = None) -> pd.DataFrame:
+    """Внутренняя оценка (3 режима сопоставления) → tidy DataFrame."""
     import json as _json
     rows = []
-    for mode, d in KWE_EVAL_DIRS.items():
+    for mode, d in (dirs or KWE_EVAL_DIRS).items():
         j = _json.loads((d / "summary.json").read_text(encoding="utf-8"))
         for r in j["results"]:
             rows.append({
@@ -179,25 +210,57 @@ def load_kwe_eval_old() -> pd.DataFrame:
 # ── Срезы и дедупликация ─────────────────────────────────────────────────
 
 DEDUP_KEYS = ["model", "mode", "terms_key", "profile_id", "publication_id"]
+ARM_KEYS = ["model", "mode", "terms_key"]
 
 
-def dedup_latest(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+def dedup_latest(df: pd.DataFrame,
+                 keys: list[str] | None = None) -> tuple[pd.DataFrame, int]:
     """Один прогон на (модель, режим, метод, профиль, документ): последний.
 
     Возвращает (дедуплицированный df, сколько строк отброшено).
     """
     before = len(df)
     out = (df.sort_values("run_id")
-             .groupby(DEDUP_KEYS, dropna=False, sort=False)
+             .groupby(keys or DEDUP_KEYS, dropna=False, sort=False)
              .tail(1))
     return out, before - len(out)
 
 
+def _arm(df: pd.DataFrame) -> pd.Series:
+    return pd.Series(list(zip(*(df[k] for k in ARM_KEYS))), index=df.index)
+
+
+def apply_era_policy(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Арм перепрогнан новым KWE → берём только новую эпоху; иначе — как есть.
+
+    Иначе дедуп «последний run_id» откатится на старый KWE в ячейках, где
+    новый прогон упал, и арм станет смесью версий метода (см. модульный
+    docstring). Возвращает (df, статистика отброшенного).
+    """
+    arm = _arm(df)
+    touched = set(arm[df["era"] == ERA_NEW])
+    is_touched = arm.isin(touched)
+    keep = (~is_touched) | (df["era"] == ERA_NEW)
+    return df.loc[keep].copy(), {
+        "armов перепрогнано": len(touched),
+        "старых строк отброшено в перепрогнанных армах": int((~keep).sum()),
+    }
+
+
 def slice_canonical(items: pd.DataFrame,
-                    profile: str = CANONICAL_PROFILE,
-                    status: str | None = "done") -> pd.DataFrame:
-    """Канонический срез: 5 моделей, один профиль, (по умолчанию) done."""
-    m = items["is_canon_model"] & (items["profile_id"] == profile)
+                    profile: str | None = CANONICAL_PROFILE,
+                    status: str | None = "done",
+                    era_policy: bool = True) -> pd.DataFrame:
+    """Канонический срез: 5 моделей, профиль, done, политика эпох + дедуп."""
+    m = items["is_canon_model"].copy()
+    if profile is not None:
+        m &= items["profile_id"] == profile
+    else:
+        m &= items["profile_id"].isin(PROFILE_ALPHA)
     if status is not None:
         m &= items["status"] == status
-    return items.loc[m].copy()
+    df = items.loc[m].copy()
+    if era_policy:
+        df, _ = apply_era_policy(df)
+    df, _ = dedup_latest(df)
+    return df
