@@ -69,6 +69,7 @@ results/          # CSV-выгрузки экспериментов (runtime, в
 | GET  | `/api/kwe/methods` | методы извлечения KWE (прокси) |
 | GET  | `/api/kgs/models` · POST `/api/kgs/load_model` | модели KGS (прокси) |
 | GET  | `/api/kgs/registries` | реестры ι/f KGS (прокси) |
+| GET  | `/api/kgs/deps` | бэкенды генерации KGS и доступность соседей (прокси) |
 | GET  | `/api/profiles[/{id}]` | профили TSM (прокси); пополняется калибровкой |
 | GET  | `/` · `/experiments` · `/studies` · `/calibration` · `/history` | операторский интерфейс |
 

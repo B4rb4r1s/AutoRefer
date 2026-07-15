@@ -82,6 +82,32 @@ def test_grid_revision_requires_iteration():
     assert not any(c["revise"] and not c["use_feedback"] for c in grid)
 
 
+def test_model_backend_pair_axis():
+    # Ось пар задаёт backend и model разом — невалидных комбинаций не будет.
+    grid = build_grid(_base(), {"model_backend": [
+        "ollama|qwen2.5:7b-instruct",
+        "openrouter|deepseek/deepseek-chat-v3-0324:free"]})
+    assert len(grid) == 2
+    pairs = {(c["backend"], c["model"]) for c in grid}
+    assert pairs == {("ollama", "qwen2.5:7b-instruct"),
+                     ("openrouter", "deepseek/deepseek-chat-v3-0324:free")}
+
+
+def test_model_backend_same_model_two_backends():
+    # Одна модель через локальный и облачный бэкенд — ДВЕ разные конфигурации
+    # (сравнение технологий); сигнатуры различаются.
+    grid = build_grid(_base(), {"model_backend": ["ollama|qwen2.5", "openrouter|qwen2.5"]})
+    assert len(grid) == 2
+    assert {c["backend"] for c in grid} == {"ollama", "openrouter"}
+    assert config_signature(grid[0]) != config_signature(grid[1])
+
+
+def test_model_backend_level_without_backend():
+    # Уровень без разделителя — модель бэкенда по умолчанию (backend=None).
+    grid = build_grid(_base(), {"model_backend": ["some-model"]})
+    assert grid[0]["backend"] is None and grid[0]["model"] == "some-model"
+
+
 def test_build_grid_theta_and_terms_axes():
     grid = build_grid(_base(), {"k": [5, 10], "terms_method": ["dep_tree", "yake"]})
     assert len(grid) == 4
@@ -185,14 +211,32 @@ def test_study_summary_groups_by_model_mode():
     assert len(models) >= 1
 
 
+def test_summary_separates_backends_of_same_model():
+    """Одна модель через два бэкенда — ДВЕ строки сводки (иначе сравнение
+    локального с облачным было бы ложным)."""
+    db = _db_with_corpus(1)
+    factors = {"model_backend": ["ollama|qwen2.5", "openrouter|qwen2.5"]}
+    study_id = db.create_run("study", {"design": factors})
+    with tempfile.TemporaryDirectory() as tmp:
+        run_study(db, RecordingKWE(), RecordingKGS(), study_id,
+                  _base().model_dump(), factors, [700], Path(tmp))
+    summary = study_summary(db, study_id)
+    assert summary["configs"] == 2
+    backends = {row["backend"] for row in summary["rows"]}
+    assert backends == {"ollama", "openrouter"}, summary["rows"]
+    assert len(summary["rows"]) == 2       # строки НЕ слились по модели
+
+
 def test_table_exports_shape():
-    rows = [{"model": "m1", "mode": "E4", "n": 3, "mean_q": 0.9, "share_c1": 1.0,
+    rows = [{"backend": "openrouter", "model": "m1", "mode": "E4", "n": 3,
+             "mean_q": 0.9, "share_c1": 1.0,
              "mean_z_lex": 0.1, "mean_z_sem": -0.2, "mean_z_comp": 0.05,
              "mean_iterations": 1.0, "share_early_stop": 1.0}]
     csv = study_rows_to_csv(rows)
-    assert "m1,E4,3,0.9,1.0" in csv
+    assert csv.startswith("backend,model,mode,n,mean_q")
+    assert "openrouter,m1,E4,3,0.9,1.0" in csv
     latex = study_rows_to_latex(rows)
-    assert "\\begin{tabular}" in latex and "m1 & E4" in latex
+    assert "\\begin{tabular}" in latex and "openrouter & m1 & E4" in latex
 
 
 def main() -> int:

@@ -23,8 +23,9 @@ from .registries import FORMAT_IDS, INSTRUCTION_IDS
 DiagClass = Literal["c1", "c2", "c3", "c4", "c5", "c6", "c7"]
 # Пресеты режимов генерации (бриф §5).
 RunMode = Literal["E1", "E2", "E3", "E4", "E5"]
-# Бэкенды генерации (Ф1/Ф1.5); выбираются на запрос.
-Backend = Literal["transformers", "ollama", "dummy"]
+# Бэкенды генерации (Ф1/Ф1.5); выбираются на запрос. `openrouter` — облачный
+# OpenAI-совместимый API (перечень должен совпадать с `generator._BACKENDS`).
+Backend = Literal["transformers", "ollama", "openrouter", "dummy"]
 
 
 # ── Диагностика (зеркало ответа TSM /diagnose) ───────────────────────────
@@ -162,7 +163,7 @@ class IterateResponse(BaseModel):
 # ── Сервисные эндпоинты ──────────────────────────────────────────────────
 class HealthResponse(BaseModel):
     status: str
-    backend: str  # "transformers" | "ollama" | "dummy"
+    backend: str  # "transformers" | "ollama" | "openrouter" | "dummy"
     model: str
     dummy: bool
     tsm_url: str

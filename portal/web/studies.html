@@ -58,8 +58,20 @@
       <label><span>T_max (через запятую)</span><input type="text" id="ax-t_max" placeholder="напр. 3,5,8"></label>
     </div>
 
-    <h3 style="margin-top:1rem">Модели генерации <span class="muted">(отмеченные — уровни оси)</span></h3>
-    <div class="terms" id="ax-models"></div>
+    <h3 style="margin-top:1rem">Модели генерации
+      <span class="muted">(отмеченные — уровни оси «бэкенд · модель»)</span></h3>
+    <div id="ax-models"></div>
+    <p class="muted">Уровень задаёт бэкенд и модель разом: так сравниваются
+    локальные и облачные технологии (в т.ч. одна модель через разные бэкенды).
+    Ничего не отмечено — используется базовый бэкенд и его модель по умолчанию.</p>
+    <div class="grid" style="margin-top:.4rem">
+      <label><span>Бэкенд (база, если модели не отмечены)</span><select id="base-backend">
+        <option value="">(по умолчанию сервиса)</option>
+        <option value="transformers">transformers</option>
+        <option value="ollama">ollama</option>
+        <option value="openrouter">openrouter (облако)</option>
+        <option value="dummy">dummy</option></select></label>
+    </div>
     <h3 style="margin-top:.8rem">Калибровочные профили <span class="muted">(если отмечены — ось)</span></h3>
     <div class="terms" id="ax-profiles"></div>
     <h3 style="margin-top:.8rem">Методы извлечения терминов</h3>

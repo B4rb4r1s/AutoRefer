@@ -80,11 +80,12 @@ def write_experiment_csv(db, experiment_id: int, results_dir: Path) -> Path:
 # регенерации рисунков Главы 4 в дашборде TSM / ноутбуке.
 
 STUDY_COLUMNS = [
-    "model", "mode", "n", "mean_q", "share_c1",
+    "backend", "model", "mode", "n", "mean_q", "share_c1",
     "mean_z_lex", "mean_z_sem", "mean_z_comp",
     "mean_iterations", "share_early_stop",
 ]
 _STUDY_HEADERS = {
+    "backend": "Бэкенд",
     "model": "Модель", "mode": "Режим", "n": "N", "mean_q": "Q̄",
     "share_c1": "доля c1", "mean_z_lex": "z̄ lex", "mean_z_sem": "z̄ sem",
     "mean_z_comp": "z̄ comp", "mean_iterations": "итер.̄",
@@ -114,7 +115,8 @@ def study_rows_to_markdown(rows: list[dict]) -> str:
 
 
 def study_rows_to_latex(rows: list[dict]) -> str:
-    cols = "l l " + " ".join("r" for _ in STUDY_COLUMNS[2:])
+    # Текстовые столбцы (бэкенд/модель/режим) — влево, числовые — вправо.
+    cols = "l l l " + " ".join("r" for _ in STUDY_COLUMNS[3:])
     lines = [r"\begin{tabular}{" + cols + "}", r"\hline",
              " & ".join(_STUDY_HEADERS[c] for c in STUDY_COLUMNS) + r" \\",
              r"\hline"]

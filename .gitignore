@@ -24,7 +24,11 @@ venv/
 .obsidian/
 .agents/
 .claude/
-.env.example
+# Реальные секреты (API-ключи, DSN) — НИКОГДА не в VCS. Compose читает именно
+# .env; .env.example — шаблон-документация и ключей содержать не должен.
+.env
+.env.*
+!.env.example
 data/load_*_progress.json
 __pycache__/
 *.pyc

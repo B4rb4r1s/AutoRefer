@@ -44,6 +44,7 @@ EXPECTED_PATHS = {
     "/api/calibrations",
     "/api/kwe/methods",
     "/api/kgs/models",
+    "/api/kgs/deps",
     "/api/kgs/registries",
     "/api/kgs/load_model",
     "/api/profiles",
@@ -94,6 +95,11 @@ def test_reference_proxies_dummy():
     assert registries.status_code == 200
     body = registries.json()
     assert body["instructions"] and body["formats"]
+
+    # /deps нужен UI для осей «бэкенд · модель» и выбора бэкенда.
+    deps = client.get("/api/kgs/deps")
+    assert deps.status_code == 200
+    assert "backends" in deps.json()
 
     load = client.post("/api/kgs/load_model", json={"model": "dummy-model"})
     assert load.status_code == 200

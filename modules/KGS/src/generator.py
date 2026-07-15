@@ -35,6 +35,21 @@ DEFAULT_OLLAMA_MODELS = [
     "gemma2:9b",
     "llama3.1:8b",
 ]
+# Облачные модели (OpenRouter). Стартовый набор для сравнения локальных и
+# облачных технологий; уточняйте под доступное вашему ключу через
+# KGS_OPENROUTER_MODELS (CSV). Каталог провайдера меняется во времени.
+DEFAULT_OPENROUTER_MODELS = [
+    # "deepseek/deepseek-chat-v3-0324:free",
+    # "meta-llama/llama-3.3-70b-instruct:free",
+    # "google/gemini-2.0-flash-exp:free",
+    # "qwen/qwen-2.5-72b-instruct:free",
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+    "qwen/qwen3-next-80b-a3b-instruct:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+
+]
 
 # Диапазон кириллицы (проверка целевого языка ru).
 _CYRILLIC = (0x0400, 0x04FF)
@@ -302,7 +317,85 @@ class OllamaGenerator(_RetryingGenerator):
         return self._parse_chat(resp.json())
 
 
-_BACKENDS = ("dummy", "transformers", "ollama")
+class OpenAICompatGenerator(_RetryingGenerator):
+    """Генератор через внешний OpenAI-совместимый API (OpenRouter и др.).
+
+    Схема OpenAI (`POST {base_url}/chat/completions`, `messages` как есть,
+    авторизация `Bearer`); чат-шаблон применяет провайдер. Ключ берётся строго
+    из настроек (окружение) и в образ/код не вшивается. Длина θ.target_words →
+    `max_tokens`. Обработка отказов — общая база `_RetryingGenerator`.
+
+    Научная оговорка (Глава 4): облачная модель недетерминирована и
+    версионируется на стороне сервиса — фиксируется в провенансе прогона
+    (provider+model+дата), как бэкенд/квантование у локальных моделей.
+    """
+
+    backend = "openrouter"
+
+    def __init__(self, settings, model_id: Optional[str] = None):
+        super().__init__(settings, model_id or settings.openrouter_model)
+        self.url = settings.openrouter_url.rstrip("/")
+        self.api_key = settings.openrouter_api_key
+        self.timeout_s = settings.openrouter_timeout_s
+        self.referer = settings.openrouter_referer
+        self.title = settings.openrouter_title
+
+    def load(self) -> "OpenAICompatGenerator":
+        """No-op генерации (она у провайдера); проверяем лишь наличие ключа."""
+        if not self.api_key:
+            raise GenerationError(
+                "OPENROUTER_API_KEY не задан — облачный бэкенд недоступен. "
+                "Ключ берётся из окружения контейнера KGS: положите его в файл "
+                "`.env` в КОРНЕ проекта (рядом с docker-compose.yaml) — именно "
+                "его читает compose. Файл `.env.example` — только шаблон, он не "
+                "читается никем и ключей содержать не должен. После правки: "
+                "`docker compose up -d kgs`.")
+        return self
+
+    def _headers(self) -> dict:
+        h = {"Authorization": f"Bearer {self.api_key}",
+             "Content-Type": "application/json"}
+        if self.referer:
+            h["HTTP-Referer"] = self.referer      # атрибуция OpenRouter (опц.)
+        if self.title:
+            h["X-Title"] = self.title
+        return h
+
+    def _body(self, messages: List[Dict[str, str]], decoding: dict) -> dict:
+        max_new, _ = self._resolve_length(decoding)   # нижнего порога у API нет
+        body = {
+            "model": self.id,
+            "messages": messages,
+            "stream": False,
+            "temperature": float(decoding.get("temperature", 0.3)),
+            "top_p": float(decoding.get("top_p", 0.9)),
+            "max_tokens": max_new,
+        }
+        seed = decoding.get("seed")
+        if seed is not None:
+            body["seed"] = int(seed)    # детерминизм — если провайдер поддерживает
+        return body
+
+    @staticmethod
+    def _parse(data: dict) -> str:
+        try:
+            return data["choices"][0]["message"]["content"].strip()
+        except (KeyError, IndexError, TypeError) as exc:
+            raise GenerationError(
+                f"Неожиданный ответ OpenAI-совместимого API: {str(data)[:200]}"
+            ) from exc
+
+    def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
+        resp = httpx.post(
+            f"{self.url}/chat/completions", json=self._body(messages, decoding),
+            headers=self._headers(), timeout=self.timeout_s)
+        if resp.status_code != 200:
+            raise GenerationError(
+                f"OpenAI-совместимый API вернул {resp.status_code}: {resp.text[:200]}")
+        return self._parse(resp.json())
+
+
+_BACKENDS = ("dummy", "transformers", "ollama", "openrouter")
 
 
 class GeneratorService:
@@ -320,7 +413,7 @@ class GeneratorService:
         if self.default_backend not in _BACKENDS:
             raise ValueError(
                 f"Неизвестный backend {self.default_backend!r} "
-                f"(ожидается 'transformers' | 'ollama' | 'dummy')"
+                f"(ожидается 'transformers' | 'ollama' | 'openrouter' | 'dummy')"
             )
         self._cache: Dict[tuple, Generator] = {}
 
@@ -340,7 +433,16 @@ class GeneratorService:
             return "dummy"
         if backend == "ollama":
             return self.settings.ollama_model
+        if backend == "openrouter":
+            return self.settings.openrouter_model
         return self.settings.model_name
+
+    def _openrouter_models(self) -> List[str]:
+        """Курируемый список облачных моделей: CSV из env или дефолт."""
+        csv = self.settings.openrouter_models
+        if csv:
+            return [m.strip() for m in csv.split(",") if m.strip()]
+        return list(DEFAULT_OPENROUTER_MODELS)
 
     @property
     def default_model(self) -> str:
@@ -364,6 +466,8 @@ class GeneratorService:
             # Реальный перечень скачанных моделей ollama; если сервис недоступен
             # (тесты/офлайн) — статический список по умолчанию.
             base = self._ollama_tags() or list(DEFAULT_OLLAMA_MODELS)
+        elif backend == "openrouter":
+            base = self._openrouter_models()
         else:
             base = list(DEFAULT_AVAILABLE_MODELS)
         d = self.default_model_for(backend)
@@ -389,6 +493,8 @@ class GeneratorService:
             return DummyGenerator(model_id)
         if backend == "ollama":
             return OllamaGenerator(self.settings, model_id).load()
+        if backend == "openrouter":
+            return OpenAICompatGenerator(self.settings, model_id).load()
         return TransformersGenerator(self.settings, model_id).load()
 
     def ensure(self, model_id: Optional[str] = None,

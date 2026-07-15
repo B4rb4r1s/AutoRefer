@@ -472,6 +472,7 @@
                 "enum": [
                   "transformers",
                   "ollama",
+                  "openrouter",
                   "dummy"
                 ]
               },
@@ -660,6 +661,7 @@
                 "enum": [
                   "transformers",
                   "ollama",
+                  "openrouter",
                   "dummy"
                 ]
               },
@@ -814,6 +816,7 @@
                 "enum": [
                   "transformers",
                   "ollama",
+                  "openrouter",
                   "dummy"
                 ]
               },

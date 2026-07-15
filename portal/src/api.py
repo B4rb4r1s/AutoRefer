@@ -447,6 +447,14 @@ def kgs_models(backend: Optional[str] = Query(default=None)):
     return kgs_client.models(backend)
 
 
+@app.get("/api/kgs/deps", tags=["reference"],
+         summary="Бэкенды генерации и доступность соседей KGS (прокси GET /deps)")
+def kgs_deps():
+    """Нужен UI: перечень бэкендов (transformers | ollama | openrouter | dummy)
+    для осей «бэкенд · модель» и выбора бэкенда в консоли."""
+    return kgs_client.deps()
+
+
 @app.get("/api/kgs/registries", tags=["reference"],
          summary="Реестры инструкций ι и форматов f KGS")
 def kgs_registries():

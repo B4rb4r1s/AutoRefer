@@ -1112,6 +1112,20 @@
             ],
             "title": "Backend"
           },
+          "model_backend": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Backend"
+          },
           "profile_id": {
             "anyOf": [
               {
@@ -1286,7 +1300,7 @@
               }
             ],
             "title": "Backend",
-            "description": "transformers | ollama | dummy"
+            "description": "transformers | ollama | openrouter | dummy"
           }
         },
         "type": "object",
@@ -1467,7 +1481,7 @@
               }
             ],
             "title": "Backend",
-            "description": "бэкенд KGS: transformers | ollama | dummy"
+            "description": "бэкенд KGS: transformers | ollama | openrouter (облако) | dummy"
           },
           "theta0": {
             "anyOf": [

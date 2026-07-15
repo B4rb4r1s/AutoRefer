@@ -67,7 +67,9 @@ class RunConfig(BaseModel):
 
     # Генерация (KGS).
     model: Optional[str] = Field(default=None, description="модель генерации (GET /api/kgs/models)")
-    backend: Optional[str] = Field(default=None, description="бэкенд KGS: transformers | ollama | dummy")
+    backend: Optional[str] = Field(
+        default=None,
+        description="бэкенд KGS: transformers | ollama | openrouter (облако) | dummy")
     theta0: Optional[Theta0] = None
     t_max: Optional[int] = Field(default=None, ge=1, description="бюджет итераций T_max (итерационный режим)")
 
@@ -127,6 +129,12 @@ class FactorialDesign(BaseModel):
     revise: Optional[List[bool]] = None
     model: Optional[List[str]] = None
     backend: Optional[List[Optional[str]]] = None
+    # Ось ПАР «бэкенд · модель»: уровни вида "ollama|qwen2.5:7b-instruct",
+    # "openrouter|deepseek/deepseek-chat-v3-0324:free". Задаёт backend и model
+    # разом — независимые оси model × backend дали бы невалидные комбинации
+    # (модель принадлежит своему бэкенду). Основной способ сравнить локальные
+    # и облачные технологии, в т.ч. одну модель через разные бэкенды.
+    model_backend: Optional[List[str]] = None
     profile_id: Optional[List[str]] = None
     terms_method: Optional[List[str]] = None
     t_max: Optional[List[int]] = None
@@ -219,7 +227,8 @@ class PublicationList(BaseModel):
 class LoadModelRequest(BaseModel):
     """Прокси выбора модели: portal модели не грузит, зовёт KGS /load_model."""
     model: str
-    backend: Optional[str] = Field(default=None, description="transformers | ollama | dummy")
+    backend: Optional[str] = Field(
+        default=None, description="transformers | ollama | openrouter | dummy")
 
 
 class ServiceStatus(BaseModel):

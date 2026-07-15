@@ -58,6 +58,36 @@ class Settings(BaseSettings):
     ollama_pull_timeout_s: float = 1800.0      # скачивание весов через /load_model
     ollama_seed: Optional[int] = None          # для детерминизма (опц.)
 
+    # ── Облачный OpenAI-совместимый бэкенд (OpenRouter и др.) ────────────
+    # backend="openrouter" — генерация во внешнем API по схеме OpenAI
+    # (POST /chat/completions). Сменой openrouter_url работает с OpenRouter /
+    # OpenAI / Together / локальным vLLM. Ключ — СТРОГО из окружения, в код и
+    # образ не вшивается. ВАЖНО (Глава 4): облачные модели недетерминированы и
+    # версионируются на стороне провайдера — provider+model+дата фиксируются в
+    # провенансе прогона (как бэкенд/квантование у локальных, бриф §12.3).
+    openrouter_url: str = Field(
+        default="https://openrouter.ai/api/v1",
+        validation_alias=AliasChoices("OPENROUTER_URL", "KGS_OPENROUTER_URL"),
+    )
+    openrouter_api_key: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("OPENROUTER_API_KEY", "KGS_OPENROUTER_API_KEY"),
+    )
+    openrouter_model: str = Field(
+        default="deepseek/deepseek-chat-v3-0324:free",
+        validation_alias=AliasChoices("OPENROUTER_MODEL", "KGS_OPENROUTER_MODEL"),
+    )
+    # Курируемый список моделей для выбора в UI: CSV в env перекрывает дефолт
+    # (DEFAULT_OPENROUTER_MODELS). Задавайте модели, доступные под вашим ключом.
+    openrouter_models: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("KGS_OPENROUTER_MODELS",),
+    )
+    openrouter_timeout_s: float = 120.0
+    # Необязательные заголовки атрибуции OpenRouter.
+    openrouter_referer: Optional[str] = None
+    openrouter_title: Optional[str] = "AutoRefer"
+
     # ── Режимы заглушек (тесты/демо без GPU и без поднятого TSM) ─────────
     # dummy=True → API использует DummyGenerator вместо Transformers (Ф1).
     dummy: bool = Field(

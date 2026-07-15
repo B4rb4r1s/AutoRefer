@@ -27,6 +27,7 @@ import itertools
 import json
 import logging
 from pathlib import Path
+from typing import Optional
 
 from .experiments import aggregate_items, run_experiment
 from .schemas import RunConfig
@@ -38,7 +39,15 @@ logger = logging.getLogger("portal.study")
 FLAG_AXES = ("use_keywords", "use_feedback", "revise")
 FIELD_AXES = ("model", "backend", "t_max", "profile_id")
 THETA_AXES = ("instruction", "fmt", "k", "temperature", "target_words")
-GRID_AXES = FLAG_AXES + FIELD_AXES + ("terms_method",) + THETA_AXES
+# Ось ПАР «бэкенд · модель» (уровень — строка "backend|model"). Нужна потому,
+# что независимые оси model × backend дают невалидные комбинации (локальный
+# ollama с облачным id модели): модель принадлежит своему бэкенду. Уровень
+# задаёт ОБА поля сразу — так сравниваются локальные и облачные технологии
+# (в т.ч. одна модель через разные бэкенды).
+MODEL_BACKEND_AXIS = "model_backend"
+GRID_AXES = (FLAG_AXES + FIELD_AXES + ("terms_method", MODEL_BACKEND_AXIS)
+             + THETA_AXES)
+_MB_SEP = "|"
 
 # Пресеты режима для читаемой метки группы (совпадает с UI/KGS).
 _MODE_PRESETS = {
@@ -48,8 +57,24 @@ _MODE_PRESETS = {
 }
 
 
+def split_model_backend(level: str) -> tuple[Optional[str], str]:
+    """Уровень оси пар: "backend|model" → (backend, model).
+
+    Без разделителя уровень считается моделью бэкенда по умолчанию
+    (backend=None → KGS применит свой дефолтный).
+    """
+    if _MB_SEP in level:
+        backend, model = level.split(_MB_SEP, 1)
+        return (backend.strip() or None), model.strip()
+    return None, level.strip()
+
+
 def _apply_axis(cfg: dict, axis: str, value) -> None:
-    if axis in FLAG_AXES or axis in FIELD_AXES:
+    if axis == MODEL_BACKEND_AXIS:
+        backend, model = split_model_backend(str(value))
+        cfg["backend"] = backend
+        cfg["model"] = model
+    elif axis in FLAG_AXES or axis in FIELD_AXES:
         cfg[axis] = value
     elif axis == "terms_method":
         cfg.setdefault("terms", {})
@@ -209,7 +234,13 @@ def iter_study_items(db, study_id: int):
 
 
 def study_summary(db, study_id: int) -> dict:
-    """Сводка исследования: агрегаты по группам модель × режим (§9)."""
+    """Сводка исследования: агрегаты по группам бэкенд × модель × режим (§9).
+
+    Бэкенд входит в ключ группы намеренно: одна и та же модель, поданная
+    локально (ollama/transformers) и через облако (openrouter), — РАЗНЫЕ
+    технологии с разными числами Q; без бэкенда в ключе их строки слились бы
+    и сравнение локального с облачным стало бы ложным.
+    """
     groups: dict[tuple, dict] = {}
     items_total = items_done = 0
 
@@ -221,7 +252,8 @@ def study_summary(db, study_id: int) -> dict:
         cfg = item.get("config") or {}
         r = item.get("result") or {}
         model = cfg.get("model") or r.get("model") or "—"
-        key = (model, mode_label(cfg))
+        backend = cfg.get("backend") or r.get("backend") or "—"
+        key = (backend, model, mode_label(cfg))
         g = groups.setdefault(key, {
             "q": [], "iters": [], "early": 0, "n": 0,
             "classes": {}, "z": {"lex": [], "sem": [], "comp": []}})
@@ -241,10 +273,10 @@ def study_summary(db, study_id: int) -> dict:
                 g["z"][axis].append(z[axis])
 
     rows = []
-    for (model, mode), g in sorted(groups.items()):
+    for (backend, model, mode), g in sorted(groups.items()):
         n = g["n"]
         rows.append({
-            "model": model, "mode": mode, "n": n,
+            "backend": backend, "model": model, "mode": mode, "n": n,
             "mean_q": _mean(g["q"]),
             "share_c1": round(g["classes"].get("c1", 0) / n, 4) if n else None,
             "mean_z_lex": _mean(g["z"]["lex"]),

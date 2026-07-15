@@ -4,6 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const RUNNING = new Set(["pending", "running"]);
 const SUMMARY_COLS = [
+  ["backend", "Бэкенд"],
   ["model", "Модель"], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
   ["share_c1", "доля c1"], ["mean_z_lex", "z̄ lex"], ["mean_z_sem", "z̄ sem"],
   ["mean_z_comp", "z̄ comp"], ["mean_iterations", "итер.̄"],
@@ -30,7 +31,7 @@ async function init() {
   // Живой пересчёт размера сетки при любой правке осей.
   document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods").forEach(
     (b) => b.addEventListener("change", updateGridSize));
-  for (const id of ["ax-use_keywords", "ax-use_feedback", "ax-revise",
+  for (const id of ["base-backend", "ax-use_keywords", "ax-use_feedback", "ax-revise",
     "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
     "ax-target_words"]) {
     $(id).addEventListener("input", updateGridSize);
@@ -59,9 +60,7 @@ async function loadReference() {
     fillChecks($("ax-profiles"), profiles.map((p) => p.profile_id));
   } catch (e) { $("base-profile").replaceChildren(el("option", { text: "(TSM недоступен)" })); }
   try {
-    const models = await api("/api/kgs/models");
-    // {default, models:[{id, loaded, backend}]} — оси перебора по id модели.
-    fillChecks($("ax-models"), (models.models || []).map((m) => m.id));
+    await loadModelBackendPairs();
     const reg = await api("/api/kgs/registries");
     fillSelect($("ax-instruction"), reg.instructions || []);
     fillSelect($("ax-fmt"), reg.formats || []);
@@ -70,6 +69,39 @@ async function loadReference() {
     const methods = await api("/api/kwe/methods");
     fillChecks($("ax-methods"), (methods.methods || []).map((m) => m.name));
   } catch (e) { /* KWE недоступен */ }
+}
+
+// Модели каждого бэкенда → чекбоксы уровней оси «бэкенд · модель».
+// Значение чекбокса — "backend|model": уровень задаёт оба поля разом, поэтому
+// невалидных пар (локальный бэкенд + облачный id) в сетке не возникает.
+async function loadModelBackendPairs() {
+  const box = $("ax-models");
+  let backends = [];
+  try {
+    const deps = await api("/api/kgs/deps");
+    backends = deps.backends || [];
+  } catch (e) { /* нет /deps — спросим бэкенд по умолчанию */ }
+  if (!backends.length) backends = [""];   // "" → бэкенд сервиса по умолчанию
+
+  const groups = [];
+  for (const b of backends) {
+    const q = b ? "?backend=" + encodeURIComponent(b) : "";
+    try {
+      const d = await api("/api/kgs/models" + q);
+      const ids = (d.models || []).map((m) => m.id);
+      if (ids.length) groups.push({ backend: b || (d.default_backend || ""), ids });
+    } catch (e) { /* бэкенд недоступен — пропускаем группу */ }
+  }
+
+  box.replaceChildren(...groups.map((g) => el("div", { style: "margin-bottom:.4rem" }, [
+    el("span", { class: "muted", style: "font-size:.8rem",
+                 text: (g.backend || "по умолчанию") + ": " }),
+    el("span", { class: "terms" }, g.ids.map((id) =>
+      el("label", { style: "display:inline-flex; gap:.3rem; align-items:center" }, [
+        el("input", { type: "checkbox", value: g.backend + "|" + id,
+                      "data-check": "1", onchange: updateGridSize }),
+        document.createTextNode(id)]))),
+  ])));
 }
 
 function fillSelect(sel, values) {
@@ -105,6 +137,10 @@ const MODE_SELECTS = [["ax-use_keywords", "use_keywords"],
 function collectModeBase() {
   const base = {};
   for (const [id, axis] of MODE_SELECTS) base[axis] = ($(id).value === "on");
+  // Базовый бэкенд: применяется, когда ось «бэкенд · модель» не задана
+  // (иначе уровень оси перекрывает и бэкенд, и модель).
+  const backend = $("base-backend") && $("base-backend").value;
+  if (backend) base.backend = backend;
   return base;   // off/vary → false; при vary значение перекрывается осью
 }
 
@@ -113,8 +149,9 @@ function collectDesign() {
   for (const [id, axis] of MODE_SELECTS) {
     if ($(id).value === "vary") design[axis] = [false, true];
   }
-  const models = checkedValues($("ax-models"));
-  if (models.length) design.model = models;
+  // Уровни "backend|model" — ось пар (задаёт backend и model разом).
+  const pairs = checkedValues($("ax-models"));
+  if (pairs.length) design.model_backend = pairs;
   const profiles = checkedValues($("ax-profiles"));
   if (profiles.length) design.profile_id = profiles;
   const methods = checkedValues($("ax-methods"));
