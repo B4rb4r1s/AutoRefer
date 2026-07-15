@@ -61,6 +61,7 @@ if DSN is not None:
     from src.api import app  # noqa: E402
     from src.config import settings  # noqa: E402
     from src.db import PortalDB  # noqa: E402
+    from src.results import STUDY_COLUMNS  # noqa: E402
 
 _ORIG_DSN: str | None = None
 
@@ -251,7 +252,9 @@ def test_study_end_to_end():
         # Сводная таблица CSV.
         csv_resp = client.get(f"/api/studies/{study_id}/export.csv")
         assert csv_resp.status_code == 200
-        assert csv_resp.text.startswith("model,mode,n,mean_q")
+        # Заголовок сводки — из STUDY_COLUMNS (бэкенд входит в ключ группы:
+        # одна модель локально и через облако — разные технологии).
+        assert csv_resp.text.startswith(",".join(STUDY_COLUMNS))
 
         # Возобновление идемпотентно: элементов не прибавилось.
         before = study["result"]["items_done"]

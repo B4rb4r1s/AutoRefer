@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Optional
 
 from .experiments import aggregate_items, run_experiment
+from .results import study_experiments_dir
 from .schemas import RunConfig
 
 logger = logging.getLogger("portal.study")
@@ -198,7 +199,9 @@ def run_study(db, kwe, kgs, study_id: int, base_dict: dict, factors: dict,
                     continue                    # уже посчитана (идемпотентность)
                 exp_id = exp["id"] if exp else db.create_run(
                     "experiment", cfg, parent_id=study_id)
-                run_experiment(db, kwe, kgs, exp_id, cfg, pub_ids, results_dir,
+                # CSV конфигурации — внутрь каталога исследования, а не вперемешку.
+                run_experiment(db, kwe, kgs, exp_id, cfg, pub_ids,
+                               study_experiments_dir(results_dir, study_id),
                                skip_existing=True)
             except Exception:                          # noqa: BLE001
                 # Одна конфигурация не должна ронять весь перебор: помечаем её

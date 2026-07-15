@@ -143,6 +143,54 @@ def test_mode_label_presets():
     assert mode_label({"use_keywords": False, "use_feedback": False, "revise": False}) == "E1"
 
 
+def test_study_layout_and_extra_tables():
+    """Раскладка (У2): CSV конфигураций — внутри каталога исследования,
+    рядом — items.csv (длинная таблица) и configs.csv (манифест)."""
+    db = _db_with_corpus(2)
+    factors = {"use_feedback": [False, True]}      # 2 конфигурации × 2 документа
+    study_id = db.create_run("study", {"design": factors})
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        run_study(db, RecordingKWE(), RecordingKGS(), study_id,
+                  _base().model_dump(), factors, [700, 701], root)
+
+        sdir = root / f"study_{study_id}"
+        # Эксперименты — внутри исследования, а не в корне results/.
+        exp_files = sorted((sdir / "experiments").glob("experiment_*.csv"))
+        assert len(exp_files) == 2, [p.name for p in exp_files]
+        assert not list(root.glob("experiment_*.csv")), "в корне ничего не должно быть"
+
+        # items.csv: заголовок + 4 строки (2 конфигурации × 2 документа).
+        items = (sdir / "items.csv").read_text(encoding="utf-8").strip().splitlines()
+        assert len(items) == 5, items[:2]
+        assert items[0].startswith("study_id,experiment_id,config_sig,backend,model,mode")
+        assert "E4" in items[1] or "E4" in items[3]      # режим виден в строке
+
+        # configs.csv: манифест конфигурация → файл эксперимента.
+        configs = (sdir / "configs.csv").read_text(encoding="utf-8").strip().splitlines()
+        assert len(configs) == 3, configs
+        assert configs[0].startswith("experiment_id,config_sig,status")
+        assert "experiments/experiment_" in configs[1]
+        # Ссылка манифеста ведёт на реально существующий файл.
+        ref = configs[1].split(",")[-1]
+        assert (sdir / ref).exists(), ref
+
+
+def test_standalone_experiment_goes_to_experiments_dir():
+    """Одиночный эксперимент (не из исследования) — в results/experiments/."""
+    from src.experiments import run_experiment
+    from src.results import experiments_dir
+
+    db = _db_with_corpus(1)
+    exp_id = db.create_run("experiment", _base().model_dump())
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        run_experiment(db, RecordingKWE(), RecordingKGS(), exp_id,
+                       _base().model_dump(), [700], experiments_dir(root))
+        assert (root / "experiments" / f"experiment_{exp_id}.csv").exists()
+        assert not list(root.glob("experiment_*.csv"))
+
+
 def test_run_study_full_grid():
     db = _db_with_corpus(2)
     kwe, kgs = RecordingKWE(), RecordingKGS()

@@ -49,9 +49,12 @@ def resolve_selection(db, selection: CorpusSelection) -> list[int]:
 
 
 def run_experiment(db, kwe, kgs, experiment_id: int, config_dict: dict,
-                   pub_ids: list[int], results_dir: Path,
+                   pub_ids: list[int], out_dir: Path,
                    skip_existing: bool = False) -> None:
     """Прогнать эксперимент над выборкой, ведя прогресс/итог в БД + CSV.
+
+    ``out_dir`` — куда класть CSV; выбирает вызывающий: исследование передаёт
+    свой ``study_<id>/experiments/``, одиночный запуск — ``results/experiments/``.
 
     ``skip_existing`` (для возобновления, §9): документы, у которых уже есть
     успешный элемент под этим экспериментом, пропускаются — прерванный
@@ -94,11 +97,11 @@ def run_experiment(db, kwe, kgs, experiment_id: int, config_dict: dict,
         logger.exception("Эксперимент %d: сбой цикла", experiment_id)
         error = f"{type(exc).__name__}: {exc}"
     finally:
-        _finalize_experiment(db, experiment_id, total, processed, results_dir, error)
+        _finalize_experiment(db, experiment_id, total, processed, out_dir, error)
 
 
 def _finalize_experiment(db, experiment_id: int, total: int, processed: int,
-                         results_dir: Path, error: str | None) -> None:
+                         out_dir: Path, error: str | None) -> None:
     """Зафиксировать итог и записать CSV — при любом исходе (успех/сбой/отмена).
 
     Каждый шаг обособлен: недоступность БД не должна помешать записать файл, а
@@ -110,7 +113,7 @@ def _finalize_experiment(db, experiment_id: int, total: int, processed: int,
     except Exception as exc:                           # noqa: BLE001
         logger.warning("Эксперимент %d: агрегаты не собраны: %s", experiment_id, exc)
     try:
-        summary["csv"] = str(write_experiment_csv(db, experiment_id, results_dir))
+        summary["csv"] = str(write_experiment_csv(db, experiment_id, out_dir))
     except Exception as exc:                           # noqa: BLE001
         logger.warning("Эксперимент %d: CSV не записан: %s", experiment_id, exc)
 

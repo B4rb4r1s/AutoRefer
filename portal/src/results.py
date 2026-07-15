@@ -1,9 +1,25 @@
-"""results.py — выгрузка результатов эксперимента в CSV (бриф §8).
+"""results.py — выгрузка результатов в CSV и сводные таблицы (бриф §8, §9).
 
-Per-document итог (класс, Q, z по осям, тайминги) — простой переносимый CSV в
-``results/`` (дружит и с БД, и с любой машиной; для диссертации). Строки берутся
-из ``portal_runs`` (элементы эксперимента), поэтому CSV регенерируется из БД в
-любой момент — даже после перезапуска портала.
+Per-document итог (класс, Q, z по осям, тайминги) — простой переносимый CSV
+(дружит и с БД, и с любой машиной; для диссертации). Все файлы — производные
+от ``portal_runs``, поэтому регенерируются из БД в любой момент: после сбоя их
+не нужно пересчитывать (`POST /api/studies/{id}/tables`).
+
+Раскладка ``results/``::
+
+    results/
+      experiments/                     одиночные эксперименты (из консоли)
+        experiment_<id>.csv
+      study_<id>/                      исследование (факторный перебор §9)
+        summary.csv|md|tex|json        агрегаты бэкенд×модель×режим
+        items.csv                      ВСЕ документы ВСЕХ конфигураций (long format)
+        configs.csv                    манифест: конфигурация → файл эксперимента
+        experiments/
+          experiment_<id>.csv          детализация по конфигурации
+
+`items.csv` — главная таблица для анализа Главы 4: колонки конфигурации рядом с
+результатом каждого документа, поэтому любая группировка делается одной строкой
+в pandas, без склейки десятков файлов.
 """
 
 from __future__ import annotations
@@ -12,6 +28,21 @@ import csv
 import io
 import json
 from pathlib import Path
+
+
+# ── Раскладка каталогов ──────────────────────────────────────────────────
+def experiments_dir(results_dir: Path) -> Path:
+    """Каталог одиночных экспериментов (запущенных не из исследования)."""
+    return Path(results_dir) / "experiments"
+
+
+def study_dir(results_dir: Path, study_id: int) -> Path:
+    return Path(results_dir) / f"study_{study_id}"
+
+
+def study_experiments_dir(results_dir: Path, study_id: int) -> Path:
+    """Эксперименты исследования лежат внутри его каталога, а не вперемешку."""
+    return study_dir(results_dir, study_id) / "experiments"
 
 CSV_COLUMNS = [
     "run_id", "publication_id", "status", "class", "q",
@@ -65,11 +96,15 @@ def experiment_csv(db, experiment_id: int) -> str:
     return rows_to_csv(build_rows(db, experiment_id))
 
 
-def write_experiment_csv(db, experiment_id: int, results_dir: Path) -> Path:
-    """Записать CSV в results/ и вернуть путь."""
-    results_dir = Path(results_dir)
-    results_dir.mkdir(parents=True, exist_ok=True)
-    path = results_dir / f"experiment_{experiment_id}.csv"
+def write_experiment_csv(db, experiment_id: int, out_dir: Path) -> Path:
+    """Записать CSV эксперимента в ЗАДАННЫЙ каталог и вернуть путь.
+
+    Каталог выбирает вызывающий: исследование кладёт свои эксперименты в
+    ``study_<id>/experiments/``, одиночный прогон — в ``results/experiments/``.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"experiment_{experiment_id}.csv"
     path.write_text(experiment_csv(db, experiment_id), encoding="utf-8")
     return path
 
@@ -126,8 +161,139 @@ def study_rows_to_latex(rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ── Плоские колонки конфигурации (для items.csv / configs.csv) ───────────
+# Импорты study отложены внутрь функций: цепочка модулей замкнута
+# (results ← experiments ← study ← results), на уровне модуля был бы цикл.
+
+CONFIG_COLUMNS = [
+    "backend", "model", "mode", "use_keywords", "use_feedback", "revise",
+    "t_max", "profile_id", "terms_method", "top_k",
+    "instruction", "fmt", "k", "temperature", "target_words",
+]
+
+
+def config_columns(cfg: dict) -> dict:
+    """RunConfig → плоские колонки: провенанс рядом с результатом документа."""
+    from .study import mode_label
+
+    theta = cfg.get("theta0") or {}
+    terms = cfg.get("terms") or {}
+    return {
+        "backend": cfg.get("backend"),
+        "model": cfg.get("model"),
+        "mode": mode_label(cfg),
+        "use_keywords": cfg.get("use_keywords"),
+        "use_feedback": cfg.get("use_feedback"),
+        "revise": cfg.get("revise"),
+        "t_max": cfg.get("t_max"),
+        "profile_id": cfg.get("profile_id"),
+        "terms_method": terms.get("method"),
+        "top_k": terms.get("top_k"),
+        "instruction": theta.get("instruction"),
+        "fmt": theta.get("fmt"),
+        "k": theta.get("k"),
+        "temperature": theta.get("temperature"),
+        "target_words": theta.get("target_words"),
+    }
+
+
+ITEM_COLUMNS = (
+    ["study_id", "experiment_id", "config_sig"] + CONFIG_COLUMNS +
+    ["run_id", "publication_id", "status", "class", "q",
+     "z_lex", "z_sem", "z_comp", "iterations", "stop_reason", "reached_target",
+     "abstract_id", "n_keywords", "extract_s", "generate_s", "total_s", "error"]
+)
+
+
+def study_item_rows(db, study_id: int) -> list[dict]:
+    """Длинная таблица: строка = (конфигурация × документ) исследования.
+
+    Конфигурацию берём из самого элемента — она сохраняется в нём при создании
+    (провенанс §9), поэтому join с экспериментом не нужен.
+    """
+    from .study import config_signature, iter_study_items
+
+    rows = []
+    for item in iter_study_items(db, study_id):
+        cfg = item.get("config") or {}
+        r = item.get("result") or {}
+        z = r.get("z") or {}
+        t = r.get("timings") or {}
+        rows.append({
+            "study_id": study_id,
+            "experiment_id": item["parent_id"],
+            "config_sig": config_signature(cfg),
+            **config_columns(cfg),
+            "run_id": item["id"],
+            "publication_id": item["publication_id"],
+            "status": item["status"],
+            "class": r.get("class"),
+            "q": r.get("q"),
+            "z_lex": z.get("lex"),
+            "z_sem": z.get("sem"),
+            "z_comp": z.get("comp"),
+            "iterations": r.get("iterations"),
+            "stop_reason": r.get("stop_reason"),
+            "reached_target": r.get("reached_target"),
+            "abstract_id": r.get("abstract_id"),
+            "n_keywords": len(r.get("keywords") or []),
+            "extract_s": t.get("extract_s"),
+            "generate_s": t.get("generate_s"),
+            "total_s": t.get("total_s"),
+            "error": item.get("error"),
+        })
+    rows.sort(key=lambda x: (x["experiment_id"] or 0, x["run_id"]))
+    return rows
+
+
+CONFIGS_MANIFEST_COLUMNS = (
+    ["experiment_id", "config_sig", "status"] + CONFIG_COLUMNS +
+    ["n", "failed", "mean_q", "share_c1", "csv"]
+)
+
+
+def study_config_rows(db, study_id: int) -> list[dict]:
+    """Манифест конфигураций: какой файл эксперимента какому набору отвечает."""
+    from .study import config_signature
+
+    _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
+    rows = []
+    for exp in sorted(exps, key=lambda e: e["id"]):
+        cfg = exp.get("config") or {}
+        res = exp.get("result") or {}
+        rows.append({
+            "experiment_id": exp["id"],
+            "config_sig": config_signature(cfg),
+            "status": exp["status"],
+            **config_columns(cfg),
+            "n": res.get("count"),
+            "failed": res.get("failed"),
+            "mean_q": res.get("mean_q"),
+            "share_c1": res.get("share_c1"),
+            "csv": f"experiments/experiment_{exp['id']}.csv",
+        })
+    return rows
+
+
+def _rows_to_csv(rows: list[dict], columns: list[str]) -> str:
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: _cell(row.get(k)) for k in columns})
+    return buf.getvalue()
+
+
+def study_items_csv(db, study_id: int) -> str:
+    return _rows_to_csv(study_item_rows(db, study_id), ITEM_COLUMNS)
+
+
+def study_configs_csv(db, study_id: int) -> str:
+    return _rows_to_csv(study_config_rows(db, study_id), CONFIGS_MANIFEST_COLUMNS)
+
+
 def write_study_tables(db, study_id: int, results_dir: Path) -> dict:
-    """Сводка модель × режим → CSV/Markdown/LaTeX + summary.json в results/.
+    """Все сводки исследования на диск: summary.* + items.csv + configs.csv.
 
     Импорт study отложен внутрь функции: results ↔ study используют друг друга
     (study зовёт запись таблиц, results читает сводку study).
@@ -136,7 +302,7 @@ def write_study_tables(db, study_id: int, results_dir: Path) -> dict:
 
     summary = study_summary(db, study_id)
     rows = summary["rows"]
-    out_dir = Path(results_dir) / f"study_{study_id}"
+    out_dir = study_dir(results_dir, study_id)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     paths = {
@@ -144,10 +310,14 @@ def write_study_tables(db, study_id: int, results_dir: Path) -> dict:
         "markdown": out_dir / "summary.md",
         "latex": out_dir / "summary.tex",
         "json": out_dir / "summary.json",
+        "items": out_dir / "items.csv",
+        "configs": out_dir / "configs.csv",
     }
     paths["csv"].write_text(study_rows_to_csv(rows), encoding="utf-8")
     paths["markdown"].write_text(study_rows_to_markdown(rows), encoding="utf-8")
     paths["latex"].write_text(study_rows_to_latex(rows), encoding="utf-8")
     paths["json"].write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    paths["items"].write_text(study_items_csv(db, study_id), encoding="utf-8")
+    paths["configs"].write_text(study_configs_csv(db, study_id), encoding="utf-8")
     return paths

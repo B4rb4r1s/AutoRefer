@@ -20,6 +20,7 @@ from .config import settings
 from .db import PortalDB
 from .experiments import run_experiment
 from .orchestrator import execute_run
+from .results import experiments_dir
 from .schemas import RunRequest
 from .study import run_study
 
@@ -57,7 +58,7 @@ def run_experiment_task(experiment_id: int, config_dict: dict,
         return
     try:
         run_experiment(db, _kwe_client, _kgs_client, experiment_id,
-                       config_dict, pub_ids, settings.results_dir)
+                       config_dict, pub_ids, experiments_dir(settings.results_dir))
     except Exception:                                  # noqa: BLE001
         logger.exception("Эксперимент %d: задача упала", experiment_id)
     finally:
