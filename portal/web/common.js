@@ -195,6 +195,27 @@ function kvItem(label, value) {
     value && value.nodeType ? value : document.createTextNode(value ?? "—")]);
 }
 
+// Строка-подпись итерации: z-отклонения по осям, параметры θ, тайминги.
+function iterationMeta(rec) {
+  const z = rec.z || {};
+  const t = rec.theta || {};
+  const zLine = "z: лекс " + fmtNum(z.lex, 2) + " · сем " + fmtNum(z.sem, 2)
+    + " · сжат " + fmtNum(z.comp, 2);
+  const theta = [
+    t.instruction && "ι=" + t.instruction,
+    t.fmt && "f=" + t.fmt,
+    t.k != null && "k=" + t.k,
+    t.temperature != null && "τ=" + t.temperature,
+    t.target_words != null && "s=" + t.target_words,
+  ].filter(Boolean).join(", ");
+  const timings = (rec.gen_seconds != null || rec.diag_seconds != null)
+    ? `ген ${fmtNum(rec.gen_seconds, 2)}с / диаг ${fmtNum(rec.diag_seconds, 2)}с`
+    : "";
+  const parts = [zLine, theta && "θ: " + theta, timings].filter(Boolean);
+  return el("div", { class: "muted",
+    style: "font-size:.82rem; margin-bottom:.3rem" }, parts.join("   ·   "));
+}
+
 function trajectoryTable(traj, file, bestIteration) {
   const head = el("tr", {}, ["", "#", "класс", "Q", "действие", "сек", ""].map((h) =>
     el("th", { text: h })));
@@ -203,10 +224,12 @@ function trajectoryTable(traj, file, bestIteration) {
     const hasText = !!(rec.summary_text && rec.summary_text.trim());
     const isBest = bestIteration != null && rec.iteration === bestIteration;
 
-    // Скрытая строка-раскрытие с текстом итерации (в т.ч. неудачной).
+    // Скрытая строка-раскрытие: z-отклонения, параметры θ, тайминги и текст
+    // итерации (в т.ч. неудачной).
     const detail = el("tr", { hidden: true }, el("td", { colspan: "7" },
-      el("div", { class: "summary-text",
-        text: rec.summary_text || "(пустой ответ на этой итерации)" })));
+      [iterationMeta(rec),
+       el("div", { class: "summary-text",
+         text: rec.summary_text || "(пустой ответ на этой итерации)" })]));
     const caret = el("td", { class: "muted", text: hasText ? "▶" : "" });
     const row = el("tr", {
       class: hasText ? "clickable" : "",

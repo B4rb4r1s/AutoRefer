@@ -24,6 +24,7 @@ venv/
 .obsidian/
 .agents/
 .claude/
+.env.example
 data/load_*_progress.json
 __pycache__/
 *.pyc

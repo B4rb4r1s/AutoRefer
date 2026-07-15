@@ -5,6 +5,9 @@ pydantic==2.5.0
 pydantic-settings==2.1.0
 psycopg
 psycopg-binary
+flask
+graphviz
+matplotlib
 
 
 # NLP libraries

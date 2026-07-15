@@ -44,11 +44,17 @@
       <button type="button" id="reload-ref" style="font-size:.8rem; font-weight:normal">🔄 Обновить справочники</button></h3>
     <div class="grid">
       <label><span>Режим — ключевые слова</span><select id="ax-use_keywords" class="axis-flag">
-        <option value="">не варьировать</option><option value="both">оба (нет/да)</option></select></label>
+        <option value="off">выключить</option>
+        <option value="on" selected>включить</option>
+        <option value="vary">варьировать (нет/да)</option></select></label>
       <label><span>Режим — итерационная</span><select id="ax-use_feedback" class="axis-flag">
-        <option value="">не варьировать</option><option value="both">оба (нет/да)</option></select></label>
+        <option value="off">выключить</option>
+        <option value="on" selected>включить</option>
+        <option value="vary">варьировать (нет/да)</option></select></label>
       <label><span>Режим — ревизия</span><select id="ax-revise" class="axis-flag">
-        <option value="">не варьировать</option><option value="both">оба (нет/да)</option></select></label>
+        <option value="off" selected>выключить</option>
+        <option value="on">включить</option>
+        <option value="vary">варьировать (нет/да)</option></select></label>
       <label><span>T_max (через запятую)</span><input type="text" id="ax-t_max" placeholder="напр. 3,5,8"></label>
     </div>
 

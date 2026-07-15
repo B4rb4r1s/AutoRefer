@@ -96,12 +96,22 @@ function multiVals(id) {
 }
 
 // ── Сбор дизайна ──────────────────────────────────────────────────────
+// Каждый мод-селект: off → зафиксировать false, on → true (в base), vary →
+// ось [false, true]. Фиксированные значения кладём в base ЯВНО, а не полагаемся
+// на дефолты RunConfig.
+const MODE_SELECTS = [["ax-use_keywords", "use_keywords"],
+  ["ax-use_feedback", "use_feedback"], ["ax-revise", "revise"]];
+
+function collectModeBase() {
+  const base = {};
+  for (const [id, axis] of MODE_SELECTS) base[axis] = ($(id).value === "on");
+  return base;   // off/vary → false; при vary значение перекрывается осью
+}
+
 function collectDesign() {
   const design = {};
-  const both = (id) => $(id).value === "both" ? [false, true] : null;
-  for (const [id, axis] of [["ax-use_keywords", "use_keywords"],
-    ["ax-use_feedback", "use_feedback"], ["ax-revise", "revise"]]) {
-    const v = both(id); if (v) design[axis] = v;
+  for (const [id, axis] of MODE_SELECTS) {
+    if ($(id).value === "vary") design[axis] = [false, true];
   }
   const models = checkedValues($("ax-models"));
   if (models.length) design.model = models;
@@ -129,7 +139,7 @@ function updateGridSize() {
   clearTimeout(gridTimer);
   gridTimer = setTimeout(async () => {
     const body = {
-      base: { profile_id: $("base-profile").value || "preview" },
+      base: { profile_id: $("base-profile").value || "preview", ...collectModeBase() },
       design: collectDesign(), selection: {},
     };
     try {
@@ -146,7 +156,7 @@ async function startStudy() {
   const profile = $("base-profile").value;
   if (!profile) { $("msg").textContent = "нужен базовый профиль TSM"; return; }
   const body = {
-    base: { profile_id: profile },
+    base: { profile_id: profile, ...collectModeBase() },
     design: collectDesign(),
     selection: { source: $("f-source").value || null, tag: $("f-tag").value || null,
       limit: parseInt($("f-limit").value, 10) || null },

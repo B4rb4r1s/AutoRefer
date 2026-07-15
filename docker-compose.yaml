@@ -56,6 +56,8 @@ services:
     volumes:
       - ./modules/KWE:/app            # код + MODELS (Stanza/corpus_stats/fastText)
       - ./data:/app/data              # общий слой БД (для /batch, /evaluation)
+    deploy:
+      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8008/health || exit 1"]
       interval: 30s
@@ -64,8 +66,6 @@ services:
       start_period: 90s               # первая инициализация Stanza долгая
     networks: [autorefer-net]
     # GPU (опц., ускоряет Stanza): раскомментировать на машине с nvidia-toolkit.
-    deploy:
-      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
 
   # ── KGS: итерационное реферирование локальной LLM (порт 8010) ────────
   # KGS зовёт TSM /diagnose внутри цикла; термины K получает от портала.
@@ -85,6 +85,11 @@ services:
       OLLAMA_URL: http://ollama:11434
       KGS_OLLAMA_MODEL: "${KGS_OLLAMA_MODEL:-qwen2.5:7b-instruct}"
       KGS_MODEL_NAME: "${KGS_MODEL_NAME:-Qwen/Qwen2.5-7B-Instruct}"
+      # Облачный бэкенд (KGS_BACKEND=openrouter): ключ — СТРОГО из окружения
+      # (.env, вне VCS), в образ не вшивается; модели — курируемый CSV.
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      OPENROUTER_MODEL: "${OPENROUTER_MODEL:-deepseek/deepseek-chat-v3-0324:free}"
+      KGS_OPENROUTER_MODELS: "${KGS_OPENROUTER_MODELS:-}"
       TSM_URL: http://tsm:8020
       DB_DSN: *db_dsn                                # запись r* строго по DSN
       KGS_DUMMY: "${KGS_DUMMY:-false}"
@@ -93,6 +98,8 @@ services:
       - "8010:8010"
     volumes:
       - ./modules/KGS/runs:/app/runs                 # JSON-экспорт траекторий H
+    deploy:
+      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     depends_on:
       db: {condition: service_healthy}
       ollama: {condition: service_started}
@@ -107,10 +114,11 @@ services:
       - "22434:11434"
     volumes:
       - ./modules/KGS/ollama_models:/root/.ollama    # кэш весов (persist, вне VCS)
-    networks: [autorefer-net]
     # GPU для приемлемой скорости LLM: раскомментировать на машине с nvidia.
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
+    networks: [autorefer-net]
+    restart: unless-stopped
 
   # ── TSM: диагностическая оценка и калибровка (API 8020) ──────────────
   tsm:
@@ -125,18 +133,18 @@ services:
         TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
     environment:
       DB_DSN: *db_dsn
-      BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"    # cuda — на сервере с GPU
+      BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"    # cuda — на сервере с GPU / cpu
       TSM_ENCODER: "${TSM_ENCODER:-ai-forever/ruRoberta-large}"
     ports:
       - "8020:8020"
     volumes:
       - ./modules/TSM/profiles:/app/profiles         # профили калибровки (persist)
-    depends_on:
-      db: {condition: service_healthy}
-    networks: [autorefer-net]
     # GPU (опц., ускоряет BERTScore): + BERTSCORE_DEVICE=cuda.
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [autorefer-net]
 
   # Дашборд TSM (Dash + Plotly) — визуализация диагностики и рисунки Главы 4.
   tsm-dashboard:
@@ -151,6 +159,8 @@ services:
       - "8050:8050"
     volumes:
       - ./modules/TSM/profiles:/app/profiles
+    deploy:
+      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     depends_on:
       tsm: {condition: service_started}
       db: {condition: service_healthy}
@@ -177,7 +187,7 @@ services:
       - ./portal/results:/app/portal/results         # CSV/таблицы экспериментов и исследований
     depends_on:
       db: {condition: service_healthy}
-      kwe: {condition: service_started}
+      # kwe: {condition: service_started}
       kgs: {condition: service_started}
       tsm: {condition: service_started}
     networks: [autorefer-net]
@@ -190,22 +200,49 @@ services:
       context: ./modules/KWE
       dockerfile: Dockerfile
     ports:
-      - "8030:8030"
+      - "8009:8009"
     volumes:
-      - ./modules/KWE/src:/app/src
-      - ./modules/KWE/web:/app/web
+      - ./modules/KWE:/app
       - ./data:/app/data
+      # - ./modules/KWE/web:/app/web
+      # - ./modules/KWE/results:/app/results
     environment:
       DB_DSN: *db_dsn
       LOG_LEVEL: INFO
       MODEL_DIR: /app/MODELS
-    command: ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8030"]
+    deploy:
+      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
+    command: ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8009"]
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8030/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8009/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 60s
+    networks: [autorefer-net]
+
+  dep-trees:
+    image: autorefer-kwe
+    container_name: autorefer-dep-trees
+    build:
+      context: ./modules/KWE
+      dockerfile: Dockerfile
+    ports:
+      - "8900:5000"
+    volumes:
+      - ./modules/DepTrees:/app
+    command: ["python", "app.py"]
+    networks: [autorefer-net]
+
+  analysis:
+    image: autorefer-tsm
+    container_name: autorefer-analysis
+    volumes:
+      - .:/app
+    deploy:
+      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
+    command: tail -F anything
+    networks: [autorefer-net]
 
 
 networks:
