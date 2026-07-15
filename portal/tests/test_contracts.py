@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -60,7 +61,8 @@ def test_health():
     data = resp.json()
     assert data["status"] == "ok"
     assert data["db"] == "not_configured"
-    assert data["version"] and "phase" in data["version"]
+    # Версия задана и осмысленна: «<major>.<minor>.<patch>-<метка>».
+    assert re.fullmatch(r"\d+\.\d+\.\d+-\w+", data["version"]), data["version"]
 
 
 def test_openapi_paths():
@@ -222,10 +224,14 @@ def test_pages_and_assets_served():
     assert studies.status_code == 200
     assert "Факторный перебор" in studies.text
 
+    data = client.get("/data")
+    assert data.status_code == 200
+    assert "Обзор базы данных" in data.text
+
     for asset in ("/static/styles.css", "/static/common.js",
                   "/static/run.js", "/static/history.js",
                   "/static/experiments.js", "/static/calibration.js",
-                  "/static/studies.js"):
+                  "/static/studies.js", "/static/data.js"):
         resp = client.get(asset)
         assert resp.status_code == 200, f"{asset}: {resp.status_code}"
         # no-cache — чтобы после пересборки образа бралась свежая версия ассета.

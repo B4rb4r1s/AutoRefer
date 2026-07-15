@@ -283,6 +283,256 @@ class PortalDB(Database):
             )
             return total, cur.fetchall()
 
+    # ── Обзор и уборка данных (страница «Данные») ────────────────────────
+    # ВАЖНО: ограничения удаления зашиты в САМ SQL (`source = 'portal'`,
+    # `abstract_type = 'machine'`), а не только в слое API. Исследовательский
+    # корпус и авторские рефераты недостижимы для удаления через портал даже
+    # при ошибке вызывающего кода.
+
+    @_resilient
+    def overview(self) -> dict:
+        """Счётчики по таблицам общей БД (для страницы «Данные»)."""
+        def grouped(sql: str) -> dict:
+            cur.execute(sql)
+            return {(r["key"] if r["key"] is not None else "—"): r["cnt"]
+                    for r in cur.fetchall()}
+
+        with self.cursor(commit=False) as cur:
+            runs = {}
+            cur.execute("SELECT kind, status, count(*) AS cnt FROM portal_runs "
+                        "GROUP BY kind, status ORDER BY kind, status")
+            for row in cur.fetchall():
+                runs.setdefault(row["kind"], {})[row["status"]] = row["cnt"]
+            return {
+                "runs": runs,
+                "publications": grouped(
+                    "SELECT source AS key, count(*) AS cnt FROM publications "
+                    "GROUP BY source ORDER BY source"),
+                "abstracts": grouped(
+                    "SELECT abstract_type AS key, count(*) AS cnt FROM abstracts "
+                    "GROUP BY abstract_type ORDER BY abstract_type"),
+                "metrics": grouped(
+                    "SELECT comparison_type AS key, count(*) AS cnt "
+                    "FROM similarity_metrics GROUP BY comparison_type"),
+                "keywords": grouped(
+                    "SELECT source AS key, count(*) AS cnt FROM publication_keywords "
+                    "GROUP BY source"),
+            }
+
+    @_resilient
+    def collect_run_tree(self, run_ids: list[int]) -> list[dict]:
+        """Выбранные прогоны ВМЕСТЕ с потомками (study → experiment → item).
+
+        Удаление каскадное (parent_id ON DELETE CASCADE), поэтому предпросмотр
+        обязан показывать полное дерево — иначе оператор не увидит, что снесёт
+        сотни элементов, выбрав одно исследование.
+        """
+        if not run_ids:
+            return []
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                """
+                WITH RECURSIVE tree AS (
+                    SELECT id, kind, status, parent_id, result
+                    FROM portal_runs WHERE id = ANY(%s)
+                  UNION ALL
+                    SELECT r.id, r.kind, r.status, r.parent_id, r.result
+                    FROM portal_runs r JOIN tree t ON r.parent_id = t.id
+                )
+                SELECT id, kind, status, result FROM tree
+                """,
+                (run_ids,),
+            )
+            return cur.fetchall()
+
+    @_resilient
+    def count_machine_abstracts(self, abstract_ids: list[int]) -> tuple[int, int]:
+        """Сколько МАШИННЫХ рефератов и их метрик заденет удаление."""
+        if not abstract_ids:
+            return 0, 0
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                "SELECT count(*) AS cnt FROM abstracts "
+                "WHERE id = ANY(%s) AND abstract_type = 'machine'",
+                (abstract_ids,))
+            abstracts = cur.fetchone()["cnt"]
+            cur.execute(
+                """
+                SELECT count(*) AS cnt FROM similarity_metrics
+                WHERE abstract_id IN (SELECT id FROM abstracts
+                                      WHERE id = ANY(%s) AND abstract_type = 'machine')
+                   OR compared_with_abstract_id IN (SELECT id FROM abstracts
+                                      WHERE id = ANY(%s) AND abstract_type = 'machine')
+                """,
+                (abstract_ids, abstract_ids))
+            metrics = cur.fetchone()["cnt"]
+        return abstracts, metrics
+
+    @_resilient
+    def delete_runs(self, run_ids: list[int]) -> int:
+        """Удалить прогоны (потомки уходят каскадом). Данные КГС/ТСМ не трогаем."""
+        if not run_ids:
+            return 0
+        with self.cursor() as cur:
+            cur.execute("DELETE FROM portal_runs WHERE id = ANY(%s) RETURNING id",
+                        (run_ids,))
+            return len(cur.fetchall())
+
+    @_resilient
+    def delete_machine_abstracts(self, abstract_ids: list[int]) -> int:
+        """Удалить ТОЛЬКО машинные рефераты; метрики уходят каскадом.
+
+        Условие `abstract_type = 'machine'` — в SQL: авторские рефераты (эталон
+        калибровки и исследования) удалить через портал невозможно.
+        """
+        if not abstract_ids:
+            return 0
+        with self.cursor() as cur:
+            cur.execute(
+                "DELETE FROM abstracts WHERE id = ANY(%s) "
+                "AND abstract_type = 'machine' RETURNING id",
+                (abstract_ids,))
+            return len(cur.fetchall())
+
+    @_resilient
+    def count_portal_publications(self, publication_ids: list[int]) -> dict:
+        """Предпросмотр удаления публикаций портала: что именно уйдёт каскадом."""
+        if not publication_ids:
+            return {"publications": 0, "abstracts": 0, "metrics": 0, "keywords": 0,
+                    "protected": 0}
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                "SELECT count(*) AS cnt FROM publications "
+                "WHERE id = ANY(%s) AND source = 'portal'", (publication_ids,))
+            pubs = cur.fetchone()["cnt"]
+            cur.execute(
+                "SELECT count(*) AS cnt FROM publications "
+                "WHERE id = ANY(%s) AND (source IS DISTINCT FROM 'portal')",
+                (publication_ids,))
+            protected = cur.fetchone()["cnt"]
+            cur.execute(
+                "SELECT count(*) AS cnt FROM abstracts WHERE publication_id IN "
+                "(SELECT id FROM publications WHERE id = ANY(%s) AND source = 'portal')",
+                (publication_ids,))
+            abstracts = cur.fetchone()["cnt"]
+            cur.execute(
+                "SELECT count(*) AS cnt FROM similarity_metrics WHERE publication_id IN "
+                "(SELECT id FROM publications WHERE id = ANY(%s) AND source = 'portal')",
+                (publication_ids,))
+            metrics = cur.fetchone()["cnt"]
+            cur.execute(
+                "SELECT count(*) AS cnt FROM publication_keywords WHERE publication_id IN "
+                "(SELECT id FROM publications WHERE id = ANY(%s) AND source = 'portal')",
+                (publication_ids,))
+            keywords = cur.fetchone()["cnt"]
+        return {"publications": pubs, "abstracts": abstracts, "metrics": metrics,
+                "keywords": keywords, "protected": protected}
+
+    @_resilient
+    def delete_portal_publications(self, publication_ids: list[int]) -> int:
+        """Удалить публикации, созданные ПОРТАЛОМ (source='portal').
+
+        Условие `source = 'portal'` — в SQL: корпус исследования (480/17k и др.)
+        через портал не удаляется ни при каких условиях. Термины, рефераты и
+        метрики этих публикаций уходят каскадом (FK ON DELETE CASCADE).
+        """
+        if not publication_ids:
+            return 0
+        with self.cursor() as cur:
+            cur.execute(
+                "DELETE FROM publications WHERE id = ANY(%s) AND source = 'portal' "
+                "RETURNING id", (publication_ids,))
+            return len(cur.fetchall())
+
+    @_resilient
+    def publication_card(self, publication_id: int, abstracts_limit: int = 20,
+                         keywords_per_method: int = 50) -> Optional[dict]:
+        """Карточка документа с ЛИМИТАМИ и полными счётчиками.
+
+        Документ корпуса накапливает результаты всех прогонов: у активно
+        используемых — сотни машинных рефератов и тысячи метрик. Отдавать их
+        целиком нельзя (мегабайты ответа и десятки тысяч узлов DOM), поэтому:
+        рефераты — свежие сверху с ограничением, метрики — ТОЛЬКО показанных
+        рефератов (иначе таблица не соотносится с тем, что видно), извлечённые
+        термины — топ по весу внутри каждого метода (они ранжированы, важен
+        верх списка). Авторские КС отдаются целиком — их единицы.
+        """
+        with self.cursor(commit=False) as cur:
+            cur.execute("SELECT * FROM publications WHERE id = %s",
+                        (publication_id,))
+            pub = cur.fetchone()
+            if pub is None:
+                return None
+
+            cur.execute(
+                """
+                SELECT a.id, a.abstract_type, a.text, a.keywords_config,
+                       a.created_at, m.name AS model_name, m.version AS model_version
+                FROM abstracts a LEFT JOIN models m ON m.id = a.model_id
+                WHERE a.publication_id = %s
+                ORDER BY a.created_at DESC NULLS LAST, a.id DESC
+                LIMIT %s
+                """,
+                (publication_id, abstracts_limit))
+            abstracts = cur.fetchall()
+            shown_ids = [a["id"] for a in abstracts]
+
+            cur.execute(
+                """
+                SELECT comparison_type, metric_name, metric_value, abstract_id,
+                       compared_with_abstract_id
+                FROM similarity_metrics
+                WHERE publication_id = %s AND abstract_id = ANY(%s)
+                ORDER BY abstract_id, comparison_type, metric_name
+                """,
+                (publication_id, shown_ids or [0]))
+            metrics = cur.fetchall()
+
+            cur.execute(
+                """
+                WITH ranked AS (
+                    SELECT k.word, pk.source, pk.weight, em.name AS method,
+                           row_number() OVER (PARTITION BY pk.extraction_method_id
+                                              ORDER BY pk.weight DESC NULLS LAST) AS rn
+                    FROM publication_keywords pk
+                    JOIN keywords k ON k.id = pk.keyword_id
+                    LEFT JOIN extraction_methods em ON em.id = pk.extraction_method_id
+                    WHERE pk.publication_id = %s
+                )
+                SELECT word, source, weight, method FROM ranked
+                WHERE source = 'author' OR rn <= %s
+                ORDER BY source, weight DESC NULLS LAST
+                """,
+                (publication_id, keywords_per_method))
+            keywords = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT
+                  (SELECT count(*) FROM abstracts WHERE publication_id = %(p)s)
+                      AS abstracts_total,
+                  (SELECT count(*) FROM similarity_metrics WHERE publication_id = %(p)s)
+                      AS metrics_total,
+                  (SELECT count(*) FROM publication_keywords WHERE publication_id = %(p)s)
+                      AS keywords_total
+                """,
+                {"p": publication_id})
+            totals = cur.fetchone()
+
+        return {"publication": pub, "abstracts": abstracts, "metrics": metrics,
+                "keywords": keywords, **totals}
+
+    @_resilient
+    def list_runs_by_ids(self, run_ids: list[int]) -> list[dict]:
+        """Полные строки выбранных прогонов (для экспорта выделенного)."""
+        if not run_ids:
+            return []
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                f"SELECT {_RUN_COLUMNS} FROM portal_runs WHERE id = ANY(%s) "
+                "ORDER BY id", (run_ids,))
+            return cur.fetchall()
+
     # ── Операции общего слоя data/db.py — с той же защитой от обрыва ──────
     # Переопределяем не логику, а только устойчивость: тела остаются в data/db.py
     # (единственный источник схемы), портал лишь оборачивает их повтором.

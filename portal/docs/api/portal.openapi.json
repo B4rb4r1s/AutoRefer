@@ -3,7 +3,7 @@
   "info": {
     "title": "AutoRefer Portal",
     "description": "Оркестратор и главное приложение AutoRefer: сквозной сценарий текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; эксперименты над выборкой корпуса; управление калибровкой TSM. Portal не считает метрики и не грузит модели.",
-    "version": "0.7.0-phase6"
+    "version": "0.8.0-data"
   },
   "paths": {
     "/health": {
@@ -658,6 +658,51 @@
         }
       }
     },
+    "/api/studies/{study_id}/tables": {
+      "post": {
+        "tags": [
+          "studies"
+        ],
+        "summary": "Перезаписать сводные таблицы исследования на диск (§8)",
+        "description": "Регенерировать таблицы в results/ из БД.\n\nТаблицы — производные от БД, поэтому восстановимы в любой момент: если\nрасчёт прервался и файлы не записались, их не нужно пересчитывать заново.",
+        "operationId": "write_study_tables_now_api_studies__study_id__tables_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Write Study Tables Now Api Studies  Study Id  Tables Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studies/{study_id}/resume": {
       "post": {
         "tags": [
@@ -743,6 +788,221 @@
         }
       }
     },
+    "/api/data/overview": {
+      "get": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Счётчики по таблицам общей БД",
+        "operationId": "data_overview_api_data_overview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataOverview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/runs/export.csv": {
+      "post": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Выгрузка выделенных прогонов в CSV",
+        "operationId": "export_runs_api_data_runs_export_csv_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunsSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/runs/delete": {
+      "post": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Удалить выделенные прогоны (по умолчанию — предпросмотр)",
+        "description": "Удаление прогонов; потомки (study→experiment→item) уходят каскадом.\n\nПо умолчанию ``dry_run=true`` — только подсчёт: оператор должен увидеть,\nчто выбор одного исследования тянет за собой сотни элементов. Машинные\nрефераты и метрики удаляются лишь при ``with_results=true``.",
+        "operationId": "delete_runs_api_data_runs_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunsDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/publications/delete": {
+      "post": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Удалить публикации портала (корпус защищён)",
+        "description": "Удаление только тех публикаций, которые создал портал (source='portal').\n\nЗаписи корпуса пропускаются и возвращаются счётчиком ``protected`` —\nограничение в SQL, обойти его через API невозможно. Термины, рефераты и\nметрики удаляемых публикаций уходят каскадом.",
+        "operationId": "delete_publications_api_data_publications_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationsDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/publications/{publication_id}": {
+      "get": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Карточка документа: тексты, термины, рефераты, метрики",
+        "description": "Карточка документа с ограничениями (полные числа — в полях *_total).\n\nДокумент корпуса накапливает результаты всех прогонов; без лимитов ответ\nдостигал мегабайтов, а страница — десятков тысяч узлов DOM.",
+        "operationId": "publication_detail_api_data_publications__publication_id__get",
+        "parameters": [
+          {
+            "name": "publication_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Publication Id"
+            }
+          },
+          {
+            "name": "abstracts_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "сколько рефератов показать (свежие сверху)",
+              "default": 20,
+              "title": "Abstracts Limit"
+            },
+            "description": "сколько рефератов показать (свежие сверху)"
+          },
+          {
+            "name": "keywords_per_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "сколько извлечённых терминов на метод (топ по весу)",
+              "default": 50,
+              "title": "Keywords Per Method"
+            },
+            "description": "сколько извлечённых терминов на метод (топ по весу)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/kwe/methods": {
       "get": {
         "tags": [
@@ -803,6 +1063,26 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kgs/deps": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Бэкенды генерации и доступность соседей KGS (прокси GET /deps)",
+        "description": "Нужен UI: перечень бэкендов (transformers | ollama | openrouter | dummy)\nдля осей «бэкенд · модель» и выбора бэкенда в консоли.",
+        "operationId": "kgs_deps_api_kgs_deps_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -929,6 +1209,74 @@
   },
   "components": {
     "schemas": {
+      "AbstractInfo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "abstract_type": {
+            "type": "string",
+            "title": "Abstract Type"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "keywords_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywords Config"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "abstract_type",
+          "text"
+        ],
+        "title": "AbstractInfo"
+      },
       "CalibrationRequest": {
         "properties": {},
         "additionalProperties": true,
@@ -995,6 +1343,115 @@
         "type": "object",
         "title": "CorpusSelection",
         "description": "Подвыборка корпуса (§8): фильтры по publications либо явные id."
+      },
+      "DataOverview": {
+        "properties": {
+          "runs": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Runs",
+            "description": "вид → статус → число"
+          },
+          "publications": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Publications",
+            "description": "source → число"
+          },
+          "abstracts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Abstracts",
+            "description": "тип реферата → число"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Metrics",
+            "description": "тип сравнения → число"
+          },
+          "keywords": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Keywords",
+            "description": "author/extracted → число"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "publications",
+          "abstracts",
+          "metrics",
+          "keywords"
+        ],
+        "title": "DataOverview",
+        "description": "Счётчики по таблицам общей БД."
+      },
+      "DeletePreview": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs",
+            "default": 0
+          },
+          "runs_by_kind": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Runs By Kind"
+          },
+          "abstracts": {
+            "type": "integer",
+            "title": "Abstracts",
+            "default": 0
+          },
+          "metrics": {
+            "type": "integer",
+            "title": "Metrics",
+            "default": 0
+          },
+          "keywords": {
+            "type": "integer",
+            "title": "Keywords",
+            "default": 0
+          },
+          "publications": {
+            "type": "integer",
+            "title": "Publications",
+            "default": 0
+          },
+          "protected": {
+            "type": "integer",
+            "title": "Protected",
+            "description": "пропущено защищённых записей (корпус)",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "dry_run"
+        ],
+        "title": "DeletePreview",
+        "description": "Что будет удалено (dry_run) либо что удалено (после применения)."
       },
       "ExperimentDetail": {
         "properties": {
@@ -1284,6 +1741,46 @@
         "title": "HealthResponse",
         "description": "Собственный health портала (быстрый, без опроса соседей)."
       },
+      "KeywordInfo": {
+        "properties": {
+          "word": {
+            "type": "string",
+            "title": "Word"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          }
+        },
+        "type": "object",
+        "required": [
+          "word",
+          "source"
+        ],
+        "title": "KeywordInfo"
+      },
       "LoadModelRequest": {
         "properties": {
           "model": {
@@ -1309,6 +1806,156 @@
         ],
         "title": "LoadModelRequest",
         "description": "Прокси выбора модели: portal модели не грузит, зовёт KGS /load_model."
+      },
+      "MetricInfo": {
+        "properties": {
+          "comparison_type": {
+            "type": "string",
+            "title": "Comparison Type"
+          },
+          "metric_name": {
+            "type": "string",
+            "title": "Metric Name"
+          },
+          "metric_value": {
+            "type": "number",
+            "title": "Metric Value"
+          },
+          "abstract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract Id"
+          },
+          "compared_with_abstract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compared With Abstract Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "comparison_type",
+          "metric_name",
+          "metric_value"
+        ],
+        "title": "MetricInfo"
+      },
+      "PublicationDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "full_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Text"
+          },
+          "clean_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clean Text"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/KeywordInfo"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "abstracts": {
+            "items": {
+              "$ref": "#/components/schemas/AbstractInfo"
+            },
+            "type": "array",
+            "title": "Abstracts"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricInfo"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "abstracts_total": {
+            "type": "integer",
+            "title": "Abstracts Total",
+            "default": 0
+          },
+          "metrics_total": {
+            "type": "integer",
+            "title": "Metrics Total",
+            "default": 0
+          },
+          "keywords_total": {
+            "type": "integer",
+            "title": "Keywords Total",
+            "default": 0
+          },
+          "deletable": {
+            "type": "boolean",
+            "title": "Deletable",
+            "description": "можно ли удалить через портал (только source='portal')"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "deletable"
+        ],
+        "title": "PublicationDetail",
+        "description": "Карточка документа корпуса (браузер данных).\n\nСписки ОГРАНИЧЕНЫ (документ накапливает результаты всех прогонов — сотни\nрефератов и тысячи метрик): рефераты — свежие сверху, метрики — только\nпоказанных рефератов, извлечённые термины — топ по весу внутри метода.\nПоля ``*_total`` дают полные числа, чтобы UI показывал «X из Y»."
       },
       "PublicationInfo": {
         "properties": {
@@ -1392,6 +2039,30 @@
           "items"
         ],
         "title": "PublicationList"
+      },
+      "PublicationsDeleteRequest": {
+        "properties": {
+          "publication_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Publication Ids"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "description": "только предпросмотр",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "publication_ids"
+        ],
+        "title": "PublicationsDeleteRequest",
+        "description": "Удаление публикаций, созданных порталом (source='portal').\n\nКорпус исследования (480/17k) удалить нельзя — ограничение в SQL; такие id\nвозвращаются в ``protected`` и пропускаются."
       },
       "RunAccepted": {
         "properties": {
@@ -1732,6 +2403,54 @@
         ],
         "title": "RunRequest",
         "description": "Одиночный прогон: либо новый текст (+title), либо публикация из БД."
+      },
+      "RunsDeleteRequest": {
+        "properties": {
+          "run_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Run Ids"
+          },
+          "with_results": {
+            "type": "boolean",
+            "title": "With Results",
+            "description": "также удалить машинные рефераты (abstracts) и их метрики",
+            "default": false
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "description": "только предпросмотр",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_ids"
+        ],
+        "title": "RunsDeleteRequest",
+        "description": "Удаление прогонов. Потомки (study→experiment→item) уходят каскадом.\n\n``with_results`` — снести также МАШИННЫЕ рефераты этих прогонов и их\nметрики (авторские рефераты недостижимы: ограничение в SQL).\n``dry_run`` — только посчитать, ничего не удаляя."
+      },
+      "RunsSelection": {
+        "properties": {
+          "run_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Run Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_ids"
+        ],
+        "title": "RunsSelection",
+        "description": "Выделенные прогоны для выгрузки/удаления."
       },
       "ServiceStatus": {
         "properties": {

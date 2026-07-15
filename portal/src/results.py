@@ -292,6 +292,59 @@ def study_configs_csv(db, study_id: int) -> str:
     return _rows_to_csv(study_config_rows(db, study_id), CONFIGS_MANIFEST_COLUMNS)
 
 
+# ── Выгрузка произвольного набора прогонов (страница «Данные») ───────────
+RUNS_EXPORT_COLUMNS = (
+    ["run_id", "kind", "parent_id", "status", "publication_id"] + CONFIG_COLUMNS +
+    ["class", "q", "z_lex", "z_sem", "z_comp", "iterations", "stop_reason",
+     "abstract_id", "mean_q", "share_c1", "items_done", "error",
+     "created_at", "started_at", "finished_at"]
+)
+
+
+def runs_export_csv(rows: list[dict]) -> str:
+    """Выделенные прогоны → CSV.
+
+    Виды прогонов разнородны (документ / эксперимент / исследование), поэтому
+    таблица объединяет поля результата документа (класс, Q, z) и агрегата
+    (mean_q, доля c1, число элементов) — заполнено то, что применимо.
+    """
+    out = []
+    for row in rows:
+        cfg = row.get("config") or {}
+        # У исследования конфигурация обёрнута провенансом {base, design, …}.
+        run_cfg = cfg.get("base") if "base" in cfg else cfg
+        r = row.get("result") or {}
+        z = r.get("z") or {}
+
+        def _ts(value):
+            return value.isoformat() if hasattr(value, "isoformat") else value
+
+        out.append({
+            "run_id": row["id"],
+            "kind": row["kind"],
+            "parent_id": row.get("parent_id"),
+            "status": row["status"],
+            "publication_id": row.get("publication_id"),
+            **config_columns(run_cfg if isinstance(run_cfg, dict) else {}),
+            "class": r.get("class"),
+            "q": r.get("q"),
+            "z_lex": z.get("lex"),
+            "z_sem": z.get("sem"),
+            "z_comp": z.get("comp"),
+            "iterations": r.get("iterations"),
+            "stop_reason": r.get("stop_reason"),
+            "abstract_id": r.get("abstract_id"),
+            "mean_q": r.get("mean_q"),
+            "share_c1": r.get("share_c1"),
+            "items_done": r.get("items_done") or r.get("count"),
+            "error": row.get("error"),
+            "created_at": _ts(row.get("created_at")),
+            "started_at": _ts(row.get("started_at")),
+            "finished_at": _ts(row.get("finished_at")),
+        })
+    return _rows_to_csv(out, RUNS_EXPORT_COLUMNS)
+
+
 def write_study_tables(db, study_id: int, results_dir: Path) -> dict:
     """Все сводки исследования на диск: summary.* + items.csv + configs.csv.
 

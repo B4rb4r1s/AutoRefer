@@ -208,6 +208,109 @@ class StudyDetail(BaseModel):
     experiments: List["RunInfo"]
 
 
+# ────────────────────────────────────────────────────────────────────────
+# Страница «Данные»: обзор, выгрузка, уборка, браузер корпуса
+# ────────────────────────────────────────────────────────────────────────
+
+class DataOverview(BaseModel):
+    """Счётчики по таблицам общей БД."""
+    runs: Dict[str, Dict[str, int]] = Field(description="вид → статус → число")
+    publications: Dict[str, int] = Field(description="source → число")
+    abstracts: Dict[str, int] = Field(description="тип реферата → число")
+    metrics: Dict[str, int] = Field(description="тип сравнения → число")
+    keywords: Dict[str, int] = Field(description="author/extracted → число")
+
+
+class RunsSelection(BaseModel):
+    """Выделенные прогоны для выгрузки/удаления."""
+    run_ids: List[int] = Field(min_length=1)
+
+
+class RunsDeleteRequest(RunsSelection):
+    """Удаление прогонов. Потомки (study→experiment→item) уходят каскадом.
+
+    ``with_results`` — снести также МАШИННЫЕ рефераты этих прогонов и их
+    метрики (авторские рефераты недостижимы: ограничение в SQL).
+    ``dry_run`` — только посчитать, ничего не удаляя.
+    """
+    with_results: bool = Field(
+        default=False,
+        description="также удалить машинные рефераты (abstracts) и их метрики")
+    dry_run: bool = Field(default=True, description="только предпросмотр")
+
+
+class PublicationsDeleteRequest(BaseModel):
+    """Удаление публикаций, созданных порталом (source='portal').
+
+    Корпус исследования (480/17k) удалить нельзя — ограничение в SQL; такие id
+    возвращаются в ``protected`` и пропускаются.
+    """
+    publication_ids: List[int] = Field(min_length=1)
+    dry_run: bool = Field(default=True, description="только предпросмотр")
+
+
+class DeletePreview(BaseModel):
+    """Что будет удалено (dry_run) либо что удалено (после применения)."""
+    dry_run: bool
+    runs: int = 0
+    runs_by_kind: Dict[str, int] = Field(default_factory=dict)
+    abstracts: int = 0
+    metrics: int = 0
+    keywords: int = 0
+    publications: int = 0
+    protected: int = Field(
+        default=0, description="пропущено защищённых записей (корпус)")
+
+
+class AbstractInfo(BaseModel):
+    id: int
+    abstract_type: str
+    text: str
+    model_name: Optional[str] = None
+    model_version: Optional[str] = None
+    keywords_config: Optional[Dict[str, Any]] = None
+    created_at: Optional[str] = None
+
+
+class KeywordInfo(BaseModel):
+    word: str
+    source: str
+    weight: Optional[float] = None
+    method: Optional[str] = None
+
+
+class MetricInfo(BaseModel):
+    comparison_type: str
+    metric_name: str
+    metric_value: float
+    abstract_id: Optional[int] = None
+    compared_with_abstract_id: Optional[int] = None
+
+
+class PublicationDetail(BaseModel):
+    """Карточка документа корпуса (браузер данных).
+
+    Списки ОГРАНИЧЕНЫ (документ накапливает результаты всех прогонов — сотни
+    рефератов и тысячи метрик): рефераты — свежие сверху, метрики — только
+    показанных рефератов, извлечённые термины — топ по весу внутри метода.
+    Поля ``*_total`` дают полные числа, чтобы UI показывал «X из Y».
+    """
+    id: int
+    title: str
+    source: Optional[str] = None
+    tag: Optional[str] = None
+    full_text: Optional[str] = None
+    clean_text: Optional[str] = None
+    keywords: List[KeywordInfo] = Field(default_factory=list)
+    abstracts: List[AbstractInfo] = Field(default_factory=list)
+    metrics: List[MetricInfo] = Field(default_factory=list)
+    abstracts_total: int = 0
+    metrics_total: int = 0
+    keywords_total: int = 0
+    deletable: bool = Field(
+        description="можно ли удалить через портал (только source='portal')")
+
+
 class PublicationInfo(BaseModel):
     """Лёгкая строка публикации для выбора подвыборки (без текстов)."""
     id: int

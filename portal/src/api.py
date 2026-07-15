@@ -29,10 +29,13 @@ from .db import PortalDB, run_row_to_info
 from .health import check_services
 from .experiments import (inner_config, resolve_selection,
                           wrap_experiment_config)
-from .results import experiment_csv, study_rows_to_csv, write_study_tables
-from .schemas import (CalibrationRequest, ExperimentDetail, ExperimentRequest,
-                      HealthResponse, LoadModelRequest, PublicationList,
-                      RunAccepted, RunInfo, RunList, RunRequest,
+from .results import (experiment_csv, runs_export_csv, study_rows_to_csv,
+                      write_study_tables)
+from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
+                      ExperimentDetail, ExperimentRequest, HealthResponse,
+                      LoadModelRequest, PublicationDetail, PublicationList,
+                      PublicationsDeleteRequest, RunAccepted, RunInfo, RunList,
+                      RunRequest, RunsDeleteRequest, RunsSelection,
                       ServicesResponse, StudyDetail, StudyRequest)
 from .study import build_grid, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
@@ -40,7 +43,7 @@ from .tasks import (run_calibration_task, run_experiment_task,
 
 logger = logging.getLogger("portal")
 
-VERSION = "0.7.0-phase6"
+VERSION = "0.8.0-data"
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -449,6 +452,148 @@ def create_calibration(request: CalibrationRequest,
 
 
 # ────────────────────────────────────────────────────────────────────────
+# Данные: обзор БД, выгрузка и уборка, браузер корпуса
+#
+# Ограничения удаления зашиты в SQL (portal/src/db.py): публикации — только
+# source='portal', рефераты — только abstract_type='machine'. Исследовательский
+# корпус и авторские рефераты недостижимы для удаления через портал.
+# ────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/data/overview", response_model=DataOverview, tags=["data"],
+         summary="Счётчики по таблицам общей БД")
+def data_overview() -> DataOverview:
+    with _db() as db:
+        return DataOverview(**db.overview())
+
+
+@app.post("/api/data/runs/export.csv", tags=["data"],
+          summary="Выгрузка выделенных прогонов в CSV")
+def export_runs(request: RunsSelection) -> Response:
+    with _db() as db:
+        rows = db.list_runs_by_ids(request.run_ids)
+    if not rows:
+        raise HTTPException(status_code=404, detail="Прогоны не найдены")
+    return Response(
+        content=runs_export_csv(rows), media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="runs.csv"'})
+
+
+@app.post("/api/data/runs/delete", response_model=DeletePreview, tags=["data"],
+          summary="Удалить выделенные прогоны (по умолчанию — предпросмотр)")
+def delete_runs(request: RunsDeleteRequest) -> DeletePreview:
+    """Удаление прогонов; потомки (study→experiment→item) уходят каскадом.
+
+    По умолчанию ``dry_run=true`` — только подсчёт: оператор должен увидеть,
+    что выбор одного исследования тянет за собой сотни элементов. Машинные
+    рефераты и метрики удаляются лишь при ``with_results=true``.
+    """
+    with _db() as db:
+        tree = db.collect_run_tree(request.run_ids)
+        if not tree:
+            raise HTTPException(status_code=404, detail="Прогоны не найдены")
+
+        by_kind: dict = {}
+        for row in tree:
+            by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + 1
+        abstract_ids = [
+            (row.get("result") or {}).get("abstract_id") for row in tree]
+        abstract_ids = [a for a in abstract_ids if a is not None]
+
+        abstracts = metrics = 0
+        if request.with_results:
+            abstracts, metrics = db.count_machine_abstracts(abstract_ids)
+
+        if request.dry_run:
+            return DeletePreview(
+                dry_run=True, runs=len(tree), runs_by_kind=by_kind,
+                abstracts=abstracts, metrics=metrics)
+
+        # Сначала рефераты (метрики уйдут каскадом), затем сами прогоны:
+        # обратный порядок потерял бы abstract_id из result.
+        if request.with_results:
+            abstracts = db.delete_machine_abstracts(abstract_ids)
+        deleted = db.delete_runs(request.run_ids)
+        logger.warning("Удалено прогонов: %d (в дереве %d), машинных рефератов: %d",
+                       deleted, len(tree), abstracts)
+        return DeletePreview(
+            dry_run=False, runs=len(tree), runs_by_kind=by_kind,
+            abstracts=abstracts, metrics=metrics)
+
+
+@app.post("/api/data/publications/delete", response_model=DeletePreview,
+          tags=["data"],
+          summary="Удалить публикации портала (корпус защищён)")
+def delete_publications(request: PublicationsDeleteRequest) -> DeletePreview:
+    """Удаление только тех публикаций, которые создал портал (source='portal').
+
+    Записи корпуса пропускаются и возвращаются счётчиком ``protected`` —
+    ограничение в SQL, обойти его через API невозможно. Термины, рефераты и
+    метрики удаляемых публикаций уходят каскадом.
+    """
+    with _db() as db:
+        preview = db.count_portal_publications(request.publication_ids)
+        if request.dry_run:
+            return DeletePreview(dry_run=True, **preview)
+        deleted = db.delete_portal_publications(request.publication_ids)
+        logger.warning("Удалено публикаций портала: %d (защищено: %d)",
+                       deleted, preview["protected"])
+        return DeletePreview(dry_run=False, **{**preview,
+                                               "publications": deleted})
+
+
+@app.get("/api/data/publications/{publication_id}",
+         response_model=PublicationDetail, tags=["data"],
+         summary="Карточка документа: тексты, термины, рефераты, метрики")
+def publication_detail(
+    publication_id: int,
+    abstracts_limit: int = Query(
+        default=20, ge=1, le=200,
+        description="сколько рефератов показать (свежие сверху)"),
+    keywords_per_method: int = Query(
+        default=50, ge=1, le=500,
+        description="сколько извлечённых терминов на метод (топ по весу)"),
+) -> PublicationDetail:
+    """Карточка документа с ограничениями (полные числа — в полях *_total).
+
+    Документ корпуса накапливает результаты всех прогонов; без лимитов ответ
+    достигал мегабайтов, а страница — десятков тысяч узлов DOM.
+    """
+    with _db() as db:
+        card = db.publication_card(publication_id, abstracts_limit,
+                                   keywords_per_method)
+    if card is None:
+        raise HTTPException(status_code=404,
+                            detail=f"Публикация {publication_id} не найдена")
+
+    pub = card["publication"]
+    return PublicationDetail(
+        id=pub["id"], title=pub["title"], source=pub.get("source"),
+        tag=pub.get("tag"), full_text=pub.get("full_text"),
+        clean_text=pub.get("clean_text"),
+        keywords=[{"word": k["word"], "source": k["source"],
+                   "weight": k.get("weight"), "method": k.get("method")}
+                  for k in card["keywords"]],
+        abstracts=[{
+            "id": a["id"], "abstract_type": a["abstract_type"], "text": a["text"],
+            "model_name": a.get("model_name"), "model_version": a.get("model_version"),
+            "keywords_config": a.get("keywords_config"),
+            "created_at": (a["created_at"].isoformat()
+                           if a.get("created_at") else None),
+        } for a in card["abstracts"]],
+        metrics=[{"comparison_type": m["comparison_type"],
+                  "metric_name": m["metric_name"],
+                  "metric_value": m["metric_value"],
+                  "abstract_id": m.get("abstract_id"),
+                  "compared_with_abstract_id": m.get("compared_with_abstract_id")}
+                 for m in card["metrics"]],
+        abstracts_total=card["abstracts_total"],
+        metrics_total=card["metrics_total"],
+        keywords_total=card["keywords_total"],
+        deletable=(pub.get("source") == "portal"),
+    )
+
+
+# ────────────────────────────────────────────────────────────────────────
 # Справочники-прокси (portal не считает и не грузит — только показывает)
 # ────────────────────────────────────────────────────────────────────────
 
@@ -544,3 +689,8 @@ def calibration_page() -> FileResponse:
 @app.get("/studies", include_in_schema=False)
 def studies_page() -> FileResponse:
     return _page("studies.html")
+
+
+@app.get("/data", include_in_schema=False)
+def data_page() -> FileResponse:
+    return _page("data.html")
