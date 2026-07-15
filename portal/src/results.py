@@ -14,12 +14,19 @@ Per-document итог (класс, Q, z по осям, тайминги) — п�
         summary.csv|md|tex|json        агрегаты бэкенд×модель×режим
         items.csv                      ВСЕ документы ВСЕХ конфигураций (long format)
         configs.csv                    манифест: конфигурация → файл эксперимента
+        provenance.json                полная запись прогона (см. ниже)
         experiments/
           experiment_<id>.csv          детализация по конфигурации
 
 `items.csv` — главная таблица для анализа Главы 4: колонки конфигурации рядом с
 результатом каждого документа, поэтому любая группировка делается одной строкой
 в pandas, без склейки десятков файлов.
+
+`provenance.json` делает каталог самодостаточным: дизайн и база конфигурации,
+выборка и ТОЧНЫЕ id документов (фильтр source/tag со временем даст другой
+набор), версия портала и снимок доступности сервисов на момент запуска, статусы
+и тайминги, полная RunConfig каждой конфигурации с её сигнатурой и агрегатами,
+карта файлов. По одному этому файлу прогон восстанавливается без обращения к БД.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from datetime import datetime
 from pathlib import Path
 
 
@@ -345,15 +353,97 @@ def runs_export_csv(rows: list[dict]) -> str:
     return _rows_to_csv(out, RUNS_EXPORT_COLUMNS)
 
 
+# ── Провенанс исследования (§9) ──────────────────────────────────────────
+# Полная запись: ЧТО запускали (дизайн, база, выборка), ЧЕМ (версия портала,
+# снимок сервисов), НАД ЧЕМ (точные id документов), ЧТО получилось (сводка,
+# агрегаты по конфигурациям) и ГДЕ какой файл. Каталог исследования
+# самодостаточен: по одному provenance.json прогон восстанавливается целиком,
+# без обращения к БД.
+
+def study_provenance(db, study_id: int, summary: dict | None = None,
+                     items: list[dict] | None = None) -> dict:
+    """Собрать провенанс исследования.
+
+    ``summary``/``items`` можно передать готовыми (их уже считает
+    `write_study_tables`) — иначе они будут прочитаны из БД заново.
+    """
+    from .study import config_signature, study_summary
+
+    row = db.get_run(study_id)
+    if row is None:
+        raise ValueError(f"Исследование {study_id} не найдено")
+    stored = row.get("config") or {}          # провенанс, записанный при запуске
+    result = row.get("result") or {}
+    if summary is None:
+        summary = study_summary(db, study_id)
+    if items is None:
+        items = study_item_rows(db, study_id)
+
+    _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
+    configs = []
+    for exp in sorted(exps, key=lambda e: e["id"]):
+        cfg = exp.get("config") or {}
+        res = exp.get("result") or {}
+        configs.append({
+            "experiment_id": exp["id"],
+            "config_sig": config_signature(cfg),
+            "status": exp["status"],
+            "config": cfg,                     # полная RunConfig конфигурации
+            "aggregates": {k: res.get(k) for k in (
+                "count", "failed", "mean_q", "share_c1", "mean_iterations",
+                "share_early_stop", "by_class")},
+            "error": exp.get("error"),
+            "csv": f"experiments/experiment_{exp['id']}.csv",
+        })
+
+    # Точные документы выборки: фильтры (source/tag/limit) со временем дают
+    # другой набор, поэтому для воспроизводимости фиксируем сами id.
+    doc_ids = sorted({r["publication_id"] for r in items
+                      if r.get("publication_id") is not None})
+
+    return {
+        "study_id": study_id,
+        "status": row["status"],
+        "error": row.get("error"),
+        "created_at": _iso(row.get("created_at")),
+        "started_at": _iso(row.get("started_at")),
+        "finished_at": _iso(row.get("finished_at")),
+        "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "portal_version": stored.get("portal_version"),
+        "services_at_launch": stored.get("services"),
+        "design": stored.get("design"),
+        "base": stored.get("base"),
+        "selection": stored.get("selection"),
+        "grid_size": stored.get("grid_size"),
+        "failed_configs": result.get("failed_configs"),
+        "documents": {"count": len(doc_ids), "ids": doc_ids},
+        "summary": summary,
+        "configs": configs,
+        "files": {
+            "summary": ["summary.csv", "summary.md", "summary.tex", "summary.json"],
+            "items": "items.csv",
+            "configs": "configs.csv",
+            "experiments": "experiments/experiment_<id>.csv",
+        },
+    }
+
+
+def _iso(value):
+    return value.isoformat() if hasattr(value, "isoformat") else value
+
+
 def write_study_tables(db, study_id: int, results_dir: Path) -> dict:
-    """Все сводки исследования на диск: summary.* + items.csv + configs.csv.
+    """Все сводки исследования на диск: summary.* + items/configs + провенанс.
 
     Импорт study отложен внутрь функции: results ↔ study используют друг друга
     (study зовёт запись таблиц, results читает сводку study).
     """
     from .study import study_summary
 
+    # Считаем по одному разу и переиспользуем: сводка и элементы нужны и
+    # таблицам, и провенансу.
     summary = study_summary(db, study_id)
+    items = study_item_rows(db, study_id)
     rows = summary["rows"]
     out_dir = study_dir(results_dir, study_id)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -365,12 +455,17 @@ def write_study_tables(db, study_id: int, results_dir: Path) -> dict:
         "json": out_dir / "summary.json",
         "items": out_dir / "items.csv",
         "configs": out_dir / "configs.csv",
+        "provenance": out_dir / "provenance.json",
     }
     paths["csv"].write_text(study_rows_to_csv(rows), encoding="utf-8")
     paths["markdown"].write_text(study_rows_to_markdown(rows), encoding="utf-8")
     paths["latex"].write_text(study_rows_to_latex(rows), encoding="utf-8")
     paths["json"].write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    paths["items"].write_text(study_items_csv(db, study_id), encoding="utf-8")
+    paths["items"].write_text(_rows_to_csv(items, ITEM_COLUMNS), encoding="utf-8")
     paths["configs"].write_text(study_configs_csv(db, study_id), encoding="utf-8")
+    paths["provenance"].write_text(
+        json.dumps(study_provenance(db, study_id, summary=summary, items=items),
+                   ensure_ascii=False, indent=2),
+        encoding="utf-8")
     return paths

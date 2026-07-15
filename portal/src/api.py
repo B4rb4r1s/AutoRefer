@@ -12,6 +12,7 @@ Portal оркеструет готовые сервисы, не считает �
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -29,8 +30,8 @@ from .db import PortalDB, run_row_to_info
 from .health import check_services
 from .experiments import (inner_config, resolve_selection,
                           wrap_experiment_config)
-from .results import (experiment_csv, runs_export_csv, study_rows_to_csv,
-                      write_study_tables)
+from .results import (experiment_csv, runs_export_csv, study_provenance,
+                      study_rows_to_csv, write_study_tables)
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       ExperimentDetail, ExperimentRequest, HealthResponse,
                       LoadModelRequest, PublicationDetail, PublicationList,
@@ -386,6 +387,27 @@ def export_study(study_id: int) -> Response:
         content=csv_text, media_type="text/csv",
         headers={"Content-Disposition":
                  f'attachment; filename="study_{study_id}_summary.csv"'})
+
+
+@app.get("/api/studies/{study_id}/provenance.json", tags=["studies"],
+         summary="Провенанс исследования: что, чем, над чем и что вышло (§9)")
+def export_study_provenance(study_id: int) -> Response:
+    """Скачать полную запись исследования одним JSON.
+
+    Тот же файл кладётся в `results/study_<id>/provenance.json`; эндпоинт нужен,
+    когда до файловой системы портала (в контейнере) доступа нет.
+    """
+    with _db() as db:
+        row = db.get_run(study_id)
+        if row is None or row["kind"] != "study":
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        data = study_provenance(db, study_id)
+    return Response(
+        content=json.dumps(data, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition":
+                 f'attachment; filename="study_{study_id}_provenance.json"'})
 
 
 @app.post("/api/studies/{study_id}/tables", tags=["studies"],

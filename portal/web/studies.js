@@ -297,6 +297,9 @@ async function refreshDetail() {
 
   $("csv-link").hidden = !(r.rows && r.rows.length);
   $("csv-link").href = `/api/studies/${study.run_id}/export.csv`;
+  // Провенанс есть всегда (даже у сбойного исследования — тем он и ценен).
+  $("prov-link").hidden = false;
+  $("prov-link").href = `/api/studies/${study.run_id}/provenance.json`;
   $("resume-btn").hidden = RUNNING.has(study.status);
   $("resume-btn").dataset.id = study.run_id;
   $("tables-btn").dataset.id = study.run_id;

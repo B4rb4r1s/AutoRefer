@@ -658,6 +658,47 @@
         }
       }
     },
+    "/api/studies/{study_id}/provenance.json": {
+      "get": {
+        "tags": [
+          "studies"
+        ],
+        "summary": "Провенанс исследования: что, чем, над чем и что вышло (§9)",
+        "description": "Скачать полную запись исследования одним JSON.\n\nТот же файл кладётся в `results/study_<id>/provenance.json`; эндпоинт нужен,\nкогда до файловой системы портала (в контейнере) доступа нет.",
+        "operationId": "export_study_provenance_api_studies__study_id__provenance_json_get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studies/{study_id}/tables": {
       "post": {
         "tags": [

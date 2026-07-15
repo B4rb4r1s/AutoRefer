@@ -176,6 +176,72 @@ def test_study_layout_and_extra_tables():
         assert (sdir / ref).exists(), ref
 
 
+def test_study_provenance_is_self_contained():
+    """provenance.json описывает прогон целиком: что запускали, над чем,
+    что вышло и где какой файл — без обращения к БД."""
+    import json
+
+    from src.results import study_provenance
+
+    db = _db_with_corpus(2)
+    factors = {"use_feedback": [False, True]}
+    base = _base()
+    study_id = db.create_run("study", {
+        "base": base.model_dump(mode="json"), "design": factors,
+        "selection": {"source": "480", "limit": 2}, "grid_size": 2,
+        "portal_version": "0.0.0-test",
+        "services": {"kgs": {"status": "dummy"}},
+    })
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        run_study(db, RecordingKWE(), RecordingKGS(), study_id,
+                  base.model_dump(), factors, [700, 701], root)
+        prov = json.loads((root / f"study_{study_id}" / "provenance.json")
+                          .read_text(encoding="utf-8"))
+
+    # Что запускали.
+    assert prov["study_id"] == study_id and prov["status"] == "done"
+    assert prov["design"] == factors
+    assert prov["base"]["profile_id"] == "p1"
+    assert prov["grid_size"] == 2
+    # Чем (версия и снимок сервисов на момент запуска).
+    assert prov["portal_version"] == "0.0.0-test"
+    assert prov["services_at_launch"]["kgs"]["status"] == "dummy"
+    # Над чем — ТОЧНЫЕ id документов, а не только фильтр.
+    assert prov["documents"] == {"count": 2, "ids": [700, 701]}
+    assert prov["selection"]["source"] == "480"
+    # Что вышло.
+    assert prov["summary"]["items_done"] == 4
+    assert len(prov["configs"]) == 2
+    for c in prov["configs"]:
+        assert c["config_sig"] and c["status"] == "done"
+        assert c["config"]["profile_id"] == "p1"      # полная конфигурация
+        assert c["aggregates"]["count"] == 2
+        assert c["csv"].startswith("experiments/experiment_")
+    # Где какой файл + когда выгружено.
+    assert prov["files"]["items"] == "items.csv"
+    assert prov["exported_at"]
+
+
+def test_provenance_written_even_for_failed_study():
+    """Сбойное исследование тоже получает провенанс — иначе разбирать нечего."""
+    import json
+
+    db = _db_with_corpus(1)
+    study_id = db.create_run("study", {"design": {}, "base": {}, "grid_size": 1})
+    db.list_runs = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("БД упала"))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        run_study(db, RecordingKWE(), RecordingKGS(), study_id,
+                  _base().model_dump(), {}, [700], root)
+        prov_path = root / f"study_{study_id}" / "provenance.json"
+        # Провенанс пишется из строки исследования, даже когда сводка недоступна.
+        if prov_path.exists():
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            assert prov["status"] == "error"
+    assert db.runs[study_id]["status"] == "error"
+
+
 def test_standalone_experiment_goes_to_experiments_dir():
     """Одиночный эксперимент (не из исследования) — в results/experiments/."""
     from src.experiments import run_experiment

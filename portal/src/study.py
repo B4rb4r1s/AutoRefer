@@ -221,11 +221,13 @@ def run_study(db, kwe, kgs, study_id: int, base_dict: dict, factors: dict,
 
 def _finalize_study(db, study_id: int, results_dir: Path, error: str | None,
                     failed_configs: int = 0) -> None:
-    """Зафиксировать сводку и записать таблицы — при любом исходе.
+    """Зафиксировать статус и записать таблицы — при любом исходе.
 
-    Таблицы пишутся ВСЕГДА (даже после сбоя/отмены) по тому, что успело
-    посчитаться: CSV полностью регенерируются из БД, терять их из-за сбоя
-    незачем.
+    Порядок важен: СНАЧАЛА статус, потом файлы. Во-первых, статус — главное,
+    что нельзя потерять (его не восстановишь, в отличие от таблиц: они
+    регенерируются из БД). Во-вторых, провенанс читает статус из БД — записав
+    файлы раньше, мы бы навсегда сохранили в них «running» у завершённого
+    исследования. Пути к файлам дописываются в result отдельно.
     """
     summary: dict = {}
     try:
@@ -234,12 +236,6 @@ def _finalize_study(db, study_id: int, results_dir: Path, error: str | None,
         logger.warning("Исследование %d: сводка не собрана: %s", study_id, exc)
     if failed_configs:
         summary["failed_configs"] = failed_configs
-    try:
-        from .results import write_study_tables
-        summary["tables"] = {k: str(v) for k, v
-                             in write_study_tables(db, study_id, results_dir).items()}
-    except Exception as exc:                           # noqa: BLE001
-        logger.warning("Исследование %d: таблицы не записаны: %s", study_id, exc)
 
     try:
         if error is not None:
@@ -252,6 +248,17 @@ def _finalize_study(db, study_id: int, results_dir: Path, error: str | None,
     except Exception as exc:                           # noqa: BLE001
         logger.error("Исследование %d: статус не записан: %s", study_id, exc)
         return
+
+    # Таблицы пишутся ВСЕГДА (даже после сбоя/отмены) по тому, что успело
+    # посчитаться; провенанс уже видит финальный статус.
+    try:
+        from .results import write_study_tables
+        summary["tables"] = {k: str(v) for k, v
+                             in write_study_tables(db, study_id, results_dir).items()}
+        db.set_result(study_id, summary)               # дописываем пути к файлам
+    except Exception as exc:                           # noqa: BLE001
+        logger.warning("Исследование %d: таблицы не записаны: %s", study_id, exc)
+
     logger.info("Исследование %d завершено: конфигураций %s, элементов %s%s",
                 study_id, summary.get("configs"), summary.get("items_done"),
                 f", СБОЙ: {error}" if error else "")
