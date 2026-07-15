@@ -61,45 +61,74 @@ def run_experiment(db, kwe, kgs, experiment_id: int, config_dict: dict,
     """
     db.start_run(experiment_id)
     total = len(pub_ids)
-    done_pubs = _done_publications(db, experiment_id) if skip_existing else set()
-    processed = failed = 0
+    processed = 0
+    error: str | None = None
 
-    for index, pub_id in enumerate(pub_ids):
-        if db.get_run_status(experiment_id) == "cancelled":
-            logger.info("Эксперимент %d отменён на документе %d/%d",
-                        experiment_id, index, total)
-            break
-        if pub_id in done_pubs:
+    try:
+        done_pubs = _done_publications(db, experiment_id) if skip_existing else set()
+        failed = 0
+        for index, pub_id in enumerate(pub_ids):
+            if db.get_run_status(experiment_id) == "cancelled":
+                logger.info("Эксперимент %d отменён на документе %d/%d",
+                            experiment_id, index, total)
+                break
+            if pub_id in done_pubs:
+                processed += 1
+                _progress(db, experiment_id, total, processed, failed, pub_id, index + 1)
+                continue
+
+            item_id = db.create_run(
+                "experiment_item", config_dict,
+                publication_id=pub_id, parent_id=experiment_id)
+            request = RunRequest(publication_id=pub_id, config=RunConfig(**config_dict))
+            execute_run(db, kwe, kgs, item_id, request)
+
             processed += 1
+            if db.get_run(item_id)["status"] == "error":
+                failed += 1
             _progress(db, experiment_id, total, processed, failed, pub_id, index + 1)
-            continue
+    except Exception as exc:                           # noqa: BLE001
+        # Сбой УРОВНЯ ЦИКЛА (ошибки отдельных документов ловит execute_run):
+        # обрыв БД, невалидная конфигурация. Не теряем ни причину, ни то, что
+        # успело посчитаться — итог и CSV пишутся в finally.
+        logger.exception("Эксперимент %d: сбой цикла", experiment_id)
+        error = f"{type(exc).__name__}: {exc}"
+    finally:
+        _finalize_experiment(db, experiment_id, total, processed, results_dir, error)
 
-        item_id = db.create_run(
-            "experiment_item", config_dict,
-            publication_id=pub_id, parent_id=experiment_id)
-        request = RunRequest(publication_id=pub_id, config=RunConfig(**config_dict))
-        execute_run(db, kwe, kgs, item_id, request)
 
-        processed += 1
-        if db.get_run(item_id)["status"] == "error":
-            failed += 1
-        _progress(db, experiment_id, total, processed, failed, pub_id, index + 1)
+def _finalize_experiment(db, experiment_id: int, total: int, processed: int,
+                         results_dir: Path, error: str | None) -> None:
+    """Зафиксировать итог и записать CSV — при любом исходе (успех/сбой/отмена).
 
-    summary = {"total": total, "processed": processed,
-               **aggregate_items(db, experiment_id)}
+    Каждый шаг обособлен: недоступность БД не должна помешать записать файл, а
+    непишущийся файл — зафиксировать статус.
+    """
+    summary: dict = {"total": total, "processed": processed}
+    try:
+        summary.update(aggregate_items(db, experiment_id))
+    except Exception as exc:                           # noqa: BLE001
+        logger.warning("Эксперимент %d: агрегаты не собраны: %s", experiment_id, exc)
     try:
         summary["csv"] = str(write_experiment_csv(db, experiment_id, results_dir))
     except Exception as exc:                           # noqa: BLE001
         logger.warning("Эксперимент %d: CSV не записан: %s", experiment_id, exc)
 
-    # Отменённый эксперимент сохраняет частичный итог, но остаётся cancelled.
-    if db.get_run_status(experiment_id) == "cancelled":
-        summary["cancelled"] = True
-        db.set_result(experiment_id, summary)
-    else:
-        db.finish_run(experiment_id, summary)
-    logger.info("Эксперимент %d завершён: обработано %d/%d, ошибок %d",
-                experiment_id, processed, total, summary["failed"])
+    try:
+        if error is not None:
+            db.fail_run(experiment_id, error, result=summary)
+        elif db.get_run_status(experiment_id) == "cancelled":
+            # Отменённый сохраняет частичный итог, но остаётся cancelled.
+            summary["cancelled"] = True
+            db.set_result(experiment_id, summary)
+        else:
+            db.finish_run(experiment_id, summary)
+    except Exception as exc:                           # noqa: BLE001
+        logger.error("Эксперимент %d: статус не записан: %s", experiment_id, exc)
+        return
+    logger.info("Эксперимент %d завершён: обработано %d/%d, ошибок %s%s",
+                experiment_id, processed, total, summary.get("failed"),
+                f", СБОЙ: {error}" if error else "")
 
 
 def _done_publications(db, experiment_id: int) -> set:

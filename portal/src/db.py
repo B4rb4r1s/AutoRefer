@@ -12,12 +12,16 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 import sys
 from pathlib import Path
 from typing import Any, Optional
 
 import psycopg
 from psycopg.types.json import Jsonb
+
+logger = logging.getLogger("portal.db")
 
 
 def _find_data_dir() -> Path:
@@ -45,9 +49,38 @@ PORTAL_MIGRATIONS = [
 _RUN_COLUMNS = ("id, kind, parent_id, status, publication_id, config, result, "
                 "progress, error, created_at, started_at, finished_at")
 
+# Обрыв соединения: сервер закрыл простаивающее соединение, перезапустился или
+# пропала сеть. Отличается от ошибок данных (те повторять бессмысленно).
+_CONNECTION_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
+
+
+def _resilient(method):
+    """Повторить операцию один раз на свежем соединении при обрыве прежнего.
+
+    Фоновая задача исследования живёт часами и держит одно соединение psycopg;
+    postgres успевает закрыть его по таймауту (или сервер перезапускают). Без
+    повтора первый же запрос после обрыва ронял всю задачу. Каждый метод ниже —
+    один самодостаточный запрос, поэтому повтор безопасен; при обрыве прежняя
+    транзакция гарантированно не зафиксирована.
+    """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        except _CONNECTION_ERRORS as exc:
+            logger.warning("Соединение с БД потеряно (%s) — переподключаюсь и "
+                           "повторяю %s", type(exc).__name__, method.__name__)
+            self.reset_connection()
+            return method(self, *args, **kwargs)
+    return wrapper
+
 
 class PortalDB(Database):
-    """Общий слой data/db.py + CRUD прогонов портала. Только строгий DSN."""
+    """Общий слой data/db.py + CRUD прогонов портала. Только строгий DSN.
+
+    Все операции защищены от обрыва соединения (`_resilient`) — иначе длинные
+    исследования падали бы целиком из-за одного разорванного соединения.
+    """
 
     def __init__(self, dsn: str):
         if not dsn:
@@ -57,6 +90,16 @@ class PortalDB(Database):
         super().__init__(dsn)
 
     # ── Служебное ────────────────────────────────────────────────────────
+    def reset_connection(self) -> None:
+        """Закрыть испорченное соединение; следующий доступ откроет новое."""
+        try:
+            if self._conn is not None and not self._conn.closed:
+                self._conn.close()
+        except Exception:                              # noqa: BLE001
+            pass                                        # соединение уже мертво
+        self._conn = None
+
+    @_resilient
     def ping(self) -> None:
         with self.cursor(commit=False) as cur:
             cur.execute("SELECT 1")
@@ -72,6 +115,7 @@ class PortalDB(Database):
             for path in PORTAL_MIGRATIONS:
                 conn.execute(path.read_text(encoding="utf-8"))
 
+    @_resilient
     def mark_interrupted(self) -> int:
         """Пометить повисшие после перезапуска задачи (pending/running)."""
         with self.cursor() as cur:
@@ -85,6 +129,7 @@ class PortalDB(Database):
             return len(cur.fetchall())
 
     # ── CRUD прогонов ────────────────────────────────────────────────────
+    @_resilient
     def create_run(
         self,
         kind: str,
@@ -103,6 +148,7 @@ class PortalDB(Database):
             )
             return cur.fetchone()["id"]
 
+    @_resilient
     def start_run(self, run_id: int) -> None:
         with self.cursor() as cur:
             cur.execute(
@@ -114,6 +160,7 @@ class PortalDB(Database):
                 (run_id,),
             )
 
+    @_resilient
     def update_progress(self, run_id: int, progress: dict) -> None:
         with self.cursor() as cur:
             cur.execute(
@@ -121,6 +168,7 @@ class PortalDB(Database):
                 (Jsonb(progress), run_id),
             )
 
+    @_resilient
     def set_run_publication(self, run_id: int, publication_id: int) -> None:
         """Привязать публикацию, созданную уже внутри прогона (новый текст)."""
         with self.cursor() as cur:
@@ -129,6 +177,7 @@ class PortalDB(Database):
                 (publication_id, run_id),
             )
 
+    @_resilient
     def finish_run(self, run_id: int, result: dict) -> None:
         with self.cursor() as cur:
             cur.execute(
@@ -140,6 +189,7 @@ class PortalDB(Database):
                 (Jsonb(result), run_id),
             )
 
+    @_resilient
     def set_result(self, run_id: int, result: dict) -> None:
         """Записать result, НЕ трогая статус (для отменённых экспериментов:
         частичный итог сохраняется, статус остаётся cancelled)."""
@@ -149,6 +199,7 @@ class PortalDB(Database):
                 (Jsonb(result), run_id),
             )
 
+    @_resilient
     def fail_run(self, run_id: int, error: str,
                  result: Optional[dict] = None) -> None:
         with self.cursor() as cur:
@@ -162,6 +213,7 @@ class PortalDB(Database):
                 (error, Jsonb(result) if result is not None else None, run_id),
             )
 
+    @_resilient
     def cancel_run(self, run_id: int) -> bool:
         """Мягкая отмена: только для незавершённых; True — статус изменён.
 
@@ -180,6 +232,7 @@ class PortalDB(Database):
             )
             return cur.fetchone() is not None
 
+    @_resilient
     def get_run(self, run_id: int) -> Optional[dict]:
         with self.cursor(commit=False) as cur:
             cur.execute(
@@ -188,6 +241,7 @@ class PortalDB(Database):
             )
             return cur.fetchone()
 
+    @_resilient
     def get_run_status(self, run_id: int) -> Optional[str]:
         """Лёгкая проверка статуса (для мягкой отмены в цикле исполнителя)."""
         with self.cursor(commit=False) as cur:
@@ -195,6 +249,7 @@ class PortalDB(Database):
             row = cur.fetchone()
             return row["status"] if row else None
 
+    @_resilient
     def list_runs(
         self,
         kind: Optional[str] = None,
@@ -227,6 +282,19 @@ class PortalDB(Database):
                 params + [limit, offset],
             )
             return total, cur.fetchall()
+
+    # ── Операции общего слоя data/db.py — с той же защитой от обрыва ──────
+    # Переопределяем не логику, а только устойчивость: тела остаются в data/db.py
+    # (единственный источник схемы), портал лишь оборачивает их повтором.
+    get_publication = _resilient(Database.get_publication)
+    add_publication = _resilient(Database.add_publication)
+    add_extraction_method = _resilient(Database.add_extraction_method)
+    add_extracted_keywords = _resilient(Database.add_extracted_keywords)
+    list_publications = _resilient(Database.list_publications)
+    count_publications_filtered = _resilient(Database.count_publications_filtered)
+    get_keywords = _resilient(Database.get_keywords)
+    get_abstracts = _resilient(Database.get_abstracts)
+    get_metrics = _resilient(Database.get_metrics)
 
 
 def run_row_to_info(row: dict) -> dict:

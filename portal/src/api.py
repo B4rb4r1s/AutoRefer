@@ -29,7 +29,7 @@ from .db import PortalDB, run_row_to_info
 from .health import check_services
 from .experiments import (inner_config, resolve_selection,
                           wrap_experiment_config)
-from .results import experiment_csv, study_rows_to_csv
+from .results import experiment_csv, study_rows_to_csv, write_study_tables
 from .schemas import (CalibrationRequest, ExperimentDetail, ExperimentRequest,
                       HealthResponse, LoadModelRequest, PublicationList,
                       RunAccepted, RunInfo, RunList, RunRequest,
@@ -383,6 +383,23 @@ def export_study(study_id: int) -> Response:
         content=csv_text, media_type="text/csv",
         headers={"Content-Disposition":
                  f'attachment; filename="study_{study_id}_summary.csv"'})
+
+
+@app.post("/api/studies/{study_id}/tables", tags=["studies"],
+          summary="Перезаписать сводные таблицы исследования на диск (§8)")
+def write_study_tables_now(study_id: int) -> dict:
+    """Регенерировать таблицы в results/ из БД.
+
+    Таблицы — производные от БД, поэтому восстановимы в любой момент: если
+    расчёт прервался и файлы не записались, их не нужно пересчитывать заново.
+    """
+    with _db() as db:
+        row = db.get_run(study_id)
+        if row is None or row["kind"] != "study":
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        paths = write_study_tables(db, study_id, settings.results_dir)
+    return {"study_id": study_id, "tables": {k: str(v) for k, v in paths.items()}}
 
 
 @app.post("/api/studies/{study_id}/resume", response_model=RunAccepted,

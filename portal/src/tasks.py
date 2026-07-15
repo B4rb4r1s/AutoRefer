@@ -40,6 +40,8 @@ def run_single_task(run_id: int, request: RunRequest) -> None:
         return
     try:
         execute_run(db, _kwe_client, _kgs_client, run_id, request)
+    except Exception:                                  # noqa: BLE001
+        logger.exception("Прогон %d: задача упала", run_id)
     finally:
         db.close()
 
@@ -56,6 +58,8 @@ def run_experiment_task(experiment_id: int, config_dict: dict,
     try:
         run_experiment(db, _kwe_client, _kgs_client, experiment_id,
                        config_dict, pub_ids, settings.results_dir)
+    except Exception:                                  # noqa: BLE001
+        logger.exception("Эксперимент %d: задача упала", experiment_id)
     finally:
         db.close()
 
@@ -70,6 +74,8 @@ def run_calibration_task(calibration_id: int, params: dict) -> None:
         return
     try:
         run_calibration(db, _tsm_client, calibration_id, params)
+    except Exception:                                  # noqa: BLE001
+        logger.exception("Калибровка %d: задача упала", calibration_id)
     finally:
         db.close()
 
@@ -86,5 +92,7 @@ def run_study_task(study_id: int, base_dict: dict, factors: dict,
     try:
         run_study(db, _kwe_client, _kgs_client, study_id,
                   base_dict, factors, pub_ids, settings.results_dir)
+    except Exception:                                  # noqa: BLE001
+        logger.exception("Исследование %d: задача упала", study_id)
     finally:
         db.close()

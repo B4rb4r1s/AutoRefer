@@ -174,34 +174,63 @@ def run_study(db, kwe, kgs, study_id: int, base_dict: dict, factors: dict,
     под исследованием пропускаются; недоделанные — продолжаются.
     """
     db.start_run(study_id)
-    configs = build_grid(RunConfig(**base_dict), factors)
-    total = len(configs)
+    error: str | None = None
+    failed_configs = 0
 
-    # Существующие эксперименты под исследованием — для возобновления.
-    _, existing = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
-    by_sig = {config_signature(e["config"]): e for e in existing}
+    try:
+        configs = build_grid(RunConfig(**base_dict), factors)
+        total = len(configs)
 
-    done = 0
-    for index, cfg in enumerate(configs):
-        if db.get_run_status(study_id) == "cancelled":
-            logger.info("Исследование %d отменено на конфигурации %d/%d",
-                        study_id, index, total)
-            break
+        # Существующие эксперименты под исследованием — для возобновления.
+        _, existing = db.list_runs(kind="experiment", parent_id=study_id,
+                                   limit=1_000_000)
+        by_sig = {config_signature(e["config"]): e for e in existing}
 
-        exp = by_sig.get(config_signature(cfg))
-        if exp and exp["status"] == "done":
-            done += 1
-            _study_progress(db, study_id, total, done, index + 1)
-            continue
+        done = 0
+        for index, cfg in enumerate(configs):
+            if db.get_run_status(study_id) == "cancelled":
+                logger.info("Исследование %d отменено на конфигурации %d/%d",
+                            study_id, index, total)
+                break
+            try:
+                exp = by_sig.get(config_signature(cfg))
+                if exp and exp["status"] == "done":
+                    continue                    # уже посчитана (идемпотентность)
+                exp_id = exp["id"] if exp else db.create_run(
+                    "experiment", cfg, parent_id=study_id)
+                run_experiment(db, kwe, kgs, exp_id, cfg, pub_ids, results_dir,
+                               skip_existing=True)
+            except Exception:                          # noqa: BLE001
+                # Одна конфигурация не должна ронять весь перебор: помечаем её
+                # и идём дальше (возобновление позже доделает недостающее).
+                logger.exception("Исследование %d: конфигурация %d/%d упала",
+                                 study_id, index + 1, total)
+                failed_configs += 1
+            finally:
+                done += 1
+                _study_progress(db, study_id, total, done, index + 1)
+    except Exception as exc:                           # noqa: BLE001
+        logger.exception("Исследование %d: сбой перебора", study_id)
+        error = f"{type(exc).__name__}: {exc}"
+    finally:
+        _finalize_study(db, study_id, results_dir, error, failed_configs)
 
-        exp_id = exp["id"] if exp else db.create_run(
-            "experiment", cfg, parent_id=study_id)
-        run_experiment(db, kwe, kgs, exp_id, cfg, pub_ids, results_dir,
-                       skip_existing=True)
-        done += 1
-        _study_progress(db, study_id, total, done, index + 1)
 
-    summary = study_summary(db, study_id)
+def _finalize_study(db, study_id: int, results_dir: Path, error: str | None,
+                    failed_configs: int = 0) -> None:
+    """Зафиксировать сводку и записать таблицы — при любом исходе.
+
+    Таблицы пишутся ВСЕГДА (даже после сбоя/отмены) по тому, что успело
+    посчитаться: CSV полностью регенерируются из БД, терять их из-за сбоя
+    незачем.
+    """
+    summary: dict = {}
+    try:
+        summary = study_summary(db, study_id)
+    except Exception as exc:                           # noqa: BLE001
+        logger.warning("Исследование %d: сводка не собрана: %s", study_id, exc)
+    if failed_configs:
+        summary["failed_configs"] = failed_configs
     try:
         from .results import write_study_tables
         summary["tables"] = {k: str(v) for k, v
@@ -209,13 +238,20 @@ def run_study(db, kwe, kgs, study_id: int, base_dict: dict, factors: dict,
     except Exception as exc:                           # noqa: BLE001
         logger.warning("Исследование %d: таблицы не записаны: %s", study_id, exc)
 
-    if db.get_run_status(study_id) == "cancelled":
-        summary["cancelled"] = True
-        db.set_result(study_id, summary)
-    else:
-        db.finish_run(study_id, summary)
-    logger.info("Исследование %d завершено: конфигураций %d, элементов %d",
-                study_id, summary["configs"], summary["items_done"])
+    try:
+        if error is not None:
+            db.fail_run(study_id, error, result=summary)
+        elif db.get_run_status(study_id) == "cancelled":
+            summary["cancelled"] = True
+            db.set_result(study_id, summary)
+        else:
+            db.finish_run(study_id, summary)
+    except Exception as exc:                           # noqa: BLE001
+        logger.error("Исследование %d: статус не записан: %s", study_id, exc)
+        return
+    logger.info("Исследование %d завершено: конфигураций %s, элементов %s%s",
+                study_id, summary.get("configs"), summary.get("items_done"),
+                f", СБОЙ: {error}" if error else "")
 
 
 def _study_progress(db, study_id, total, done, index) -> None:

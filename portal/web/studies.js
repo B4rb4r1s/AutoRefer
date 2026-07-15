@@ -28,6 +28,7 @@ async function init() {
   $("reload").addEventListener("click", loadList);
   $("reload-ref").addEventListener("click", () => loadReference().then(updateGridSize));
   $("resume-btn").addEventListener("click", resumeStudy);
+  $("tables-btn").addEventListener("click", writeTables);
   // Живой пересчёт размера сетки при любой правке осей.
   document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods").forEach(
     (b) => b.addEventListener("change", updateGridSize));
@@ -298,6 +299,7 @@ async function refreshDetail() {
   $("csv-link").href = `/api/studies/${study.run_id}/export.csv`;
   $("resume-btn").hidden = RUNNING.has(study.status);
   $("resume-btn").dataset.id = study.run_id;
+  $("tables-btn").dataset.id = study.run_id;
 
   clearTimeout(detailTimer);
   if (RUNNING.has(study.status)) detailTimer = setTimeout(refreshDetail, 2000);
@@ -321,6 +323,20 @@ async function resumeStudy() {
   try { await api("/api/studies/" + id + "/resume", { method: "POST" });
     openDetail(Number(id)); loadList();
   } catch (e) { $("msg").textContent = "Возобновление: " + e.message; }
+}
+
+// Таблицы — производные от БД: если расчёт прервался и файлы не записались,
+// их можно восстановить, не пересчитывая исследование заново.
+async function writeTables() {
+  const id = $("tables-btn").dataset.id;
+  const btn = $("tables-btn");
+  btn.disabled = true;
+  try {
+    const d = await api("/api/studies/" + id + "/tables", { method: "POST" });
+    $("msg").textContent = "Таблицы записаны: " + Object.values(d.tables).join(", ");
+  } catch (e) {
+    $("msg").textContent = "Запись таблиц: " + e.message;
+  } finally { btn.disabled = false; }
 }
 
 init();
