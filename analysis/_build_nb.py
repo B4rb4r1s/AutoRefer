@@ -102,7 +102,7 @@ md("""
 code("""
 # §3.1 Обзор прогонов и ошибки генерации
 print("portal_runs по kind × status:")
-print(pd.DataFrame(manifest["portal_runs_overview"]).to_string(index=False))
+ST.show(pd.DataFrame(manifest["portal_runs_overview"]))
 
 def error_kind(e: str) -> str:
     e = e or ""
@@ -121,7 +121,7 @@ err["model_short"] = err["model_label"].fillna("(неканонические)")
 t_err_kind = (err.groupby("error_kind").size().rename("n")
                  .sort_values(ascending=False).reset_index())
 print("\\nПричины ошибок (experiment_item, status=error):")
-print(t_err_kind.to_string(index=False))
+ST.show(t_err_kind)
 
 # Частота ошибок по моделям и режимам (done+error как знаменатель)
 de = items[items["status"].isin(["done", "error"]) & items["is_canon_model"]]
@@ -136,7 +136,7 @@ keynums["errors_total"] = int(len(err))
 keynums["error_top_kind"] = t_err_kind.iloc[0].to_dict()
 piv = t_err_rate.pivot(index="model_label", columns="mode", values="error_rate")
 print("\\nДоля ошибок по модель × режим:")
-print(piv.round(3).to_string())
+ST.show(piv.round(3), index=True)
 """)
 
 code("""
@@ -145,7 +145,7 @@ noncanon = items[~items["is_canon_model"]]
 t_noncanon = (noncanon.groupby(["model", "status"]).size().rename("n")
               .reset_index().sort_values("n", ascending=False))
 print("Неканонические модели (исключены из основного анализа):")
-print(t_noncanon.head(15).to_string(index=False))
+ST.show(t_noncanon.head(15))
 ST.save_table(t_noncanon, "anomalies_noncanonical_models")
 
 bad_profiles = items[~items["profile_id"].isin(D.PROFILE_ALPHA) &
@@ -160,7 +160,7 @@ era_tab = (items[items["is_canon_model"] & (items["status"] == "done") &
            .pivot_table(index=["mode", "terms_key"], columns="era",
                         values="n", fill_value=0))
 print("\\nПрогоны по эпохам (канон-модели, 3 профиля, done):")
-print(era_tab.to_string())
+ST.show(era_tab, index=True)
 ST.save_table(era_tab.reset_index(), "anomalies_era_coverage")
 
 # Политика эпох + дедупликация
@@ -181,6 +181,30 @@ print(f"Канонический срез (v15-rRl, 5 моделей, done, эп
 print(f"Проверка: максимум эпох в одном арме = {mix} "
       f"({'OK — смеси версий KWE нет' if mix == 1 else 'ВНИМАНИЕ: смесь!'})")
 keynums["canon_max_eras_per_arm"] = int(mix)
+""")
+
+code("""
+# §3.2.1 Провенанс: не перемешаны ли армы между исследованиями (studies)?
+# В БД одна логическая ячейка (модель,режим,метод,профиль,документ) встречается
+# в нескольких studies/эпохах; после политики эпох + дедупа каждый арм должен
+# сводиться к ОДНОМУ исследованию с ОДНОЙ конфигурацией. Проверяем явно.
+prov = (canon.groupby(["mode", "terms_key"])
+        .agg(n=("run_id", "size"),
+             studies=("study_id", "nunique"),
+             study_ids=("study_id", lambda s: sorted(set(s.dropna().astype(int)))),
+             backends=("backend", "nunique"),
+             t_maxes=("t_max", "nunique"),
+             top_ks=("terms_top_k", "nunique"))
+        .reset_index())
+print("Провенанс канонических армов (v15): один study и один конфиг на арм?")
+ST.show(prov)
+mixed_arms = prov[(prov["studies"] > 1) | (prov["backends"] > 1) |
+                  (prov["t_maxes"] > 1) | (prov["top_ks"] > 1)]
+print(f"Армов с разбросом study/backend/t_max/top_k: {len(mixed_arms)} "
+      f"({'OK — каждый арм однороден, перемешивания нет' if len(mixed_arms)==0 else 'ВНИМАНИЕ: см. выше'})")
+keynums["provenance_mixed_arms"] = int(len(mixed_arms))
+keynums["provenance_study_map"] = {
+    f"{r['mode']}·{r['terms_key']}": r["study_ids"] for _, r in prov.iterrows()}
 """)
 
 code("""
@@ -218,7 +242,7 @@ grid = (cond.pivot_table(index="model_label", columns="condition",
         .reindex(D.MODEL_ORDER))
 ST.save_table(grid.reset_index(), "anomalies_grid_completeness_v15")
 print("\\nПолнота сетки (уникальных документов, профиль v15-rRl):")
-print(grid.fillna(0).astype(int).to_string())
+ST.show(grid.fillna(0).astype(int), index=True)
 """)
 
 md("""
@@ -282,9 +306,9 @@ macro = (t3a.groupby("mode", observed=True)
          .assign(model="— в среднем (macro) —"))
 t3a_full = pd.concat([t3a, macro], ignore_index=True)
 ST.save_table(t3a_full, "block3_modes_summary", markdown=True, latex=True)
-print(t3a.to_string(index=False))
+ST.show(t3a)
 print()
-print(macro.to_string(index=False))
+ST.show(macro)
 keynums["b3_macro"] = macro.set_index("mode")["mean_q"].to_dict()
 """)
 
@@ -313,7 +337,7 @@ t3b = pd.DataFrame(test_rows)[[
     "comparison", "model", "n_pairs", "mean_base", "mean_treat",
     "delta_abs", "delta_rel_pct", "p", "p_holm", "r_rb", "sig"]]
 ST.save_table(t3b, "block3_paired_tests", markdown=True, latex=True)
-print(t3b.to_string(index=False))
+ST.show(t3b)
 
 crit = t3b[t3b["comparison"] == "E2−E1"]
 keynums["b3_E2_vs_E1"] = crit.to_dict(orient="records")
@@ -418,7 +442,7 @@ macro4 = (t4a.groupby("terms_method", observed=True)
                n=("n", "sum")).round(4).reset_index())
 ST.save_table(t4a, "block4_terms_summary", markdown=True, latex=True)
 ST.save_table(macro4, "block4_terms_macro", markdown=True)
-print(macro4.sort_values("mean_q", ascending=False).to_string(index=False))
+ST.show(macro4.sort_values("mean_q", ascending=False))
 keynums["b4_macro"] = macro4.set_index("terms_method")["mean_q"].to_dict()
 """)
 
@@ -447,7 +471,7 @@ t4b = pd.DataFrame(test_rows)[[
 t4b = t4b.rename(columns={"mean_base": "mean_q_vs",
                           "mean_treat": "mean_q_dep_tree"})
 ST.save_table(t4b, "block4_paired_tests", markdown=True, latex=True)
-print(t4b.to_string(index=False))
+ST.show(t4b)
 pos = int(((t4b["delta_abs"] > 0) & (t4b["p_holm"] < 0.05)).sum())
 print(f"\\ndep_tree значимо лучше в {pos} из {len(t4b)} сравнений "
       f"(указан Δ = dep_tree − базовый)")
@@ -566,7 +590,7 @@ for mode, g in feats.groupby("mode"):
     })
 t5 = pd.DataFrame(summ_rows)
 ST.save_table(t5, "block5_trajectory_summary", markdown=True, latex=True)
-print(t5.to_string(index=False))
+ST.show(t5)
 keynums["b5_summary"] = t5.to_dict(orient="records")
 
 stops = (feats.groupby(["mode", "stop_reason"]).size().rename("n")
@@ -574,56 +598,61 @@ stops = (feats.groupby(["mode", "stop_reason"]).size().rename("n")
 stops["share"] = stops.groupby("mode")["n"].transform(lambda s: s / s.sum())
 ST.save_table(stops, "block5_stop_reasons")
 print()
-print(stops.round(3).to_string(index=False))
+ST.show(stops.round(3))
 keynums["b5_stops"] = stops.to_dict(orient="records")
 """)
 
 code("""
-# Рис. F5A: динамика Q по итерациям — сырое среднее живых и best-so-far
+# Рис. F5A: динамика процесса — (слева) доля активных, (справа) best-so-far.
+# ВАЖНО: НЕ строим «сырое среднее живых» — это смещённая по выживаемости
+# кривая (успешные прогоны рано выходят в c1 и покидают пул, к t=3–4
+# остаются лишь единичные трудные документы; см. текст ниже). Честные виды:
+# доля ещё активных прогонов и монотонный best-so-far.
 T_MAX = 5
-def curves(g_traj, runs_index):
-    raw_mean, alive, bs_mean, bs_q1, bs_q3 = [], [], [], [], []
-    # best-so-far с forward-fill до T_max (после останова лучший не меняется)
-    bs = (g_traj.pivot(index="run_id", columns="iteration", values="q")
-          .reindex(runs_index).cummax(axis=1)
-          .reindex(columns=range(T_MAX)).ffill(axis=1))
-    raw = g_traj.pivot(index="run_id", columns="iteration", values="q") \\
-        .reindex(runs_index).reindex(columns=range(T_MAX))
-    for t in range(T_MAX):
-        raw_mean.append(raw[t].mean())
-        alive.append(int(raw[t].notna().sum()))
-        bs_mean.append(bs[t].mean())
-        bs_q1.append(bs[t].quantile(0.25))
-        bs_q3.append(bs[t].quantile(0.75))
-    return raw_mean, alive, bs_mean, bs_q1, bs_q3
-
-fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.0), sharex=True)
 xs = np.arange(T_MAX)
+fig, axes = plt.subplots(1, 2, figsize=(9.8, 4.0))
+fig.subplots_adjust(wspace=0.28)
+
 for mode in ["E3", "E4"]:
     ids = feats.loc[feats["mode"] == mode, "run_id"]
-    gtr = tj5[tj5["run_id"].isin(ids)]
-    raw_mean, alive, bs_mean, bs_q1, bs_q3 = curves(gtr, ids)
+    lengths = feats.loc[feats["mode"] == mode, "length"].values
+    n_total = len(lengths)
     c = ST.MODE_COLORS[mode]
-    axes[0].plot(xs, raw_mean, marker=ST.MODE_MARKERS[mode], color=c,
-                 label=f"{mode} (сырое среднее живых)")
+
+    # (слева) доля прогонов, ещё активных на итерации t = длина траектории > t
+    share_active = [float((lengths > t).mean()) for t in xs]
+    axes[0].plot(xs, [s * 100 for s in share_active],
+                 marker=ST.MODE_MARKERS[mode], color=c,
+                 label=f"{mode} (N={n_total})")
+    for t in xs:
+        n_alive = int((lengths > t).sum())
+        axes[0].annotate(f"{n_alive}", (t, share_active[t] * 100),
+                         textcoords="offset points", xytext=(0, 7),
+                         ha="center", fontsize=7.5, color=c)
+
+    # (справа) best-so-far с forward-fill до T_max
+    gtr = tj5[tj5["run_id"].isin(ids)]
+    bs = (gtr.pivot(index="run_id", columns="iteration", values="q")
+          .reindex(ids).cummax(axis=1)
+          .reindex(columns=range(T_MAX)).ffill(axis=1))
+    bs_mean = [bs[t].mean() for t in xs]
     axes[1].plot(xs, bs_mean, marker=ST.MODE_MARKERS[mode], color=c,
                  label=f"{mode} (best-so-far)")
-    axes[1].fill_between(xs, bs_q1, bs_q3, color=c, alpha=0.13, lw=0)
-    if mode == "E4":
-        for t, n in enumerate(alive):
-            label = f"n(E4)={n}" if t == 0 else f"n={n}"
-            axes[0].annotate(label, (t, raw_mean[t]),
-                             textcoords="offset points", xytext=(0, -14),
-                             ha="center", fontsize=8, color=ST.INK_MUTED)
-axes[0].set_title("Средняя Q активных прогонов на итерации t")
+    axes[1].fill_between(xs, [bs[t].quantile(.25) for t in xs],
+                         [bs[t].quantile(.75) for t in xs],
+                         color=c, alpha=0.13, lw=0)
+
+axes[0].set_title("Доля прогонов, ещё активных на итерации t\\n"
+                  "(подписи — число активных прогонов)")
+axes[0].set_ylabel("Доля активных, %")
+axes[0].set_ylim(0, 105)
 axes[1].set_title("Средний best-so-far Q* к итерации t (IQR)")
+axes[1].set_ylabel("Q* (профиль α=15)")
 for ax in axes:
     ax.set_xlabel("Итерация t")
     ax.set_xticks(xs)
-axes[0].legend(loc="upper right", fontsize=8.5)
-axes[1].legend(loc="lower right", fontsize=8.5)
-axes[0].set_ylabel("Q (профиль α=15)")
-fig.suptitle("Динамика итерационного процесса (E3 и E4·dep-trees)", y=1.02)
+    ax.legend(loc="best", fontsize=8.5)
+fig.suptitle("Динамика итерационного процесса (E3 и E4·dep-trees)", y=1.03)
 ST.savefig(fig, "block5_F5A_q_dynamics")
 plt.show()
 """)
@@ -676,9 +705,19 @@ md("""
 **Что показывают данные (блок 5).**
 Почти половина траекторий (46.4% E3, 46.0% E4) завершается на первой итерации
 — реферат сразу попадает в целевую зону; средняя длина 2.07–2.08 итерации,
-полные 5 итераций — лишь 6.0–8.0%. Снижение «сырой» средней Q активных
-прогонов по итерациям — эффект выбытия успешных (лучшие уходят на t=0–1,
-к t=4 остаются трудные документы), а не деградация процесса. Причины останова: цель c1 — 78–83%,
+полные 5 итераций — лишь 6.0–8.0%. Процесс **фронт-нагружен**: доля активных
+прогонов падает с 100% до ~13% (E3) / ~14% (E4) к t=1 и до единиц к t=4
+(рис. F5A, слева) — большинство документов «решается» за 1–2 шага.
+
+_Методическое (почему нельзя строить «среднюю Q активных на итерации t»)._
+Такая кривая **смещена по выживаемости**: успешные прогоны рано выходят в
+целевую зону и покидают пул, поэтому к t=3–4 остаётся крошечная
+самоотобранная выборка трудных документов (E3: 38 из 478; E4: 27 из 454) с
+низким стартом (их средняя q₀≈0.45–0.49 против 0.68 по всем). Средняя по ним
+«прыгает» (у E3 на t=4 поднимается до 0.67) не потому, что процесс лучше на
+последнем шаге, а из-за малой и нерепрезентативной выборки — читать этот
+«подъём» как тренд нельзя. Честный монотонный вид — **best-so-far**
+(рис. F5A, справа). Причины останова: цель c1 — 78–83%,
 «θ не изменилась» — 9–10%, исчерпание T_max — 6–7%, стагнация — 2–4%
 (ранний останов по порогу Q в конфигурации исследования отключён).
 **Немонотонность существенна:** среди траекторий длиной >1 Q снижается хотя
@@ -736,7 +775,7 @@ for (lbl, fam), g in e1_all.groupby(["method_label", "family"]):
 t1a = (pd.DataFrame(rows).sort_values("mean_q", ascending=False)
        .reset_index(drop=True))
 ST.save_table(t1a, "block1_e1_methods_summary", markdown=True, latex=True)
-print(t1a.to_string(index=False))
+ST.show(t1a)
 keynums["b1_top"] = t1a.head(3)[["method", "mean_q"]].to_dict(orient="records")
 keynums["b1_bottom"] = t1a.tail(3)[["method", "mean_q"]].to_dict(orient="records")
 """)
@@ -764,7 +803,7 @@ t1b = t1b.rename(columns={"mean_base": "mean_q_baseline",
                           "mean_treat": "mean_q_llm",
                           "delta_abs": "delta_llm_minus_baseline"})
 ST.save_table(t1b, "block1_paired_llm_vs_baselines", markdown=True, latex=True)
-print(t1b.to_string(index=False))
+ST.show(t1b)
 keynums["b1_llm_vs_baselines"] = t1b.to_dict(orient="records")
 """)
 
@@ -882,7 +921,7 @@ ST.save_table(t2b, "block2_class_by_family", markdown=True)
 pv = (t2b.pivot(index="family", columns="class", values="share")
       .reindex(["LLM", "трансформер", "экстрактивный"])
       .reindex(columns=D.CLASS_ORDER).fillna(0))
-print((pv * 100).round(1).to_string())
+ST.show((pv * 100).round(1), index=True)
 keynums["b2_class_by_family"] = pv.round(4).to_dict(orient="index")
 
 fig, ax = plt.subplots(figsize=(7.6, 3.6))
@@ -963,7 +1002,7 @@ for a, p in profs.items():
     })
 t6a = pd.DataFrame(rows)
 ST.save_table(t6a, "block6_profiles_by_alpha", markdown=True, latex=True)
-print(t6a.to_string(index=False))
+ST.show(t6a)
 p15 = profs[15]
 print(f"\\nОбщие μ: lex={p15.mu.lex:.4f} sem={p15.mu.sem:.4f} "
       f"comp={p15.mu.comp:.4f};  σ: {p15.sigma.lex:.4f}/"
@@ -1000,7 +1039,7 @@ for arm, alpha in D.PROFILE_ALPHA.items():
 t6v = pd.DataFrame(ver_rows)
 ST.save_table(t6v, "block6_arm_verification", markdown=True)
 print()
-print(t6v.to_string(index=False))
+ST.show(t6v)
 keynums["b6_verification"] = t6v.to_dict(orient="records")
 """)
 
@@ -1016,7 +1055,7 @@ for a in (10, 15, 20):
                           "share_c1": round((g[f"class_a{a}"] == "c1").mean(), 4)})
 t6s = pd.DataFrame(sens_rows)
 ST.save_table(t6s, "block6_alpha_sensitivity_c1", markdown=True, latex=True)
-print(t6s.pivot(index="mode", columns="alpha", values="share_c1").to_string())
+ST.show(t6s.pivot(index="mode", columns="alpha", values="share_c1"), index=True)
 keynums["b6_alpha_c1"] = t6s.to_dict(orient="records")
 
 dist = {a: zc[f"class_a{a}"].value_counts(normalize=True)
@@ -1137,7 +1176,7 @@ t_ab = t_ab.rename(columns={"mean_base": "mean_q_старый",
                             "mean_treat": "mean_q_новый",
                             "delta_abs": "delta_новый_минус_старый"})
 ST.save_table(t_ab, "ab_kwe_old_vs_new", markdown=True, latex=True)
-print(t_ab.to_string(index=False))
+ST.show(t_ab)
 
 summary_ab = (t_ab.groupby(["mode", "роль"])
               .agg(n_моделей=("model", "size"),
@@ -1145,7 +1184,7 @@ summary_ab = (t_ab.groupby(["mode", "роль"])
                    значимых=("p_holm", lambda s: int((s < 0.05).sum())))
               .round(4).reset_index())
 print()
-print(summary_ab.to_string(index=False))
+ST.show(summary_ab)
 keynums["ab_kwe"] = t_ab.to_dict(orient="records")
 keynums["ab_kwe_summary"] = summary_ab.to_dict(orient="records")
 """)
@@ -1247,7 +1286,7 @@ t_kwe["роль"] = np.where(t_kwe["method"] == "dep_tree", "метод сетк
                   np.where(t_kwe["method"] == D.KWE_LEGACY_ROW,
                            "легаси-пайплайн (справочно)", "базовый источник"))
 ST.save_table(t_kwe, "block4x_kwe_intrinsic", markdown=True, latex=True)
-print(t_kwe.to_string(index=False))
+ST.show(t_kwe)
 
 grid_rows = t_kwe[t_kwe["method"].isin(D.KWE_TO_TERMS)]
 rank_dep = (grid_rows.sort_values("MAP_lemma", ascending=False)
@@ -1269,7 +1308,7 @@ rho_on = sps.spearmanr(merged["map_2026_04_5000"], merged["map_2026_07_16866"])
 merged = merged.sort_values("map_2026_07_16866", ascending=False).round(4)
 ST.save_table(merged, "block4x_reproducibility", markdown=True)
 print()
-print(merged.to_string(index=False))
+ST.show(merged)
 print(f"Spearman ρ(апрель-5000, июль-16866) = {rho_on.statistic:.3f} "
       f"(p={rho_on.pvalue:.2g}, n={len(merged)}) — воспроизводимость выборки")
 keynums["kwe_reproducibility_spearman"] = round(float(rho_on.statistic), 3)
@@ -1281,7 +1320,7 @@ chk = (kwe_pre[kwe_pre["match_mode"] == "lemma"].set_index("method")["map"]
              .set_index("method")["map"].rename("после")))
 chk["Δ"] = (chk["после"] - chk["до"]).round(5)
 print("\\nMAP_lemma до/после обновления (строки БД):")
-print(chk.round(4).to_string())
+ST.show(chk.round(4), index=True)
 keynums["kwe_pre_post_rows"] = chk.round(5).reset_index().to_dict(orient="records")
 """)
 
@@ -1295,7 +1334,7 @@ kwe_map = (kwe_new[kwe_new["match_mode"] == "partial"][["method", "map"]]
 ix = kwe_map.merge(q_e4, on="terms_method")
 rho_ie = sps.spearmanr(ix["map"], ix["mean_q_e4"])
 ST.save_table(ix.round(4), "block4x_intrinsic_vs_q")
-print(ix.round(4).to_string(index=False))
+ST.show(ix.round(4))
 print(f"\\nSpearman ρ(MAP_partial, Q̄_E4) = {rho_ie.statistic:.3f} "
       f"(p={rho_ie.pvalue:.2g}, n={len(ix)})")
 keynums["kwe_intrinsic_vs_q"] = {

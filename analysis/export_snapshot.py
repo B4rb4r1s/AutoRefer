@@ -35,7 +35,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT_DIR = ROOT / "results" / "snapshot"
+SNAPSHOT_DIR = ROOT / "analysis" / "results" / "snapshot"
 PROFILES_DIR = ROOT / "modules" / "TSM" / "profiles"
 
 DEFAULT_DSN = "postgresql://user:1234@localhost:5534/articles"

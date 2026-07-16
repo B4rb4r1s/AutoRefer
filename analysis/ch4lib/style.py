@@ -17,8 +17,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-FIGURES_DIR = ROOT / "results" / "figures"
-TABLES_DIR = ROOT / "results" / "tables"
+# results живёт внутри analysis/ (единое место, ср. data.SNAPSHOT).
+RESULTS_DIR = ROOT / "analysis" / "results"
+FIGURES_DIR = RESULTS_DIR / "figures"
+TABLES_DIR = RESULTS_DIR / "tables"
 
 # ── Палитра (референс-инстанс dataviz, светлая поверхность) ──────────────
 SLOTS = ["#2a78d6",  # 1 blue
@@ -104,6 +106,29 @@ def savefig(fig: plt.Figure, name: str) -> Path:
 
 
 # ── Таблицы ──────────────────────────────────────────────────────────────
+
+def show(df, index: bool = False, **kwargs):
+    """Аккуратный вывод таблицы в ноутбуке (display вместо print.to_string).
+
+    В Jupyter рендерит HTML-таблицу; вне ноутбука — печатает текстом. Для
+    DataFrame по умолчанию скрывает служебный индекс (index=False).
+    """
+    try:
+        from IPython.display import display
+    except Exception:
+        display = None
+    if display is None:
+        print(df.to_string(index=index) if isinstance(df, pd.DataFrame)
+              else df)
+        return
+    if isinstance(df, pd.DataFrame) and not index:
+        try:
+            display(df.style.hide(axis="index"))
+            return
+        except Exception:
+            pass
+    display(df)
+
 
 def df_to_markdown(df: pd.DataFrame, float_fmt: str = "{:.4g}") -> str:
     """Markdown-таблица без внешних зависимостей (tabulate не нужен)."""
