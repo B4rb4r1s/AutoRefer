@@ -98,7 +98,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Пересчёт сырых метрик базлайнов (ruRoberta)")
     ap.add_argument("--dsn", default=os.environ.get(
         "DB_DSN", "postgresql://user:1234@localhost:5534/articles"))
-    ap.add_argument("--out", default=str(ROOT / "results" / "snapshot"
+    ap.add_argument("--out", default=str(ROOT / "analysis" / "results"
+                                         / "snapshot"
                                          / "baseline_raw_ruroberta.csv"))
     ap.add_argument("--device", default=os.environ.get("BERTSCORE_DEVICE", "cuda"))
     ap.add_argument("--chunk", type=int, default=256,

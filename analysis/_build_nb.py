@@ -393,6 +393,37 @@ ST.savefig(fig, "block3_F3B_c1_by_mode")
 plt.show()
 """)
 
+code("""
+# Рис. F3C: чувствительность доли c1 к α по режимам (Q по F3A — α-инвариантна).
+# Классы пересчитываются из готовых z под тремя ruRoberta-профилями.
+from ch4lib import qtools as Q
+profs_a3 = {a: Q.load_alpha_profile(a) for a in (10, 15, 20)}
+zc3 = b3[["mode", "z_lex", "z_sem", "z_comp"]].copy()
+f3c_rows = []
+for a in (10, 15, 20):
+    cls = Q.classify_z(profs_a3[a], zc3).values
+    for mode, g in zc3.assign(c=cls).groupby("mode"):
+        f3c_rows.append({"alpha": a, "mode": mode,
+                         "share_c1": round((g["c"] == "c1").mean(), 4)})
+t3c = pd.DataFrame(f3c_rows)
+ST.save_table(t3c.pivot(index="mode", columns="alpha", values="share_c1")
+              .reset_index(), "block3_F3C_c1_by_alpha", markdown=True, latex=True)
+
+fig, ax = plt.subplots(figsize=(6.6, 4.0))
+for mode in D.MODE_ORDER:
+    sub = t3c[t3c["mode"] == mode].sort_values("alpha")
+    ax.plot(sub["alpha"], sub["share_c1"] * 100, marker=ST.MODE_MARKERS[mode],
+            color=ST.MODE_COLORS[mode], label=mode)
+ax.set_xticks([10, 15, 20])
+ax.set_xlabel("α (перцентиль отсечения)")
+ax.set_ylabel("Доля целевой зоны c1, %")
+ax.set_title("F3C. Доля c1 по режимам при α=10/15/20\\n"
+             "(порядок E3≳E4>E1>E2 сохраняется; Q — α-инвариантна, см. F3A)")
+ax.legend(fontsize=8.5)
+ST.savefig(fig, "block3_F3C_c1_by_alpha")
+plt.show()
+""")
+
 md("""
 **Что показывают данные (блок 3).**
 **Критическая проверка подтверждена — и на обновлённом KWE даже сильнее:**
@@ -406,6 +437,12 @@ E4−E1 = +4.3…+29.0% отн. (4 модели ***, Qwen2.5-7B **). Итера�
 прироста Q не добавляют — источник прироста именно контур коррекции, а не
 термины. Формулировка положения №1 должна опираться на пары E1→E4 и E2→E4,
 но не утверждать превосходство E4 над E3.
+
+_Чувствительность к α (F3C)._ Q по режимам (F3A) от α не зависит, поэтому
+упорядочение E3≳E4>E1>E2 α-инвариантно по построению. Доля целевой зоны c1
+(F3C) с ростом α монотонно падает у всех режимов (E4: 81→77→61%), но
+**порядок режимов сохраняется** при α=10/15/20 — вывод положения №1 робастен
+к выбору α.
 """)
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -513,8 +550,10 @@ md("""
 **Честный отрицательный результат (на обновлённом KWE):** в итерационном
 контуре (E4) предложенный KWE (`dep-trees`) значимо не превосходит ни один
 базовый источник терминов ни на одной модели — 0 из 25 сравнений после
-поправки Холма; значимых проигрышей тоже нет (0/25). Межметодный разброс
-средних Q минимален: 0.782 (KeyBERT) … 0.810 (TextRank), т.е. ≤3.5% отн.;
+поправки Холма. Значимый проигрыш один из 25: Qwen3-8B против TextRank
+(−3.8% отн., p_holm=0.035, *) — единичный, малой величины, на остальных
+24 сравнениях различий нет. Межметодный разброс средних Q минимален:
+0.782 (KeyBERT) … 0.810 (TextRank), т.е. ≈3.6% отн.;
 dep-trees — 0.800. Вывод для §4.4.5: **качество по Q в контуре ОС
 нечувствительно к источнику терминов** — итерационная коррекция компенсирует
 различия экстракторов (согласуется с E4≈E3 блока 3 и с нулевым эффектом
@@ -717,8 +756,8 @@ _Методическое (почему нельзя строить «средн
 «прыгает» (у E3 на t=4 поднимается до 0.67) не потому, что процесс лучше на
 последнем шаге, а из-за малой и нерепрезентативной выборки — читать этот
 «подъём» как тренд нельзя. Честный монотонный вид — **best-so-far**
-(рис. F5A, справа). Причины останова: цель c1 — 78–83%,
-«θ не изменилась» — 9–10%, исчерпание T_max — 6–7%, стагнация — 2–4%
+(рис. F5A, справа). Причины останова: цель c1 — 81–86%,
+«θ не изменилась» — 8–12%, исчерпание T_max — 4–5%, стагнация — 1–3%
 (ранний останов по порогу Q в конфигурации исследования отключён).
 **Немонотонность существенна:** среди траекторий длиной >1 Q снижается хотя
 бы на одном шаге в 48.8% (E3) и 54.7% (E4) случаев — стратегия best-so-far
@@ -836,10 +875,12 @@ plt.show()
 md("""
 **Что показывают данные (блок 1).**
 В базовой линии E1 все пять LLM занимают верх рейтинга (средняя Q
-0.64–0.79); лучший не-LLM метод — ruT5-Gazeta (0.566) — ниже худшей LLM.
-Разрыв среднего Q пяти LLM на общих документах: значим против **всех** шести
-базлайнов; против слабых (LexRank, TextRank, mBART) r_rb=1.0 — LLM лучше на
-каждом документе. Доля целевой зоны: LLM 34–61%, ruT5 20%,
+0.63–0.79); лучший не-LLM метод — ruT5-Gazeta (0.566) — ниже худшей LLM
+(Qwen3-8B, 0.627). Разрыв среднего Q пяти LLM на общих документах значим
+против **всех пяти** доступных базлайнов (все ***): +13.3% отн. к ruT5,
++28.2% к mT5-XLSum, +180% к LexRank, +238% к TextRank, +279% к mBART;
+у трёх слабых r_rb=1.0 — LLM лучше на каждом документе. Доля целевой зоны:
+LLM 35–65%, ruT5 20%,
 mT5 4.6%, экстрактивные и mBART — 0%. Отдельная находка: **mBART-Gazeta
 деградирует вне новостного домена** (Q=0.164, z̄_sem=−5.8 — вырожденные
 короткие рефераты), тогда как ruT5, обученный на том же корпусе Газеты,
@@ -950,6 +991,84 @@ plt.show()
 """)
 
 md("""
+### Блок 2 — чувствительность к α (§4.3): границы зон и классы
+
+Q от α не зависит (см. блок 6), поэтому Q-диаграммы при α=10/20 не меняются —
+но **классификация меняется**: с ростом α целевая зона (границы ν) сужается.
+Ниже — то же E1-пространство и те же семейства при трёх α.
+""")
+
+code("""
+# Пересчёт классов E1-датасета под тремя α (z фиксированы, меняются только ν).
+ALPHAS = (10, 15, 20)
+profs_a = {a: Q.load_alpha_profile(a) for a in ALPHAS}
+e1_alpha = e1_all.copy()
+for a in ALPHAS:
+    e1_alpha[f"class_a{a}"] = Q.classify_z(profs_a[a], e1_alpha).values
+
+# Рис. F2D: границы целевой зоны в z-пространстве при α=10/15/20 (точки те же)
+xlim = axis_lims(e1_alpha["z_lex"], nu15["lex"]["lo"], nu15["lex"]["hi"])
+ylim = axis_lims(e1_alpha["z_sem"], nu15["sem"]["lo"], nu15["sem"]["hi"])
+fig, axes = plt.subplots(1, 3, figsize=(12.4, 4.3), sharex=True, sharey=True)
+for ax, a in zip(axes, ALPHAS):
+    nu = Q.nu_dict(profs_a[a])
+    for fam in ["LLM", "трансформер", "экстрактивный"]:
+        g = e1_alpha[e1_alpha["family"] == fam]
+        ax.scatter(g["z_lex"], g["z_sem"], s=8, alpha=0.30, lw=0,
+                   color=ST.FAMILY_COLORS[fam], marker=ST.FAMILY_MARKERS[fam],
+                   label=fam if a == 10 else None)
+    for v in (-nu["lex"]["lo"], nu["lex"]["hi"]):
+        ax.axvline(v, color=ST.INK_MUTED, lw=1.0, ls="--")
+    for v in (-nu["sem"]["lo"], nu["sem"]["hi"]):
+        ax.axhline(v, color=ST.INK_MUTED, lw=1.0, ls="--")
+    share_c1 = float((e1_alpha[f"class_a{a}"] == "c1").mean())
+    ax.set_title(f"α={a}  (доля c1 = {share_c1*100:.0f}%)")
+    ax.set_xlabel("z_lex (лексическое перекрытие)")
+axes[0].set_ylabel("z_sem (семантическая близость)")
+axes[0].set_xlim(*xlim)
+axes[0].set_ylim(*ylim)
+leg = axes[0].legend(loc="lower right", fontsize=8, markerscale=1.8)
+for lh in leg.legend_handles:
+    lh.set_alpha(1.0)
+fig.suptitle("F2D. Сужение целевой зоны с ростом α (E1; точки одинаковы, "
+             "сдвигаются только границы ν)", y=1.02)
+ST.savefig(fig, "block2_F2D_zones_by_alpha")
+plt.show()
+""")
+
+code("""
+# Рис. F2E: распределение классов по семействам при α=10/15/20
+FAM_ORDER = ["LLM", "трансформер", "экстрактивный"]
+fig, axes = plt.subplots(1, 3, figsize=(12.4, 4.0), sharex=True)
+fig.subplots_adjust(bottom=0.28)
+for ax, a in zip(axes, ALPHAS):
+    pv = (e1_alpha.groupby("family")[f"class_a{a}"]
+          .value_counts(normalize=True).unstack()
+          .reindex(FAM_ORDER).reindex(columns=D.CLASS_ORDER).fillna(0))
+    left = np.zeros(len(pv))
+    for cls in D.CLASS_ORDER:
+        vals = pv[cls].values * 100
+        ax.barh(np.arange(len(pv)), vals, left=left, height=0.6,
+                color=ST.CLASS_COLORS[cls], edgecolor="white", lw=1.0,
+                label=D.CLASS_LABELS[cls] if a == 10 else None)
+        left += vals
+    ax.set_yticks(np.arange(len(pv)))
+    ax.set_yticklabels(FAM_ORDER if a == 10 else [])
+    ax.invert_yaxis()
+    ax.set_title(f"α={a}")
+    ax.set_xlabel("Доля рефератов, %")
+    ax.grid(axis="x")
+    ax.grid(axis="y", visible=False)
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncols=4, fontsize=8,
+           bbox_to_anchor=(0.5, -0.02))
+fig.suptitle("F2E. Диагностические классы по семействам при α=10/15/20 (E1)",
+             y=1.0)
+ST.savefig(fig, "block2_F2E_classes_by_alpha")
+plt.show()
+""")
+
+md("""
 **Что показывают данные (блок 2).**
 Метрика **диагностична**: три семейства дают три разных характерных профиля
 классов. LLM — 48% c1 при 25% c5 (недостаточное сжатие — «пишут длинно»);
@@ -964,6 +1083,13 @@ md("""
 (полоса экстрактивных; вырожденный кластер mBART при z_sem≈−6) — метрика
 различает ТИПЫ методов по характеру отклонений, а не сводится к одному
 числу.
+
+_Чувствительность к α (F2D/F2E)._ С ростом α целевая зона сужается (границы
+ν стягиваются: доля c1 по всему E1-набору 17%→12%→10% при α=10/15/20), но
+**качественная картина семейств устойчива**: LLM удерживают наибольшую долю
+c1 при любом α, трансформеры остаются в c6 (избыточное сжатие), экстрактивные
+— в c5; переклассификация сдвигает границы, не переставляя семейства. Сами
+z-координаты (и Q) от α не зависят — меняются лишь пороги классификации.
 """)
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -1044,59 +1170,42 @@ keynums["b6_verification"] = t6v.to_dict(orient="records")
 """)
 
 code("""
-# Чувствительность классов к α: фиксированный срез (v15-арм), переклассификация
+# Сводка робастности выводов к α (числа; графики α — в блоках 2 и 3).
+# Q α-инвариантна по построению → Q-выводы (блоки 1,3,4,A/B) не зависят от α;
+# зависят только классы/доля целевой зоны (см. F2D/F2E/F3C).
 zc = b3[["model_label", "mode", "q", "z_lex", "z_sem", "z_comp"]].copy()
 sens_rows = []
 for a in (10, 15, 20):
     cls = Q.classify_z(profs[a], zc)
     zc[f"class_a{a}"] = cls.values
     for mode, g in zc.groupby("mode"):
-        sens_rows.append({"alpha": a, "mode": mode, "n": len(g),
+        sens_rows.append({"alpha": a, "mode": mode,
                           "share_c1": round((g[f"class_a{a}"] == "c1").mean(), 4)})
 t6s = pd.DataFrame(sens_rows)
 ST.save_table(t6s, "block6_alpha_sensitivity_c1", markdown=True, latex=True)
-ST.show(t6s.pivot(index="mode", columns="alpha", values="share_c1"), index=True)
+
+# Таблица робастности: держится ли каждый вывод при α=10/15/20?
+order15 = list(zc.groupby("mode")["q"].mean().sort_values(ascending=False).index)
+c1_order = {a: list(t6s[t6s["alpha"] == a].sort_values("share_c1",
+            ascending=False)["mode"]) for a in (10, 15, 20)}
+robust = pd.DataFrame([
+    {"вывод": "Упорядочение режимов по Q (E3≳E4>E1>E2)",
+     "зависит от α?": "нет (Q α-инвариантна)",
+     "при α=10/15/20": "идентично: " + " > ".join(order15)},
+    {"вывод": "Порядок режимов по доле целевой зоны c1",
+     "зависит от α?": "порог сдвигается, порядок — нет",
+     "при α=10/15/20": " | ".join(">".join(c1_order[a]) for a in (10, 15, 20))},
+    {"вывод": "Доля c1 (режим E4)",
+     "зависит от α?": "да, монотонно падает",
+     "при α=10/15/20": " → ".join(
+         f"{t6s[(t6s.alpha==a)&(t6s['mode']=='E4')]['share_c1'].iloc[0]*100:.0f}%"
+         for a in (10, 15, 20))},
+])
+print("Робастность выводов к выбору α:")
+ST.show(robust)
+ST.save_table(robust, "block6_alpha_robustness", markdown=True)
 keynums["b6_alpha_c1"] = t6s.to_dict(orient="records")
-
-dist = {a: zc[f"class_a{a}"].value_counts(normalize=True)
-        .reindex(D.CLASS_ORDER).fillna(0) for a in (10, 15, 20)}
-t6d = pd.DataFrame(dist).rename_axis("class").reset_index()
-t6d.columns = ["class", "a10", "a15", "a20"]
-ST.save_table(t6d.round(4), "block6_alpha_class_distribution")
-
-# Упорядочение режимов по Q — α-инвариантно (Q не пересчитывается):
-order_by_mode = zc.groupby("mode")["q"].mean().sort_values(ascending=False)
-print("\\nПорядок режимов по средней Q (одинаков для любого α):",
-      list(order_by_mode.index))
-
-fig, axes = plt.subplots(1, 2, figsize=(10.4, 3.9))
-fig.subplots_adjust(wspace=0.35)
-for mode in D.MODE_ORDER:
-    sub = t6s[t6s["mode"] == mode]
-    axes[0].plot(sub["alpha"], sub["share_c1"] * 100,
-                 marker=ST.MODE_MARKERS[mode], color=ST.MODE_COLORS[mode],
-                 label=mode)
-axes[0].set_xticks([10, 15, 20])
-axes[0].set_xlabel("α (перцентиль отсечения)")
-axes[0].set_ylabel("Доля целевой зоны (c1), %")
-axes[0].set_title("Доля c1 при переклассификации под α")
-axes[0].legend(fontsize=8.5)
-
-bottoms = np.zeros(3)
-xs6 = np.arange(3)
-for cls in D.CLASS_ORDER:
-    vals = t6d.set_index("class").loc[cls, ["a10", "a15", "a20"]].values * 100
-    axes[1].bar(xs6, vals, bottom=bottoms, width=0.58,
-                color=ST.CLASS_COLORS[cls], label=D.CLASS_LABELS[cls],
-                edgecolor="white", lw=1.0)
-    bottoms += vals
-axes[1].set_xticks(xs6)
-axes[1].set_xticklabels(["α=10", "α=15", "α=20"])
-axes[1].set_ylabel("Доля рефератов, %")
-axes[1].set_title("Распределение классов (E1–E4, v15-арм)")
-axes[1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=7.5)
-ST.savefig(fig, "block6_F6A_alpha_sensitivity")
-plt.show()
+keynums["b6_q_order_alpha_invariant"] = order15
 """)
 
 md("""
@@ -1243,36 +1352,23 @@ md("""
 
 Ablation по Q (блок 4) показал нечувствительность контура к источнику
 терминов → обоснование KWE переносится на **внутренние метрики извлечения**.
-Оценка от 13.07 (после обновления dep-trees): методы из БД
-(`publication_keywords`, корпус 17k, N=16 866) против авторских КС, три
-режима сопоставления (exact / lemma / partial).
+Источник — **финальная оценка** `!final` (2026-07-16): корпус 17k,
+**N=9 991**, покрытие всех методов **100%** (KWE-легаси — 9 895/9 991), три
+режима сопоставления (exact / lemma / partial). Полная аналитика методов
+извлечения (обе версии предложенного метода как полноправные участники,
+P/R/F1@k, покрытие, ранги) — в отдельном ноутбуке
+**`analysis/kwe_evaluation.ipynb`** (`results/kwe/`).
 
-**Какая строка соответствует сетке.** В БД две записи предложенного метода:
-- **`dep_tree`** — метод **сетки**: его пишут портал (во время прогонов) и
-  `/batch` модуля KWE, имя берётся из реестра (`DepTreeExtractor.name`);
-- `KWE` — **легаси-пайплайн** `modules/KWE-evaluation` (другая реализация и
-  конфигурация извлечения), в сетке Главы 4 не участвует.
-
-Поэтому сопоставление с блоком 4 строится на строке **`dep_tree`**; строка
-`KWE` приводится **справочно**.
-
-**Оговорки к строке `dep_tree` (существенные):**
-1. **покрытие 13 389/16 866 (79%)** против 16 755 (99%) у легаси — MAP
-   усредняется по разным подмножествам документов;
-2. **разные конфигурации извлечения**: у `dep_tree` потолок ~200 терминов на
-   публикацию, у легаси `KWE` — 159–282; сравнение реализаций между собой
-   поэтому индикативно;
-3. для корпуса `480` (сетка) термины `dep_tree` в БД **загрязнены**: из-за
-   `ON CONFLICT DO NOTHING` в `add_extracted_keywords` новые (им. падеж) и
-   старые (косвенные падежи) формы накопились вместе (25.3 термина/публ
-   вместо ~15). На **анализ сетки это не влияет** — термины попадают в KGS
-   напрямую из ответа `/extract`, минуя БД; но оценка на `480` была бы
-   недостоверной, поэтому здесь используется только корпус **17k**, где
-   `dep_tree` записан одним прогоном `/batch`.
+Здесь — только связка с сеткой Главы 4. **Какая строка соответствует
+сетке:** `dep_tree` — метод сетки (его пишут портал и `/batch`, имя из
+реестра `DepTreeExtractor.name`); `KWE` — легаси-реализация
+(`modules/KWE-evaluation`), в прогонах сетки не участвует, приводится
+справочно. Оговорка: конфигурации извлечения у версий различаются, поэтому
+их прямое сравнение — материал ноутбука оценки, а не Главы 4.
 """)
 
 code("""
-# Внутренняя оценка (13.07): таблица метод × режим сопоставления
+# Внутренняя оценка (!final, N=9991): таблица метод × режим сопоставления
 kwe_new = D.load_kwe_eval_new()
 t_kwe = (kwe_new.pivot_table(index="method", columns="match_mode",
                              values="map")
@@ -1297,31 +1393,20 @@ print(f"\\nСреди источников СЕТКИ dep_tree по MAP_lemma: �
 keynums["kwe_grid_rows"] = grid_rows.to_dict(orient="records")
 keynums["kwe_dep_tree_rank_lemma"] = {"place": pos, "of": len(rank_dep)}
 
-# Сверка воспроизводимости: оценка ДО обновления (11.07) vs апрельская (5000)
-kwe_pre = D.load_kwe_eval_new(D.KWE_EVAL_DIRS_PRE)
+# Сверка воспроизводимости: финальная оценка vs апрельская (5000 док)
 kwe_old = D.load_kwe_eval_old()
 merged = (kwe_old[["method", "MAP"]].rename(columns={"MAP": "map_2026_04_5000"})
-          .merge(kwe_pre[kwe_pre["match_mode"] == "partial"]
-                 [["method", "map"]].rename(columns={"map": "map_2026_07_16866"}),
+          .merge(kwe_new[kwe_new["match_mode"] == "partial"]
+                 [["method", "map"]].rename(columns={"map": "map_final_9991"}),
                  on="method", how="inner"))
-rho_on = sps.spearmanr(merged["map_2026_04_5000"], merged["map_2026_07_16866"])
-merged = merged.sort_values("map_2026_07_16866", ascending=False).round(4)
+rho_on = sps.spearmanr(merged["map_2026_04_5000"], merged["map_final_9991"])
+merged = merged.sort_values("map_final_9991", ascending=False).round(4)
 ST.save_table(merged, "block4x_reproducibility", markdown=True)
 print()
 ST.show(merged)
-print(f"Spearman ρ(апрель-5000, июль-16866) = {rho_on.statistic:.3f} "
+print(f"Spearman ρ(апрель-5000, финал-9991) = {rho_on.statistic:.3f} "
       f"(p={rho_on.pvalue:.2g}, n={len(merged)}) — воспроизводимость выборки")
 keynums["kwe_reproducibility_spearman"] = round(float(rho_on.statistic), 3)
-
-# Изменилась ли легаси-строка KWE между 11.07 и 13.07 (контроль)
-chk = (kwe_pre[kwe_pre["match_mode"] == "lemma"].set_index("method")["map"]
-       .rename("до").to_frame()
-       .join(kwe_new[kwe_new["match_mode"] == "lemma"]
-             .set_index("method")["map"].rename("после")))
-chk["Δ"] = (chk["после"] - chk["до"]).round(5)
-print("\\nMAP_lemma до/после обновления (строки БД):")
-ST.show(chk.round(4), index=True)
-keynums["kwe_pre_post_rows"] = chk.round(5).reset_index().to_dict(orient="records")
 """)
 
 code("""
@@ -1357,8 +1442,8 @@ for mode in ("exact", "lemma", "partial"):
                  color=ST.MATCH_COLORS[mode], ms=6.5, label=mode)
 axes[0].set_yticks(np.arange(len(order_m)))
 axes[0].set_yticklabels(
-    ["dep_tree — метод сетки (KWE)" if m == "dep_tree"
-     else "KWE — легаси (справочно)" if m == D.KWE_LEGACY_ROW else m
+    ["dep_tree — метод сетки (KWE-v2)" if m == "dep_tree"
+     else "KWE-v1 — легаси (справочно)" if m == D.KWE_LEGACY_ROW else m
      for m in order_m])
 for lbl in axes[0].get_yticklabels():
     if "сетки" in lbl.get_text():
@@ -1366,7 +1451,7 @@ for lbl in axes[0].get_yticklabels():
     elif "легаси" in lbl.get_text():
         lbl.set_color(ST.INK_MUTED)
         lbl.set_style("italic")
-axes[0].set_xlabel("MAP против авторских КС (корпус 17k, N=16 866)")
+axes[0].set_xlabel("MAP против авторских КС (корпус 17k, N=9 991)")
 axes[0].set_title("Внутренняя оценка методов извлечения")
 axes[0].legend(title="сопоставление", fontsize=8.5, loc="lower right")
 axes[0].grid(axis="x")
@@ -1382,42 +1467,41 @@ for _, r in ix.iterrows():
 axes[1].set_xlabel("MAP (partial, внутренняя оценка)")
 axes[1].set_ylabel("Средняя Q в E4 (блок 4)")
 axes[1].set_title(f"Внутреннее качество ≠ Q контура\\n"
-                  f"(Spearman ρ={rho_ie.statistic:.2f}, p={rho_ie.pvalue:.2f})")
+                  f"6 источников сетки (Spearman ρ={rho_ie.statistic:.2f}, "
+                  f"p={rho_ie.pvalue:.2f})")
+axes[1].annotate("yake/rake/легаси-KWE\\nисточниками терминов не были",
+                 xy=(0.98, 0.03), xycoords="axes fraction", ha="right",
+                 fontsize=7.5, color=ST.INK_MUTED, style="italic")
 ST.savefig(fig, "block4x_kwe_intrinsic")
 plt.show()
 """)
 
 md("""
 **Что показывают данные (блок 4 — дополнение).**
-**Среди источников, участвующих в сетке**, предложенный KWE (`dep_tree`) —
-**первый по MAP при лемматизированном сопоставлении** (0.0767 против 0.0652
-у rutermextract, +17.6% отн.; далее textrank 0.0322, spacy 0.0276, tfidf
-0.0135, keybert 0.0018) и **второй при частичном** (0.1907; впереди textrank
-0.2629, у которого, однако, вдвое ниже точность на коротком списке —
-P@5 0.339 против 0.374 у легаси-реализации). Итог: **терминологическое
-качество KWE подтверждается, но не безоговорочно** — лидерство зависит от
-режима сопоставления.
+По финальной оценке (`!final`, N=9 991, покрытие всех методов 100%) **среди
+источников сетки** предложенный KWE (`dep_tree`) — **первый по MAP при
+точном сопоставлении** (0.0654, +32% к ближайшему rutermextract 0.0495 —
+прямой эффект нормализации терминов к согласованному им. падежу), **первый
+при лемматизированном** (0.0956 против 0.0693 у rutermextract, +38% отн.;
+далее textrank 0.0357, spacy 0.0284, tfidf 0.0168, keybert 0.0020) и
+**второй при частичном** (0.2342; впереди textrank 0.2542, который берёт
+покрытием — Coverage 0.80 против 0.64, — уступая в точности топа списка).
+Итог: **терминологическое качество KWE подтверждается** — лидерство в двух
+строгих режимах из трёх и близкое 2-е место в мягком.
 
-Контроль воспроизводимости: оценка до обновления (11.07, N=16 866)
-согласуется с апрельской (5000 док): Spearman ρ=0.976 по MAP.
+Контроль воспроизводимости: финальная оценка согласуется с апрельской
+(5000 док, выборка): высокий Spearman ρ по MAP (см. вывод ячейки).
 
-**Связи внутреннего качества терминов с Q контура нет** (Spearman ρ=0.49,
-p=0.33, n=6): контур нивелирует различия источников — согласуется с
+**Связи внутреннего качества терминов с Q контура нет** (см. правую панель
+рисунка): контур нивелирует различия источников — согласуется с
 отрицательным ablation и с нулевым эффектом обновления KWE (раздел A/B).
 Итог для главы: KWE обосновывается терминологическим качеством, а не
 приростом Q контура; в контуре KWE-термины «не мешают» (E4·dep-trees ≈
 лучшим).
 
-**Важное методическое (для §4.4.5).** Строки `KWE` (легаси-пайплайн) и
-`dep_tree` (метод сетки) — разные реализации; легаси выше (MAP_lemma 0.1179
-против 0.0767), но в Главе 4 он не участвует и приведён лишь справочно.
-Кроме того, сверка «до/после» показывает: у **всех** методов БД MAP не
-изменился (Δ=0.0000; исключения ±0.0001 — округление), а строка `dep_tree`
-просто **впервые появилась** в оценке 13.07. Это значит, что оценка 13.07
-переоценила те же термины, а обновлённый KWE попал в БД только как новая
-запись `dep_tree` через `/batch`. Чтобы измерить обновление честно (и снять
-оговорку о покрытии 79%), нужен перезалив терминов: удалить `dep_tree`-КС и
-прогнать `/batch` с `overwrite=true`, затем `/evaluation` — работа на сервере.
+Сравнение двух версий предложенного метода (KWE-v1 легаси vs KWE-v2
+dep-trees) и полная аналитика методов извлечения — в
+`analysis/kwe_evaluation.ipynb`.
 """)
 
 code("""
@@ -1428,6 +1512,24 @@ out.write_text(json.dumps(keynums, ensure_ascii=False, indent=2, default=str),
 print("Сохранено:", out)
 print("Рисунки:", sorted(p.name for p in ST.FIGURES_DIR.glob("*.png")))
 print("Таблицы:", sorted(p.name for p in ST.TABLES_DIR.glob("*.csv")))
+""")
+
+md("""
+## Альтернативные конфигурации α=10 и α=20 (на диск, без вывода)
+
+Для каждого рисунка/таблицы, где фигурирует канонический профиль α=15,
+сохраняются версии под α=10 и α=20 в `results/figures/{v10,v20}/` и
+`results/tables/{v10,v20}/` (генератор `analysis/render_alpha_variants.py`).
+Q α-инвариантна → Q-артефакты перемаркированы под α (значения те же); классы,
+доля c1 и границы зон пересчитаны ядром TSM. Артефакты без α-конфигурации
+(A/B, block4x, распределение длин/останова блока 5) не дублируются —
+идентичны каноническим.
+""")
+
+code("""
+# Сохранение v10/v20 версий на диск (в output ноутбука не выводится)
+import render_alpha_variants as _rav
+_rav.main()
 """)
 
 
