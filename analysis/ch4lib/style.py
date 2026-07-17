@@ -60,6 +60,17 @@ CLASS_COLORS = {"c1": "#2ecc71", "c2": "#3498db", "c3": "#9b59b6",
 MATCH_COLORS = {"exact": SLOTS[0], "lemma": SLOTS[1], "partial": SLOTS[2]}
 MATCH_MARKERS = {"exact": "o", "lemma": "s", "partial": "^"}
 
+# Семейства методов извлечения КС (kwe_evaluation.ipynb); слоты фиксированы.
+KWE_FAMILY_COLORS = {
+    "предложенный": SLOTS[0], "статистический": SLOTS[1],
+    "графовый": SLOTS[2], "лингвистический": SLOTS[3],
+    "нейросетевой": SLOTS[4],
+}
+KWE_FAMILY_MARKERS = {
+    "предложенный": "o", "статистический": "s", "графовый": "^",
+    "лингвистический": "D", "нейросетевой": "v",
+}
+
 # Маркеры — вторичное кодирование (ч/б печать, CVD): свой маркер на сущность.
 MODEL_MARKERS = {"YandexGPT-5-Lite-8B": "o", "GigaChat3-10B-A1.8B": "s",
                  "Qwen3-4B": "^", "Qwen3-8B": "D", "Qwen2.5-7B": "v"}
@@ -97,10 +108,11 @@ def apply_style() -> None:
     })
 
 
-def savefig(fig: plt.Figure, name: str) -> Path:
-    """PNG в results/figures/ (200 dpi, поля по контенту)."""
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    path = FIGURES_DIR / f"{name}.png"
+def savefig(fig: plt.Figure, name: str, subdir: str | None = None) -> Path:
+    """PNG в results/figures/[subdir]/ (200 dpi, поля по контенту)."""
+    out = FIGURES_DIR / subdir if subdir else FIGURES_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{name}.png"
     fig.savefig(path, bbox_inches="tight", facecolor="white")
     return path
 
@@ -146,17 +158,18 @@ def df_to_markdown(df: pd.DataFrame, float_fmt: str = "{:.4g}") -> str:
 
 def save_table(df: pd.DataFrame, name: str,
                markdown: bool = False, latex: bool = False,
-               index: bool = False) -> Path:
-    """CSV в results/tables/ (+опционально .md/.tex для диссертации)."""
-    TABLES_DIR.mkdir(parents=True, exist_ok=True)
-    path = TABLES_DIR / f"{name}.csv"
+               index: bool = False, subdir: str | None = None) -> Path:
+    """CSV в results/tables/[subdir]/ (+опционально .md/.tex)."""
+    out_dir = TABLES_DIR / subdir if subdir else TABLES_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{name}.csv"
     df.to_csv(path, index=index)
     if markdown:
         out = df.reset_index() if index else df
-        (TABLES_DIR / f"{name}.md").write_text(
+        (out_dir / f"{name}.md").write_text(
             df_to_markdown(out), encoding="utf-8")
     if latex:
-        (TABLES_DIR / f"{name}.tex").write_text(
+        (out_dir / f"{name}.tex").write_text(
             df.to_latex(index=index, float_format="%.4g", na_rep=""),
             encoding="utf-8")
     return path

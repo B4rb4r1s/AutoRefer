@@ -96,14 +96,14 @@ BASELINE_LABELS = {
 FAMILY_RU = {"llm": "LLM", "transformer": "трансформер",
              "extractive": "экстрактивный"}
 
-# Внутренняя оценка методов извлечения (modules/KWE), тройка режимов
-# сопоставления с авторскими КС на полном корпусе 17k (N=16 866).
-# Эпоха ПОСЛЕ обновления dep_tree — прогон 13.07 (в нём метод присутствует
-# как отдельная строка `dep_tree`); тройка 11.07 — до обновления.
+# Внутренняя оценка методов извлечения (modules/KWE) — ФИНАЛЬНАЯ (!final,
+# 2026-07-16): корпус 17k, N=9 991, покрытие всех методов 100% (KWE-легаси
+# 9 895/9 991), три режима сопоставления с авторскими КС.
+KWE_EVAL_FINAL = ROOT / "modules/KWE/results/evaluation/!final"
 KWE_EVAL_DIRS = {
-    "exact":   ROOT / "modules/KWE/results/evaluation/20260713_195424",
-    "lemma":   ROOT / "modules/KWE/results/evaluation/20260713_204241",
-    "partial": ROOT / "modules/KWE/results/evaluation/20260713_192247",
+    "exact":   KWE_EVAL_FINAL / "exact",
+    "lemma":   KWE_EVAL_FINAL / "lemma",
+    "partial": KWE_EVAL_FINAL / "partial",
 }
 KWE_EVAL_DIRS_PRE = {   # до обновления (для сверки воспроизводимости)
     "exact":   ROOT / "modules/KWE/results/evaluation/20260711_213626",
@@ -114,18 +114,92 @@ KWE_EVAL_DIRS_PRE = {   # до обновления (для сверки вос�
 KWE_EVAL_OLD_CSV = ROOT / "modules/KWE-evaluation/reports/5000-17k/final_ranking.csv"
 # Имя метода старого отчёта → ключ оценки.
 KWE_OLD_NAME_MAP = {
-    "KWE": "KWE", "TextRank": "textrank", "SpaCy": "spacy",
-    "ruTermExtrac": "rutermextract", "TF-IDF": "tfidf", "YAKE": "yake",
-    "BM25": "bm25", "RAKE": "rake", "KeyBERT": "keybert",
+    "KWE": "KWE",
+    "TextRank": "textrank",
+    "SpaCy": "spacy",
+    "ruTermExtrac":
+    "rutermextract",
+    "TF-IDF": "tfidf",
+    "YAKE": "yake",
+    "BM25": "bm25",
+    "RAKE": "rake",
+    "KeyBERT": "keybert",
 }
 # Ключ внутренней оценки → источник терминов сетки.
 # ВАЖНО: сеточный `dep_tree` пишут портал и KWE /batch (имя из реестра
 # DepTreeExtractor.name); строка `KWE` — легаси-пайплайн
 # modules/KWE-evaluation (другая реализация/конфиг), в сетке НЕ участвует.
-KWE_TO_TERMS = {"dep_tree": "dep_tree", "tfidf": "tfidf", "spacy": "spacy",
-                "keybert": "keybert", "textrank": "textrank",
-                "rutermextract": "rutermextract"}
-KWE_LEGACY_ROW = "KWE"   # показывается справочно, вне сопоставления с сеткой
+KWE_TO_TERMS = {
+    "dep_tree": "dep_tree",
+    "tfidf": "tfidf",
+    "spacy": "spacy",
+    "keybert": "keybert",
+    "textrank": "textrank",
+    "rutermextract": "rutermextract"
+}
+KWE_LEGACY_ROW = "KWE"   # в Главе 4 — справочно (в сетке не участвует)
+
+# ── Аналитика методов извлечения (kwe_evaluation.ipynb) ──────────────────
+# Решение автора: обе реализации предложенного метода — полноправные версии.
+KWE_METHOD_LABELS = {
+    "dep_tree": "KWE-v2 (dep-trees)",
+    # "dep_tree": "KWE (dep-trees)",
+    "KWE": "KWE-v1 (легаси)",
+    "textrank": "TextRank",
+    "rutermextract": "ruTermExtract",
+    "spacy": "spaCy",
+    "tfidf": "TF-IDF",
+    "bm25": "BM25",
+    "yake": "YAKE",
+    "keybert": "KeyBERT",
+    "rake": "RAKE",
+}
+KWE_METHOD_FAMILIES = {
+    "dep_tree": "предложенный",
+    "KWE": "предложенный",
+    "tfidf": "статистический",
+    "bm25": "статистический",
+    "yake": "статистический",
+    "rake": "статистический",
+    "textrank": "графовый",
+    "rutermextract": "лингвистический",
+    "spacy": "лингвистический",
+    "keybert": "нейросетевой",
+}
+MATCH_MODE_LABELS = {
+    "exact": "exact (точное)",
+    "lemma": "lemma (леммы)",
+    "partial": "partial (подстроки)"
+}
+
+
+def load_kwe_final() -> pd.DataFrame:
+    """Финальная оценка методов извлечения: !final/*/summary.csv → tidy df.
+
+    Колонки: method, method_label, family, match_mode, docs_covered, n_docs,
+    p_at_{5,10,20}, r_at_{5,10,20}, f1_at_{5,10,20}, map, coverage.
+    """
+    frames = []
+    for mode, d in KWE_EVAL_DIRS.items():
+        df = pd.read_csv(d / "summary.csv")
+        cov = df["docs"].str.split("/", expand=True).astype(int)
+        out = pd.DataFrame({
+            "method":           df["method"],
+            "match_mode":       mode,
+            "docs_covered":     cov[0],
+            "n_docs":           cov[1],
+            "map":              df["MAP"],
+            "coverage":         df["Coverage"],
+        })
+        for k in (5, 10, 20):
+            out[f"p_at_{k}"] =  df[f"P@{k}"]
+            out[f"r_at_{k}"] =  df[f"R@{k}"]
+            out[f"f1_at_{k}"] = df[f"F1@{k}"]
+        frames.append(out)
+    df = pd.concat(frames, ignore_index=True)
+    df["method_label"] = df["method"].map(KWE_METHOD_LABELS)
+    df["family"] = df["method"].map(KWE_METHOD_FAMILIES)
+    return df
 
 
 # ── Загрузка ─────────────────────────────────────────────────────────────
