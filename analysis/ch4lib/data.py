@@ -140,11 +140,12 @@ KWE_TO_TERMS = {
 KWE_LEGACY_ROW = "KWE"   # в Главе 4 — справочно (в сетке не участвует)
 
 # ── Аналитика методов извлечения (kwe_evaluation.ipynb) ──────────────────
-# Решение автора: обе реализации предложенного метода — полноправные версии.
+# Решение автора (17.07): предложенный метод — ОДИН, текущий модуль KWE
+# (dep-trees); легаси-реализация (строка 'KWE') из аналитики исключена
+# (load_kwe_final по умолчанию её отфильтровывает).
 KWE_METHOD_LABELS = {
-    "dep_tree": "KWE-v2 (dep-trees)",
-    # "dep_tree": "KWE (dep-trees)",
-    "KWE": "KWE-v1 (легаси)",
+    "dep_tree": "KWE (dep-trees)",
+    "KWE": "KWE (легаси, исключён)",
     "textrank": "TextRank",
     "rutermextract": "ruTermExtract",
     "spacy": "spaCy",
@@ -173,11 +174,14 @@ MATCH_MODE_LABELS = {
 }
 
 
-def load_kwe_final() -> pd.DataFrame:
+def load_kwe_final(include_legacy: bool = False) -> pd.DataFrame:
     """Финальная оценка методов извлечения: !final/*/summary.csv → tidy df.
 
     Колонки: method, method_label, family, match_mode, docs_covered, n_docs,
     p_at_{5,10,20}, r_at_{5,10,20}, f1_at_{5,10,20}, map, coverage.
+
+    По умолчанию строка легаси-реализации ('KWE') ИСКЛЮЧАЕТСЯ (решение
+    автора 17.07: предложенный метод один — текущий модуль dep-trees).
     """
     frames = []
     for mode, d in KWE_EVAL_DIRS.items():
@@ -197,6 +201,8 @@ def load_kwe_final() -> pd.DataFrame:
             out[f"f1_at_{k}"] = df[f"F1@{k}"]
         frames.append(out)
     df = pd.concat(frames, ignore_index=True)
+    if not include_legacy:
+        df = df[df["method"] != KWE_LEGACY_ROW].reset_index(drop=True)
     df["method_label"] = df["method"].map(KWE_METHOD_LABELS)
     df["family"] = df["method"].map(KWE_METHOD_FAMILIES)
     return df

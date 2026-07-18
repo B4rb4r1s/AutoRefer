@@ -86,7 +86,7 @@ def render_block1(e1_all, prof, a, sub):
                      "mean_z_sem": round(g["z_sem"].mean(), 3),
                      "mean_z_comp": round(g["z_comp"].mean(), 3)})
     t1a = pd.DataFrame(rows).sort_values("mean_q", ascending=False).reset_index(drop=True)
-    ST.save_table(t1a, "block1_e1_methods_summary", markdown=True, subdir=sub)
+    ST.save_table(t1a, f"refer_v{a}_block1_e1_methods_summary", markdown=True, subdir=sub)
 
     # T1B: средний Q пяти LLM против каждого базлайна (по общим документам)
     llm_doc = (e[e["family"] == "LLM"].groupby("publication_id")["q"]
@@ -104,7 +104,7 @@ def render_block1(e1_all, prof, a, sub):
     t1b = pd.DataFrame(fam_rows)[["baseline", "family", "n_pairs", "mean_base",
                                   "mean_treat", "delta_abs", "delta_rel_pct",
                                   "p", "p_holm", "r_rb", "sig"]]
-    ST.save_table(t1b, "block1_paired_llm_vs_baselines", markdown=True, subdir=sub)
+    ST.save_table(t1b, f"refer_v{a}_block1_paired_llm_vs_baselines", markdown=True, subdir=sub)
 
     # F1A
     t1s = t1a.sort_values("mean_q", ascending=True).reset_index(drop=True)
@@ -126,7 +126,7 @@ def render_block1(e1_all, prof, a, sub):
     ax.set_title(f"Сравнение методов реферирования по метрике Q (E1, α={a})")
     ax.grid(axis="x")
     ax.grid(axis="y", visible=False)
-    ST.savefig(fig, "block1_F1A_methods_q", subdir=sub)
+    ST.savefig(fig, f"refer_v{a}_block1_F1A_methods_q", subdir=sub)
     plt.close(fig)
 
 
@@ -172,13 +172,13 @@ def render_block2(e1_all, prof, a, sub):
         lh.set_alpha(1.0)
     fig.suptitle(f"Диагностическое пространство z (E1; границы зон ν, α={a})",
                  y=0.98)
-    ST.savefig(fig, "block2_F2A_z_scatter", subdir=sub)
+    ST.savefig(fig, f"refer_v{a}_block2_F2A_z_scatter", subdir=sub)
     plt.close(fig)
 
     # T2B + F2C
     t2b = e.groupby(["family", "class"]).size().rename("n").reset_index()
     t2b["share"] = t2b.groupby("family")["n"].transform(lambda s: s / s.sum())
-    ST.save_table(t2b, "block2_class_by_family", markdown=True, subdir=sub)
+    ST.save_table(t2b, f"refer_v{a}_block2_class_by_family", markdown=True, subdir=sub)
     pv = (t2b.pivot(index="family", columns="class", values="share")
           .reindex(FAM).reindex(columns=D.CLASS_ORDER).fillna(0))
 
@@ -203,7 +203,7 @@ def render_block2(e1_all, prof, a, sub):
               fontsize=8)
     ax.grid(axis="x")
     ax.grid(axis="y", visible=False)
-    ST.savefig(fig, "block2_F2C_classes_by_family", subdir=sub)
+    ST.savefig(fig, f"refer_v{a}_block2_F2C_classes_by_family", subdir=sub)
     plt.close(fig)
 
 
@@ -224,7 +224,7 @@ def render_block3(b3, prof, a, sub):
            .assign(model=lambda d: pd.Categorical(d["model"], D.MODEL_ORDER),
                    mode=lambda d: pd.Categorical(d["mode"], D.MODE_ORDER))
            .sort_values(["model", "mode"]).reset_index(drop=True))
-    ST.save_table(t3a, "block3_modes_summary", markdown=True, subdir=sub)
+    ST.save_table(t3a, f"refer_v{a}_block3_modes_summary", markdown=True, subdir=sub)
 
     xpos = {m: i for i, m in enumerate(D.MODE_ORDER)}
     offsets = np.linspace(-0.22, 0.22, len(D.MODEL_ORDER))
@@ -247,7 +247,7 @@ def render_block3(b3, prof, a, sub):
     ax.set_ylabel(f"Средняя Q (профиль α={a}, ruRoberta)")
     ax.set_title(f"Метрика Q по режимам E1–E4 (α={a}; Q α-инвариантна)")
     ax.legend(loc="upper left", ncols=2)
-    ST.savefig(fig, "block3_F3A_q_by_mode", subdir=sub)
+    ST.savefig(fig, f"refer_v{a}_block3_F3A_q_by_mode", subdir=sub)
     plt.close(fig)
 
     # F3B (доля c1 по режимам — зависит от α)
@@ -265,7 +265,7 @@ def render_block3(b3, prof, a, sub):
     ax.set_ylabel("Доля рефератов в целевой зоне (c1), %")
     ax.set_title(f"Достижение целевой зоны по режимам E1–E4 (α={a})")
     ax.legend(loc="upper left", ncols=2)
-    ST.savefig(fig, "block3_F3B_c1_by_mode", subdir=sub)
+    ST.savefig(fig, f"refer_v{a}_block3_F3B_c1_by_mode", subdir=sub)
     plt.close(fig)
 
     # T3B: парные тесты по Q (α-инвариантны)
@@ -289,7 +289,7 @@ def render_block3(b3, prof, a, sub):
     t3b = pd.DataFrame(test_rows)[["comparison", "model", "n_pairs", "mean_base",
                                    "mean_treat", "delta_abs", "delta_rel_pct",
                                    "p", "p_holm", "r_rb", "sig"]]
-    ST.save_table(t3b, "block3_paired_tests", markdown=True, subdir=sub)
+    ST.save_table(t3b, f"refer_v{a}_block3_paired_tests", markdown=True, subdir=sub)
 
 
 # ── Блок 4 ────────────────────────────────────────────────────────────────
@@ -311,8 +311,8 @@ def render_block4(b4, prof, a, sub):
     macro4 = (t4a.groupby("terms_method", observed=True)
               .agg(mean_q=("mean_q", "mean"), share_c1=("share_c1", "mean"),
                    n=("n", "sum")).round(4).reset_index())
-    ST.save_table(t4a, "block4_terms_summary", markdown=True, subdir=sub)
-    ST.save_table(macro4, "block4_terms_macro", markdown=True, subdir=sub)
+    ST.save_table(t4a, f"refer_v{a}_block4_terms_summary", markdown=True, subdir=sub)
+    ST.save_table(macro4, f"refer_v{a}_block4_terms_macro", markdown=True, subdir=sub)
 
     order4 = macro4.sort_values("mean_q", ascending=True)["terms_method"].tolist()
     fig, ax = plt.subplots(figsize=(8.2, 4.4))
@@ -338,7 +338,7 @@ def render_block4(b4, prof, a, sub):
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=8.5)
     ax.grid(axis="x")
     ax.grid(axis="y", visible=False)
-    ST.savefig(fig, "block4_F4A_terms_ablation", subdir=sub)
+    ST.savefig(fig, f"refer_v{a}_block4_F4A_terms_ablation", subdir=sub)
     plt.close(fig)
 
     # T4B: dep_tree против источников (парный Wilcoxon по Q — α-инвариант)
@@ -362,7 +362,7 @@ def render_block4(b4, prof, a, sub):
                                    "p", "p_holm", "r_rb", "sig"]]
     t4b = t4b.rename(columns={"mean_base": "mean_q_vs",
                               "mean_treat": "mean_q_dep_tree"})
-    ST.save_table(t4b, "block4_paired_tests", markdown=True, subdir=sub)
+    ST.save_table(t4b, f"refer_v{a}_block4_paired_tests", markdown=True, subdir=sub)
 
 
 # ── Блок 5 (α-инвариант: best-so-far, выживаемость; перемаркировка) ───────
@@ -414,7 +414,7 @@ def render_block5(b5, traj, a, sub):
         ax.set_xticks(xs)
         ax.legend(loc="best", fontsize=8.5)
     fig.suptitle(f"Динамика итерационного процесса (E3 и E4·dep-trees, α={a})", y=1.03)
-    ST.savefig(fig, "block5_F5A_q_dynamics", subdir=sub)
+    ST.savefig(fig, f"refer_v{a}_block5_F5A_q_dynamics", subdir=sub)
     plt.close(fig)
 
     summ = []
@@ -426,7 +426,7 @@ def render_block5(b5, traj, a, sub):
                      "share_nonmonotone_len>1": round(multi["nonmonotone"].mean(), 4),
                      "share_best_ne_last_len>1": round(multi["best_ne_last"].mean(), 4),
                      "mean_gain": round(g["gain"].mean(), 4)})
-    ST.save_table(pd.DataFrame(summ), "block5_trajectory_summary",
+    ST.save_table(pd.DataFrame(summ), f"refer_v{a}_block5_trajectory_summary",
                   markdown=True, subdir=sub)
 
 

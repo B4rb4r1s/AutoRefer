@@ -39,14 +39,14 @@ md("""
 Метрики: P/R/F1@k (k=5,10,20), MAP, Coverage (доля авторских КС, найденных
 хотя бы одним термином метода).
 
-**Методы (10).** Предложенный метод представлен **двумя версиями** (решение
-автора — полноправные участники): **KWE-v2 (dep-trees)** — текущий модуль KWE
-(обход дерева зависимостей, термины в согласованном им. падеже) и **KWE-v1
-(легаси)** — прежняя реализация (`modules/KWE-evaluation`). Базовые:
-TF-IDF, BM25, YAKE, RAKE (статистические), TextRank (графовый),
-ruTermExtract, spaCy (лингвистические), KeyBERT (нейросетевой).
-
-Покрытие документов: у всех методов 9 991/9 991, у KWE-v1 — 9 895/9 991.
+**Методы (9).** Предложенный — **KWE (dep-trees)**: рекурсивный обход дерева
+синтаксических зависимостей с четырёхфакторным ранжированием, термины
+приводятся к согласованному именительному падежу. Базовые (8): TF-IDF, BM25,
+YAKE, RAKE (статистические), TextRank (графовый), ruTermExtract, spaCy
+(лингвистические), KeyBERT (нейросетевой). Покрытие документов — 100% у
+всех методов. (Строка легаси-реализации `KWE` из прежнего пайплайна
+`modules/KWE-evaluation` в анализ не входит — предложенный метод в
+диссертации один; фильтр в `ch4lib.data.load_kwe_final`.)
 """)
 
 code("""
@@ -120,7 +120,7 @@ for mode in MODES:
 ax.set_yticks(np.arange(len(order_m)))
 ax.set_yticklabels(order_m)
 for lbl in ax.get_yticklabels():
-    if lbl.get_text().startswith("KWE-"):
+    if lbl.get_text().startswith("KWE"):
         lbl.set_fontweight("bold")
 ax.set_xlabel("MAP против авторских КС (N=9 991)")
 ax.set_title("Качество методов извлечения по режимам сопоставления")
@@ -152,7 +152,7 @@ for ax, mode in zip(axes, MODES):
         ax.plot(r["r_at_10"], r["p_at_10"],
                 ST.KWE_FAMILY_MARKERS[r["family"]],
                 color=ST.KWE_FAMILY_COLORS[r["family"]], ms=7.5, zorder=3)
-        if r["method"] in ("dep_tree", "KWE", "textrank", "rutermextract"):
+        if r["method"] in ("dep_tree", "textrank", "rutermextract"):
             smart_label(ax, r["r_at_10"], r["p_at_10"], r["method_label"], x_mid)
     ax.margins(x=0.12, y=0.1)
     ax.set_title(D.MATCH_MODE_LABELS[mode])
@@ -216,8 +216,7 @@ for ax, mode in zip(axes, MODES):
         ax.plot(r["coverage"], r["map"],
                 ST.KWE_FAMILY_MARKERS[r["family"]],
                 color=ST.KWE_FAMILY_COLORS[r["family"]], ms=7.5, zorder=3)
-        if r["method"] in ("dep_tree", "KWE", "textrank", "rutermextract",
-                           "yake"):
+        if r["method"] in ("dep_tree", "textrank", "rutermextract", "yake"):
             smart_label(ax, r["coverage"], r["map"], r["method_label"], x_mid)
     ax.margins(x=0.12, y=0.1)
     ax.set_title(D.MATCH_MODE_LABELS[mode])
@@ -269,59 +268,80 @@ plt.show()
 """)
 
 md("""
-## Согласованность режимов и версии KWE
+## Согласованность режимов сопоставления
 """)
 
 code("""
-# Spearman между режимами + сравнение KWE-v1 vs KWE-v2
+# Spearman между режимами: меняет ли выбор режима картину ранжирования?
 pv = kw.pivot(index="method", columns="match_mode", values="map")
-print("Согласованность ранжирований (Spearman ρ):")
+print(f"Согласованность ранжирований ({pv.shape[0]} методов, Spearman ρ):")
 for a, b in (("exact", "lemma"), ("lemma", "partial"), ("exact", "partial")):
     rho = sps.spearmanr(pv[a], pv[b])
     print(f"  {a:8} ↔ {b:8}: ρ={rho.statistic:.3f} (p={rho.pvalue:.4f})")
     keynums[f"rho_{a}_{b}"] = round(float(rho.statistic), 3)
 
-v = pv.loc[["dep_tree", "KWE"]].T
-v.columns = ["KWE-v2 (dep-trees)", "KWE-v1 (легаси)"]
-v["Δ(v2−v1)"] = v["KWE-v2 (dep-trees)"] - v["KWE-v1 (легаси)"]
-print()
-print("Версии предложенного метода (MAP):")
-ST.show(v.round(4), index=True)
-ST.save_table(v.round(4).rename_axis("режим").reset_index(),
-              "kwe_T3_versions", markdown=True, subdir=SUB_T)
-keynums["versions"] = v.round(4).to_dict(orient="index")
+# Отрыв предложенного метода от лучшего базового в каждом режиме
+gap_rows = []
+for mode in MODES:
+    sub = kw[kw["match_mode"] == mode].set_index("method")
+    kwe_map = sub.loc["dep_tree", "map"]
+    base = sub.drop(index="dep_tree")["map"]
+    best_base = base.idxmax()
+    gap_rows.append({
+        "режим": D.MATCH_MODE_LABELS[mode],
+        "MAP_KWE": kwe_map,
+        "лучший_базовый": D.KWE_METHOD_LABELS[best_base],
+        "MAP_базового": base.max(),
+        "Δ_абс": round(kwe_map - base.max(), 4),
+        "Δ_отн_%": round(100 * (kwe_map - base.max()) / base.max(), 1),
+        "ранг_KWE": int((sub["map"] > kwe_map).sum()) + 1,
+    })
+t_gap = pd.DataFrame(gap_rows)
+ST.show(t_gap)
+ST.save_table(t_gap, "kwe_T3_gap_to_best_baseline", markdown=True,
+              latex=True, subdir=SUB_T)
+keynums["gap"] = t_gap.to_dict(orient="records")
 """)
 
 md("""
 **Что показывают данные (оценка методов извлечения).**
 
-**Предложенный метод — лучший во всех трёх режимах сопоставления** (какая-то
-из двух его версий занимает 1-е место всюду): KWE-v2 (dep-trees) — 1-й в
-exact (MAP 0.0654, +32% к ближайшему базовому ruTermExtract 0.0495), KWE-v1 —
-1-й в lemma (0.1283) и partial (0.2801). Единственный базовый метод,
-догоняющий предложенный, — TextRank на partial (0.2542, 2-е место).
+**1. Предложенный метод — лучший в обоих строгих режимах и второй в мягком.**
+KWE (dep-trees) занимает 1-е место по MAP при точном сопоставлении (0.0654,
+**+32.1%** к лучшему базовому — ruTermExtract 0.0495) и при
+лемматизированном (0.0956, **+38.0%** к ruTermExtract 0.0693); при частичном
+— 2-е место (0.2342, −7.9% к TextRank 0.2542). Строгие режимы измеряют
+качество самих терминов (форма/лемма), мягкий засчитывает любое перекрытие
+подстрок — и благоволит длинным словосочетаниям TextRank.
 
-**Версии предложенного метода дополняют друг друга.** KWE-v2 выигрывает
-точное совпадение поверхностных форм (+73% к v1: 0.0654 против 0.0378) —
-прямой эффект нормализации терминов к согласованному именительному падежу;
-KWE-v1 берёт lemma (+34%) и partial (+20%) — сказываются различия
-конфигурации (в т.ч. больший список терминов на документ). После
-лемматизации преимущество нормализации форм исчезает по построению — поэтому
-v2 уступает v1 в lemma, оставаясь 2-м среди всех методов.
+**2. Победа в exact — следствие конструкции метода.** Термины KWE выводятся
+в согласованном именительном падеже — то есть в той форме, в которой авторы
+записывают ключевые слова; поверхностное совпадение достигается без
+пост-обработки. Ни один базовый метод, кроме ruTermExtract (который тоже
+нормализует форму), в exact не поднимается выше MAP 0.009.
 
-**Дилемма «точность ↔ покрытие» (F-K4):** TextRank — максимальное покрытие
-авторских КС (Coverage 0.80 на partial) при более слабом ранжировании;
-предложенный метод — наоборот, точнее в топе списка (лучшие P@5/MAP) при
-покрытии 0.64–0.66. Для итерационного контура, куда идёт короткий топ-k
-списка, важнее точность топа — выбор предложенного метода обоснован.
+**3. Точность топа списка — сильная сторона KWE.** По P@5 метод первый в
+exact (0.1126, +30% к ruTermExtract) и lemma (0.1566, +35%), а в partial
+практически равен TextRank (0.325 против 0.330). Для итерационного контура,
+куда передаётся короткий топ-k терминов, это ключевая характеристика.
 
-**Ранжирования согласованы между режимами** (Spearman ρ: exact↔lemma 0.95,
-lemma↔partial 0.75, exact↔partial 0.72) — выбор режима сопоставления меняет
-масштаб, но не качественную картину; переупорядочения касаются в основном
-пары версий KWE и TextRank (F-K5). Нейросетевой KeyBERT и RAKE на
-русскоязычных научных текстах систематически проваливаются (MAP ≤ 0.07 даже
-на partial) — извлечение по эмбеддингам/стоп-словам без морфологии и
-синтаксиса не работает на этом корпусе.
+**4. Дилемма «точность ↔ покрытие» (F-K4).** TextRank покрывает наибольшую
+долю авторских КС (Coverage 0.80 в partial; ruTermExtract 0.71), но слабее
+ранжирует в строгих режимах; KWE — точность в топе при умеренном покрытии
+(0.64). Единственный режим, где TextRank впереди по MAP, — мягкий partial.
+
+**5. KWE — единственный метод без провалов по режимам.** Ранги KWE:
+1 → 1 → 2; для сравнения: ruTermExtract 2 → 2 → 5, TextRank 3 → 4 → 1
+(лидер только в partial), YAKE 4 → 3 → 6. Строгие режимы ранжируют методы
+почти идентично (Spearman ρ(exact, lemma) = 0.983); partial согласован
+слабее (ρ = 0.65–0.73) — он измеряет иное свойство (перекрытие подстрок),
+и устойчивость KWE поперёк всех трёх режимов — самостоятельный аргумент.
+
+**6. Семейства методов.** Лингвистические методы (ruTermExtract, spaCy)
+сильны в строгих режимах, графовый TextRank — в мягком; статистические
+(TF-IDF, BM25, YAKE) — середина; нейросетевой KeyBERT и RAKE систематически
+проваливаются (MAP ≤ 0.073 даже в partial): извлечение без морфологии и
+синтаксиса на русскоязычных научных текстах не работает.
 """)
 
 code("""

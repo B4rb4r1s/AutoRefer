@@ -18,7 +18,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 # results живёт внутри analysis/ (единое место, ср. data.SNAPSHOT).
-RESULTS_DIR = ROOT / "analysis" / "results"
+RESULTS_DIR = ROOT / "analysis" / "results" / "refer"
 FIGURES_DIR = RESULTS_DIR / "figures"
 TABLES_DIR = RESULTS_DIR / "tables"
 

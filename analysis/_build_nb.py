@@ -1359,17 +1359,19 @@ Ablation по Q (блок 4) показал нечувствительность
 P/R/F1@k, покрытие, ранги) — в отдельном ноутбуке
 **`analysis/kwe_evaluation.ipynb`** (`results/kwe/`).
 
-Здесь — только связка с сеткой Главы 4. **Какая строка соответствует
-сетке:** `dep_tree` — метод сетки (его пишут портал и `/batch`, имя из
-реестра `DepTreeExtractor.name`); `KWE` — легаси-реализация
-(`modules/KWE-evaluation`), в прогонах сетки не участвует, приводится
-справочно. Оговорка: конфигурации извлечения у версий различаются, поэтому
-их прямое сравнение — материал ноутбука оценки, а не Главы 4.
+Здесь — только связка с сеткой Главы 4. `dep_tree` — предложенный метод KWE
+(его пишут портал и `/batch`, имя из реестра `DepTreeExtractor.name`).
+Строка `KWE` из отчёта оценки — легаси-реализация прежнего пайплайна
+(`modules/KWE-evaluation`); по решению автора предложенный метод в
+диссертации один, поэтому легаси-строка из анализа исключена (и здесь, и в
+ноутбуке оценки).
 """)
 
 code("""
-# Внутренняя оценка (!final, N=9991): таблица метод × режим сопоставления
+# Внутренняя оценка (!final, N=9991): таблица метод × режим сопоставления.
+# Строка легаси-реализации 'KWE' исключена (решение автора: метод один).
 kwe_new = D.load_kwe_eval_new()
+kwe_new = kwe_new[kwe_new["method"] != D.KWE_LEGACY_ROW].reset_index(drop=True)
 t_kwe = (kwe_new.pivot_table(index="method", columns="match_mode",
                              values="map")
          .sort_values("partial", ascending=False).round(4))
@@ -1378,9 +1380,8 @@ extra = (kwe_new[kwe_new["match_mode"] == "partial"]
          .set_index("method")[["p_at_5", "f1_at_10", "coverage",
                                "docs_covered"]].round(4))
 t_kwe = t_kwe.join(extra).reset_index()
-t_kwe["роль"] = np.where(t_kwe["method"] == "dep_tree", "метод сетки (KWE)",
-                  np.where(t_kwe["method"] == D.KWE_LEGACY_ROW,
-                           "легаси-пайплайн (справочно)", "базовый источник"))
+t_kwe["роль"] = np.where(t_kwe["method"] == "dep_tree",
+                         "предложенный (KWE)", "базовый источник")
 ST.save_table(t_kwe, "block4x_kwe_intrinsic", markdown=True, latex=True)
 ST.show(t_kwe)
 
@@ -1442,15 +1443,11 @@ for mode in ("exact", "lemma", "partial"):
                  color=ST.MATCH_COLORS[mode], ms=6.5, label=mode)
 axes[0].set_yticks(np.arange(len(order_m)))
 axes[0].set_yticklabels(
-    ["dep_tree — метод сетки (KWE-v2)" if m == "dep_tree"
-     else "KWE-v1 — легаси (справочно)" if m == D.KWE_LEGACY_ROW else m
+    ["dep-trees — предложенный (KWE)" if m == "dep_tree" else m
      for m in order_m])
 for lbl in axes[0].get_yticklabels():
-    if "сетки" in lbl.get_text():
+    if "KWE" in lbl.get_text():
         lbl.set_fontweight("bold")
-    elif "легаси" in lbl.get_text():
-        lbl.set_color(ST.INK_MUTED)
-        lbl.set_style("italic")
 axes[0].set_xlabel("MAP против авторских КС (корпус 17k, N=9 991)")
 axes[0].set_title("Внутренняя оценка методов извлечения")
 axes[0].legend(title="сопоставление", fontsize=8.5, loc="lower right")
@@ -1469,7 +1466,7 @@ axes[1].set_ylabel("Средняя Q в E4 (блок 4)")
 axes[1].set_title(f"Внутреннее качество ≠ Q контура\\n"
                   f"6 источников сетки (Spearman ρ={rho_ie.statistic:.2f}, "
                   f"p={rho_ie.pvalue:.2f})")
-axes[1].annotate("yake/rake/легаси-KWE\\nисточниками терминов не были",
+axes[1].annotate("yake/rake/bm25 источниками\\nтерминов в сетке не были",
                  xy=(0.98, 0.03), xycoords="axes fraction", ha="right",
                  fontsize=7.5, color=ST.INK_MUTED, style="italic")
 ST.savefig(fig, "block4x_kwe_intrinsic")
@@ -1499,9 +1496,9 @@ md("""
 приростом Q контура; в контуре KWE-термины «не мешают» (E4·dep-trees ≈
 лучшим).
 
-Сравнение двух версий предложенного метода (KWE-v1 легаси vs KWE-v2
-dep-trees) и полная аналитика методов извлечения — в
-`analysis/kwe_evaluation.ipynb`.
+Полная аналитика методов извлечения (P/R/F1@k, покрытие, ранги, влияние
+режима сопоставления) — в `analysis/kwe_evaluation.ipynb`
+(`results/kwe/`).
 """)
 
 code("""
