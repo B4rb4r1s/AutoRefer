@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — экспертиза</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <span class="ver" id="version"></span>
+  <nav>
+    <a href="/">Новый прогон</a>
+    <a href="/experiments">Эксперименты</a>
+    <a href="/studies">Исследования</a>
+    <a href="/expert-studies" class="active">Экспертиза</a>
+    <a href="/calibration">Калибровка</a>
+    <a href="/history">История</a>
+    <a href="/data">Данные</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main>
+  <div class="services" id="services"></div>
+
+  <h2>Экспертная валидация метрики (§ 4.3.4)</h2>
+  <p class="muted">Выборка из трёх частей: <b>случайное ядро</b> — на нём
+  считаются корреляции с экспертной оценкой; <b>добор редких классов</b> — чтобы
+  каждый диагностический класс был представлен; <b>якоря</b> — авторские
+  рефераты и предельные машинные, они задают экспертам опору шкалы.
+  Оценивание слепое: эксперт не видит ни модель, ни автоматическую оценку.</p>
+
+  <div class="card">
+    <h3>Новое исследование</h3>
+    <div class="grid">
+      <label><span>Название</span><input type="text" id="label" placeholder="напр. основной опрос"></label>
+      <label><span>source (корпус)</span><input type="text" id="source" value="480"></label>
+      <label><span>seed (воспроизводимость)</span><input type="number" id="seed" value="0"></label>
+      <label><span>min на класс</span><input type="number" id="min_per_class" value="10" min="1"></label>
+    </div>
+    <div class="grid" style="margin-top:.6rem">
+      <label><span>ядро (случайное)</span><input type="number" id="core" value="70" min="0"></label>
+      <label><span>добор классов</span><input type="number" id="strata" value="20" min="0"></label>
+      <label><span>якоря</span><input type="number" id="anchors" value="10" min="0"></label>
+      <label><span>общий объём (масштабирует доли)</span>
+        <input type="number" id="total" placeholder="пусто — как задано" min="0"></label>
+    </div>
+    <p class="muted">Три числа задают либо точные размеры, либо пропорции — если
+    указан общий объём. Например 70/20/10 при объёме 80 → 56/16/8. Чисто
+    стратифицированный режим — ядро 0.</p>
+    <label style="margin-top:.4rem"><span>Эксперты (коды через запятую)</span>
+      <input type="text" id="experts" placeholder="Э1, Э2, Э3"></label>
+
+    <p class="notice" id="gate-msg"></p>
+    <div class="row" style="margin-top:.8rem">
+      <button id="preview">Предпросмотр объёма</button>
+      <button class="primary" id="create">Создать исследование</button>
+      <span id="msg" class="notice"></span>
+    </div>
+    <div id="preview-out" class="muted" style="margin-top:.6rem"></div>
+  </div>
+
+  <h2>Исследования <button id="reload" style="font-size:.85rem">Обновить</button></h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>название</th><th>статус</th><th>позиций</th>
+        <th>экспертов</th><th>оценок</th><th>создано</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="7" class="muted">загрузка…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="detail-card" hidden>
+    <div class="row">
+      <h2 style="margin:0">Исследование <span id="detail-id" class="muted"></span></h2>
+      <a id="ratings-link" class="pill" href="#" target="_blank">данные оценок (JSON)</a>
+      <button id="toggle-status"></button>
+    </div>
+    <div id="detail-summary"></div>
+
+    <h3 style="margin-top:1rem">Эксперты и прогресс</h3>
+    <table>
+      <thead><tr><th>код</th><th>оценено</th><th>прогресс</th><th>ссылка для эксперта</th></tr></thead>
+      <tbody id="experts-rows"></tbody>
+    </table>
+
+    <details style="margin-top:1rem"><summary class="muted">Дизайн и состав выборки (провенанс)</summary>
+      <pre id="detail-design"></pre></details>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/expert-studies.js"></script>
+</body>
+</html>

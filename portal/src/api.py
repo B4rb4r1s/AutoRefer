@@ -800,6 +800,20 @@ def get_expert_ratings(study_id: int):
     return {"study_id": study_id, "ratings": rows}
 
 
+@app.delete("/api/expert-studies/{study_id}", tags=["expert"],
+            summary="Удалить исследование вместе с выборкой и оценками")
+def delete_expert_study(study_id: int):
+    """Каскадно удаляет позиции, экспертов и их оценки (например, пилот).
+
+    Рефераты и публикации не трогаются — исследование лишь ссылается на них.
+    """
+    with _db() as db:
+        if not db.delete_expert_study(study_id):
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+    return {"deleted": study_id}
+
+
 @app.post("/api/expert-studies/{study_id}/status", tags=["expert"],
           summary="Открыть или закрыть исследование")
 def set_expert_study_status(study_id: int, status: str = Query(...)):
@@ -913,3 +927,18 @@ def studies_page() -> FileResponse:
 @app.get("/data", include_in_schema=False)
 def data_page() -> FileResponse:
     return _page("data.html")
+
+
+@app.get("/expert-studies", include_in_schema=False)
+def expert_studies_page() -> FileResponse:
+    return _page("expert-studies.html")
+
+
+@app.get("/expert", include_in_schema=False)
+def expert_page() -> FileResponse:
+    """Рабочее место эксперта — намеренно без навигации по порталу.
+
+    Эксперт не должен видеть автоматические оценки: увидев Q или класс, он
+    перестал бы быть независимым источником суждения.
+    """
+    return _page("expert.html")

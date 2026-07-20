@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Экспертная оценка рефератов</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<!-- Страница эксперта намеренно изолирована: никакой навигации к разделам
+     портала. Увидев где-либо автоматическую оценку Q или класс, эксперт
+     перестал бы быть независимым — оценивание должно оставаться слепым. -->
+<header>
+  <h1>Экспертная оценка рефератов</h1>
+  <span class="ver" id="who"></span>
+  <span style="margin-left:auto">
+    <button id="switch" hidden>Сменить эксперта</button>
+  </span>
+</header>
+<main>
+  <!-- Выбор исследования и себя -->
+  <div class="card" id="chooser">
+    <h2>Начало работы</h2>
+    <p class="muted">Выберите исследование и себя в списке экспертов. Выбор
+    запоминается в браузере — можно прерваться и вернуться позже.</p>
+    <div class="grid">
+      <label><span>Исследование</span><select id="study"></select></label>
+      <label><span>Эксперт</span><select id="expert"></select></label>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <button class="primary" id="start">Приступить</button>
+      <span id="chooser-msg" class="notice"></span>
+    </div>
+  </div>
+
+  <!-- Рабочая область -->
+  <div id="work" hidden>
+    <div class="card">
+      <div class="row">
+        <b id="counter"></b>
+        <div class="progressbar"><span id="bar" style="width:0%"></span></div>
+        <span class="muted" id="done-count"></span>
+        <span class="saved" id="saved"></span>
+      </div>
+      <p class="muted" id="instructions" style="margin:.6rem 0 0">
+        Прочитайте документ и реферат, затем оцените реферат по четырём
+        критериям (1 — плохо, 5 — отлично) и отметьте замеченные недостатки.
+        Ответы сохраняются автоматически.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="texts">
+        <div>
+          <h3>Документ <span class="muted" id="pub-title"></span></h3>
+          <div class="textbox" id="original"></div>
+        </div>
+        <div>
+          <h3>Реферат для оценки</h3>
+          <div class="textbox summary" id="summary"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Оценка по критериям</h3>
+      <div id="criteria"></div>
+
+      <h3 style="margin-top:1.2rem">Замеченные недостатки</h3>
+      <div class="defects" id="defects"></div>
+
+      <label style="margin-top:.8rem"><span>Комментарий (необязательно)</span>
+        <textarea id="comment" rows="2"
+                  placeholder="что именно не так, если есть что добавить"></textarea></label>
+
+      <div class="row" style="margin-top:1rem">
+        <button id="prev">← Назад</button>
+        <button class="primary" id="next">Далее →</button>
+        <button id="next-unrated">К первой неоценённой</button>
+        <span id="work-msg" class="notice"></span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/expert.js"></script>
+</body>
+</html>

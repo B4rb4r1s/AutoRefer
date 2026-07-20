@@ -228,10 +228,24 @@ def test_pages_and_assets_served():
     assert data.status_code == 200
     assert "Обзор базы данных" in data.text
 
+    expert_studies = client.get("/expert-studies")
+    assert expert_studies.status_code == 200
+    assert "Экспертная валидация метрики" in expert_studies.text
+
+    # Рабочее место эксперта изолировано: ни одной ссылки на разделы портала,
+    # иначе эксперт мог бы увидеть автоматические оценки (слепота нарушена).
+    expert = client.get("/expert")
+    assert expert.status_code == 200
+    assert "Экспертная оценка рефератов" in expert.text
+    for leak in ('href="/studies"', 'href="/experiments"', 'href="/calibration"',
+                 'href="/data"', 'href="/history"'):
+        assert leak not in expert.text, f"страница эксперта не должна вести на {leak}"
+
     for asset in ("/static/styles.css", "/static/common.js",
                   "/static/run.js", "/static/history.js",
                   "/static/experiments.js", "/static/calibration.js",
-                  "/static/studies.js", "/static/data.js"):
+                  "/static/studies.js", "/static/data.js",
+                  "/static/expert.js", "/static/expert-studies.js"):
         resp = client.get(asset)
         assert resp.status_code == 200, f"{asset}: {resp.status_code}"
         # no-cache — чтобы после пересборки образа бралась свежая версия ассета.

@@ -378,6 +378,12 @@ def test_expert_study_end_to_end():
         listing = client.get("/api/expert-studies").json()
         assert any(s["study_id"] == study_id for s in listing["items"])
 
+        # Удаление уносит выборку и оценки, но не рефераты корпуса.
+        assert client.delete(f"/api/expert-studies/{study_id}").status_code == 200
+        assert client.get(f"/api/expert-studies/{study_id}").status_code == 404
+        assert client.delete(f"/api/expert-studies/{study_id}").status_code == 404
+        _CLEANUP["expert_studies"].remove(study_id)
+
 
 def test_calibration_end_to_end():
     with TestClient(app) as client:

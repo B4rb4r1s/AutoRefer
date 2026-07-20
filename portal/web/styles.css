@@ -111,3 +111,34 @@ pre { background: var(--pill-bg); padding: .7rem; border-radius: 6px;
 @keyframes spin { to { transform: rotate(360deg); } }
 .row { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
 .filters { display: flex; gap: .6rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem; }
+
+/* ── Экспертное оценивание (§ 4.3.4) ─────────────────────────────────── */
+/* Шкала 1–5: подписи по краям, крупные цели нажатия — оценивать предстоит
+   десятки позиций подряд. */
+.criterion { margin-bottom: .9rem; }
+.criterion > .title { display: block; font-size: .9rem; margin-bottom: .3rem; }
+.scale { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.scale label {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 2.4rem; padding: .35rem .5rem; border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer; user-select: none;
+}
+.scale label:hover { border-color: var(--accent); }
+.scale input { position: absolute; opacity: 0; width: 0; height: 0; }
+.scale label:has(input:checked) {
+  background: var(--accent); color: #fff; border-color: var(--accent);
+}
+.scale .ends { color: var(--mut); font-size: .78rem; }
+.texts { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+@media (max-width: 60rem) { .texts { grid-template-columns: 1fr; } }
+.textbox {
+  border: 1px solid var(--border); border-radius: 8px; padding: .7rem .9rem;
+  max-height: 22rem; overflow: auto; white-space: pre-wrap; line-height: 1.55;
+}
+.textbox.summary { border-left: 3px solid var(--accent); }
+.defects label { display: flex; gap: .45rem; align-items: flex-start;
+                 margin-bottom: .35rem; font-size: .9rem; }
+.progressbar { height: .5rem; border-radius: 999px; background: var(--pill-bg);
+               overflow: hidden; min-width: 8rem; flex: 1; }
+.progressbar > span { display: block; height: 100%; background: var(--ok); }
+.saved { color: var(--ok); font-size: .82rem; }
