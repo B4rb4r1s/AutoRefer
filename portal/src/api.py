@@ -32,12 +32,15 @@ from .experiments import (inner_config, resolve_selection,
                           wrap_experiment_config)
 from .results import (experiment_csv, runs_export_csv, study_provenance,
                       study_rows_to_csv, write_study_tables)
+from .expert import (DEFAULT_CRITERIA, DEFAULT_DEFECTS, build_sample,
+                     expert_order, resolve_sizes, sample_stats)
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
-                      ExperimentDetail, ExperimentRequest, HealthResponse,
-                      LoadModelRequest, PublicationDetail, PublicationList,
-                      PublicationsDeleteRequest, RunAccepted, RunInfo, RunList,
-                      RunRequest, RunsDeleteRequest, RunsSelection,
-                      ServicesResponse, StudyDetail, StudyRequest)
+                      ExperimentDetail, ExperimentRequest, ExpertRatingRequest,
+                      ExpertStudyDetail, ExpertStudyInfo, ExpertStudyRequest,
+                      HealthResponse, LoadModelRequest, PublicationDetail,
+                      PublicationList, PublicationsDeleteRequest, RunAccepted,
+                      RunInfo, RunList, RunRequest, RunsDeleteRequest,
+                      RunsSelection, ServicesResponse, StudyDetail, StudyRequest)
 from .study import build_grid, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
                     run_single_task, run_study_task)
@@ -613,6 +616,200 @@ def publication_detail(
         keywords_total=card["keywords_total"],
         deletable=(pub.get("source") == "portal"),
     )
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Экспертная валидация метрики (§ 4.3.4)
+#
+# Portal отбирает выборку, ведёт анонимное слепое оценивание и хранит оценки.
+# Статистику (согласие экспертов, корреляции с метрикой) считает TSM — граница
+# «portal не считает метрики» сохраняется.
+# ────────────────────────────────────────────────────────────────────────
+
+def _study_info(row: dict) -> ExpertStudyInfo:
+    created = row.get("created_at")
+    return ExpertStudyInfo(
+        study_id=row["id"], label=row.get("label"), status=row["status"],
+        items_count=row.get("items_count") or 0,
+        experts_count=row.get("experts_count") or 0,
+        ratings_count=row.get("ratings_count") or 0,
+        design=row.get("design") or {},
+        created_at=created.isoformat() if created is not None else None)
+
+
+@app.post("/api/expert-studies/preview", tags=["expert"],
+          summary="Предпросмотр объёма выборки без записи в БД")
+def preview_expert_sample(request: ExpertStudyRequest):
+    """Сколько позиций даст текущий дизайн и хватит ли материала в корпусе."""
+    d = request.design
+    core_n, strata_n, anchors_n = resolve_sizes(d.core, d.strata, d.anchors, d.total)
+    with _db() as db:
+        pool = db.expert_sampling_pool(source=d.source)
+        authors = db.expert_author_pool(source=d.source)
+        items = build_sample(pool, authors, core=d.core, strata=d.strata,
+                             anchors=d.anchors, total=d.total,
+                             min_per_class=d.min_per_class, seed=d.seed)
+    return {"sizes": {"core": core_n, "strata": strata_n, "anchors": anchors_n,
+                      "total": core_n + strata_n + anchors_n},
+            "pool": {"machine": len(pool), "author": len(authors)},
+            "sample": sample_stats(items)}
+
+
+@app.post("/api/expert-studies", response_model=ExpertStudyDetail,
+          status_code=201, tags=["expert"],
+          summary="Создать исследование: отобрать выборку и завести экспертов")
+def create_expert_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
+    """Отбор детерминирован seed: тот же дизайн даёт ту же выборку.
+
+    Каждое исследование независимо — своя случайная выборка, свои параметры и
+    своя группа экспертов (можно провести пилот, затем основной опрос).
+    """
+    d = request.design
+    with _db() as db:
+        pool = db.expert_sampling_pool(source=d.source)
+        authors = db.expert_author_pool(source=d.source)
+        items = build_sample(pool, authors, core=d.core, strata=d.strata,
+                             anchors=d.anchors, total=d.total,
+                             min_per_class=d.min_per_class, seed=d.seed)
+        if not items:
+            raise HTTPException(
+                status_code=400,
+                detail="Выборка пуста: нет завершённых прогонов с диагнозом "
+                       "под заданный фильтр корпуса")
+
+        design = {
+            **d.model_dump(mode="json"),
+            "criteria": request.criteria or DEFAULT_CRITERIA,
+            "defects": request.defects or DEFAULT_DEFECTS,
+            "sizes": dict(zip(("core", "strata", "anchors"),
+                              resolve_sizes(d.core, d.strata, d.anchors, d.total))),
+            "sample": sample_stats(items),
+            "portal_version": VERSION,
+        }
+        study_id = db.create_expert_study(request.label, design)
+        item_ids = db.add_expert_items(study_id, items)
+        orders = {code: expert_order(item_ids, d.seed, code)
+                  for code in request.experts}
+        db.add_experts(study_id, request.experts, orders)
+    return get_expert_study(study_id)
+
+
+@app.get("/api/expert-studies", tags=["expert"],
+         summary="Список экспертных исследований")
+def list_expert_studies(limit: int = Query(default=100, ge=1, le=500)):
+    with _db() as db:
+        rows = db.list_expert_studies(limit=limit)
+    return {"items": [_study_info(r) for r in rows]}
+
+
+@app.get("/api/expert-studies/{study_id}", response_model=ExpertStudyDetail,
+         tags=["expert"], summary="Исследование: дизайн, выборка, эксперты")
+def get_expert_study(study_id: int) -> ExpertStudyDetail:
+    with _db() as db:
+        row = db.get_expert_study(study_id)
+        if row is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        items = db.list_expert_items(study_id)
+        experts = db.list_experts(study_id)
+    design = row.get("design") or {}
+    info = _study_info({**row, "items_count": len(items),
+                        "experts_count": len(experts),
+                        "ratings_count": sum(e.get("rated") or 0 for e in experts)})
+    return ExpertStudyDetail(
+        study=info,
+        sample={**(design.get("sample") or {}), "items": len(items)},
+        experts=[{"code": e["code"], "rated": e.get("rated") or 0,
+                  "total": len(items)} for e in experts])
+
+
+@app.get("/api/expert-studies/{study_id}/worklist", tags=["expert"],
+         summary="Позиции для оценивания (анонимно, в порядке эксперта)")
+def expert_worklist(study_id: int, expert: str = Query(...)):
+    """Слепое предъявление: только тексты и собственные оценки эксперта.
+
+    Ни модель, ни метод извлечения, ни автоматическая оценка сюда не попадают.
+    """
+    with _db() as db:
+        study = db.get_expert_study(study_id)
+        if study is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        rows = db.expert_worklist(study_id, expert)
+        if not rows and not db.expert_order_of(study_id, expert):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Эксперт {expert!r} не числится в исследовании {study_id}")
+    design = study.get("design") or {}
+    return {
+        "study_id": study_id,
+        "status": study["status"],
+        "criteria": design.get("criteria") or DEFAULT_CRITERIA,
+        "defects": design.get("defects") or DEFAULT_DEFECTS,
+        "items": [{
+            "item_id": r["item_id"],
+            "publication_title": r.get("publication_title"),
+            "original_text": r.get("original_text"),
+            "summary_text": r.get("summary_text"),
+            "rating": ({
+                "coherence": r.get("coherence"), "consistency": r.get("consistency"),
+                "fluency": r.get("fluency"), "relevance": r.get("relevance"),
+                "defects": r.get("defects") or [], "comment": r.get("comment"),
+            } if r.get("coherence") is not None or r.get("defects")
+                or r.get("comment") else None),
+        } for r in rows],
+    }
+
+
+@app.post("/api/expert-studies/{study_id}/ratings", tags=["expert"],
+          summary="Сохранить оценку позиции (по мере заполнения)")
+def save_expert_rating(study_id: int, request: ExpertRatingRequest):
+    with _db() as db:
+        study = db.get_expert_study(study_id)
+        if study is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        if study["status"] == "closed":
+            raise HTTPException(status_code=409,
+                                detail="Исследование закрыто для правок")
+        saved = db.save_expert_rating(
+            study_id, request.expert, request.item_id,
+            scores={"coherence": request.coherence,
+                    "consistency": request.consistency,
+                    "fluency": request.fluency, "relevance": request.relevance},
+            defects=request.defects, comment=request.comment)
+    if not saved:
+        raise HTTPException(status_code=404,
+                            detail="Неизвестный эксперт или позиция исследования")
+    return {"status": "ok", "item_id": request.item_id}
+
+
+@app.get("/api/expert-studies/{study_id}/ratings", tags=["expert"],
+         summary="Все оценки с диагнозом — вход для анализа")
+def get_expert_ratings(study_id: int):
+    """Сырые данные для статистики (согласие экспертов, корреляции с Q).
+
+    Считать коэффициенты здесь portal не будет — это математика оценки, её
+    место в TSM; отсюда данные уходят на анализ.
+    """
+    with _db() as db:
+        if db.get_expert_study(study_id) is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        rows = db.expert_ratings(study_id)
+    return {"study_id": study_id, "ratings": rows}
+
+
+@app.post("/api/expert-studies/{study_id}/status", tags=["expert"],
+          summary="Открыть или закрыть исследование")
+def set_expert_study_status(study_id: int, status: str = Query(...)):
+    if status not in ("draft", "open", "closed"):
+        raise HTTPException(status_code=422, detail="status: draft | open | closed")
+    with _db() as db:
+        if not db.set_expert_study_status(study_id, status):
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+    return {"study_id": study_id, "status": status}
 
 
 # ────────────────────────────────────────────────────────────────────────

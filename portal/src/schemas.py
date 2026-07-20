@@ -166,6 +166,71 @@ class CalibrationRequest(BaseModel):
 
 
 # ────────────────────────────────────────────────────────────────────────
+# Экспертная валидация метрики (§ 4.3.4)
+# ────────────────────────────────────────────────────────────────────────
+
+class SampleDesign(BaseModel):
+    """Параметры отбора выборки — настраиваются при подготовке опроса.
+
+    ``core`` / ``strata`` / ``anchors`` — размеры частей (случайное ядро, добор
+    редких классов, якоря). Если задан ``total``, эти три числа трактуются как
+    пропорции и масштабируются до суммы ``total`` (70/20/10 при total=80 →
+    56/16/8). Чисто стратифицированный режим — ``core=0``.
+    """
+    core: int = Field(default=70, ge=0, description="случайное ядро (на нём считаются корреляции)")
+    strata: int = Field(default=20, ge=0, description="добор редких диагностических классов")
+    anchors: int = Field(default=10, ge=0, description="якоря: авторские + предельные машинные")
+    total: Optional[int] = Field(default=None, ge=0,
+                                 description="общий объём; включает пропорциональное масштабирование")
+    min_per_class: int = Field(default=10, ge=1, description="целевая наполненность каждого класса")
+    source: Optional[str] = Field(default="480", description="фильтр корпуса (publications.source)")
+    seed: int = Field(default=0, description="зерно отбора и порядка предъявления (воспроизводимость)")
+
+
+class ExpertStudyRequest(BaseModel):
+    """Создание экспертного исследования: дизайн + состав экспертов."""
+    label: Optional[str] = None
+    design: SampleDesign = Field(default_factory=SampleDesign)
+    experts: List[str] = Field(default_factory=list,
+                               description="анонимные коды экспертов, напр. [\"Э1\",\"Э2\",\"Э3\"]")
+    criteria: Optional[List[Dict[str, Any]]] = Field(
+        default=None, description="критерии оценивания; по умолчанию — батарея SummEval")
+    defects: Optional[List[Dict[str, Any]]] = Field(
+        default=None, description="чек-лист дефектов (код, класс, формулировка); редактируется")
+
+
+class ExpertStudyInfo(BaseModel):
+    """Строка списка исследований."""
+    study_id: int
+    label: Optional[str] = None
+    status: str
+    items_count: int = 0
+    experts_count: int = 0
+    ratings_count: int = 0
+    design: Dict[str, Any] = Field(default_factory=dict)
+    created_at: Optional[str] = None
+
+
+class ExpertStudyDetail(BaseModel):
+    """Исследование целиком: дизайн, сводка выборки, эксперты и прогресс."""
+    study: ExpertStudyInfo
+    sample: Dict[str, Any] = Field(default_factory=dict)
+    experts: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class ExpertRatingRequest(BaseModel):
+    """Оценка одной позиции одним экспертом (сохраняется по мере заполнения)."""
+    expert: str
+    item_id: int
+    coherence: Optional[int] = Field(default=None, ge=1, le=5)
+    consistency: Optional[int] = Field(default=None, ge=1, le=5)
+    fluency: Optional[int] = Field(default=None, ge=1, le=5)
+    relevance: Optional[int] = Field(default=None, ge=1, le=5)
+    defects: List[str] = Field(default_factory=list)
+    comment: Optional[str] = None
+
+
+# ────────────────────────────────────────────────────────────────────────
 # Ответы
 # ────────────────────────────────────────────────────────────────────────
 

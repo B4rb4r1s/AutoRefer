@@ -81,13 +81,16 @@ TEXT = ("Автоматическое реферирование научных 
         "извлечение ключевых терминов и итерационную генерацию рефератов "
         "с диагностической обратной связью по классам качества. " * 3)
 
-_CLEANUP: dict[str, list[int]] = {"runs": [], "pubs": []}
+_CLEANUP: dict[str, list[int]] = {"runs": [], "pubs": [], "expert_studies": []}
 
 
 def _cleanup() -> None:
     db = PortalDB(DSN)
     try:
         with db.cursor() as cur:
+            if _CLEANUP["expert_studies"]:
+                cur.execute("DELETE FROM expert_studies WHERE id = ANY(%s)",
+                            (_CLEANUP["expert_studies"],))
             if _CLEANUP["runs"]:
                 cur.execute("DELETE FROM portal_runs WHERE id = ANY(%s)",
                             (_CLEANUP["runs"],))
@@ -262,6 +265,118 @@ def test_study_end_to_end():
         assert resume.status_code == 202
         after = client.get(f"/api/studies/{study_id}").json()
         assert after["study"]["result"]["items_done"] == before
+
+
+def _seed_expert_pool(n: int = 12) -> None:
+    """Публикации + машинные рефераты с диагнозом + авторские рефераты.
+
+    Dummy-клиенты не пишут abstract_id, поэтому пул для экспертной выборки
+    засеваем напрямую: прогон с готовым результатом (класс, Q, z, модель).
+    """
+    db = PortalDB(DSN)
+    try:
+        classes = ["c1", "c1", "c2", "c3", "c5", "c6"]
+        for i in range(n):
+            pub_id = db.add_publication(
+                title=f"e2e-эксперт {i}",
+                full_text="Текст научной публикации для экспертной оценки. " * 6,
+                source="portal")
+            _CLEANUP["pubs"].append(pub_id)
+            db.add_abstract(pub_id, "author", "Авторский реферат публикации.")
+            abstract_id = db.add_abstract(pub_id, "machine",
+                                          f"Машинный реферат №{i}.")
+            cls = classes[i % len(classes)]
+            run_id = db.create_run("single", {"profile_id": "p", "backend": "dummy"},
+                                   publication_id=pub_id)
+            _CLEANUP["runs"].append(run_id)
+            db.finish_run(run_id, {
+                "summary": f"Машинный реферат №{i}.", "class": cls,
+                "q": 0.9 - 0.05 * i, "z": {"lex": 0.3, "sem": -0.4 - i, "comp": 0.1},
+                "model": ["m1", "m2"][i % 2], "abstract_id": abstract_id,
+                "iterations": 1})
+    finally:
+        db.close()
+
+
+def test_expert_study_end_to_end():
+    _seed_expert_pool(12)
+    with TestClient(app) as client:
+        # Предпросмотр объёма без записи.
+        preview = client.post("/api/expert-studies/preview", json={
+            "design": {"core": 70, "strata": 20, "anchors": 10, "total": 80,
+                       "source": "portal"}})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["sizes"] == {"core": 56, "strata": 16,
+                                           "anchors": 8, "total": 80}
+
+        # Создание исследования: выборка + эксперты.
+        resp = client.post("/api/expert-studies", json={
+            "label": "e2e-валидация",
+            "design": {"core": 6, "strata": 4, "anchors": 2,
+                       "source": "portal", "seed": 17, "min_per_class": 3},
+            "experts": ["Э1", "Э2"]})
+        assert resp.status_code == 201, resp.text
+        detail = resp.json()
+        study_id = detail["study"]["study_id"]
+        _CLEANUP["expert_studies"].append(study_id)
+        assert detail["study"]["experts_count"] == 2
+        assert detail["sample"]["items"] > 0
+
+        # Слепая выдача: тексты есть, автоматической оценки и модели — нет.
+        work = client.get(f"/api/expert-studies/{study_id}/worklist",
+                          params={"expert": "Э1"}).json()
+        assert work["items"], work
+        first = work["items"][0]
+        assert first["original_text"] and first["summary_text"]
+        leaked = {"class", "q", "z", "model", "diagnosis", "stratum", "role"}
+        assert not (leaked & set(first)), f"утечка автоматической оценки: {first.keys()}"
+        assert work["criteria"] and work["defects"]
+
+        # У второго эксперта тот же набор, но свой порядок предъявления.
+        work2 = client.get(f"/api/expert-studies/{study_id}/worklist",
+                           params={"expert": "Э2"}).json()
+        ids1 = [i["item_id"] for i in work["items"]]
+        ids2 = [i["item_id"] for i in work2["items"]]
+        assert sorted(ids1) == sorted(ids2)
+        assert len(ids1) > 2 and ids1 != ids2
+
+        # Сохранение оценки и её возврат при повторном открытии.
+        rate = client.post(f"/api/expert-studies/{study_id}/ratings", json={
+            "expert": "Э1", "item_id": ids1[0], "coherence": 4,
+            "consistency": 5, "fluency": 4, "relevance": 3,
+            "defects": ["copying"], "comment": "перенос формулировок"})
+        assert rate.status_code == 200, rate.text
+        again = client.get(f"/api/expert-studies/{study_id}/worklist",
+                           params={"expert": "Э1"}).json()
+        saved = next(i for i in again["items"] if i["item_id"] == ids1[0])
+        assert saved["rating"]["coherence"] == 4
+        assert saved["rating"]["defects"] == ["copying"]
+
+        # Правка той же позиции не плодит вторую оценку.
+        client.post(f"/api/expert-studies/{study_id}/ratings", json={
+            "expert": "Э1", "item_id": ids1[0], "coherence": 2,
+            "consistency": 2, "fluency": 2, "relevance": 2, "defects": []})
+        ratings = client.get(f"/api/expert-studies/{study_id}/ratings").json()
+        filled = [r for r in ratings["ratings"] if r["coherence"] is not None]
+        assert len(filled) == 1 and filled[0]["coherence"] == 2
+        # Диагноз доступен для анализа (но не эксперту).
+        assert filled[0]["diagnosis"] and filled[0]["role"]
+
+        # Неизвестный эксперт отвергается.
+        bad = client.post(f"/api/expert-studies/{study_id}/ratings", json={
+            "expert": "нет-такого", "item_id": ids1[0], "coherence": 3})
+        assert bad.status_code == 404
+
+        # Закрытое исследование не принимает правок.
+        client.post(f"/api/expert-studies/{study_id}/status",
+                    params={"status": "closed"})
+        closed = client.post(f"/api/expert-studies/{study_id}/ratings", json={
+            "expert": "Э1", "item_id": ids1[0], "coherence": 5})
+        assert closed.status_code == 409
+
+        # Исследование видно в списке.
+        listing = client.get("/api/expert-studies").json()
+        assert any(s["study_id"] == study_id for s in listing["items"])
 
 
 def test_calibration_end_to_end():
