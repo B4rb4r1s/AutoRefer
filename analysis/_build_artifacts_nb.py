@@ -456,6 +456,8 @@ ST.save_table(by_mode.reset_index(), "art7_by_mode", markdown=True, subdir=T)
 code("""
 # Производные величины
 e1_total = by_mode.loc["E1", "total_s"]
+e2_total = by_mode.loc["E2", "total_s"]
+e3_total = by_mode.loc["E3", "total_s"]
 e4_total = by_mode.loc["E4", "total_s"]
 cost_eq = e4_total / e1_total
 gen_by_model = cn[cn["mode"] == "E4"].groupby("model_label")["generate_s"].mean()
@@ -478,7 +480,8 @@ t_derived = pd.DataFrame([
 ])
 ST.save_table(t_derived, "art7_derived", markdown=True, subdir=T)
 ST.show(t_derived)
-keynums["art7"] = {"e1_total_s": float(e1_total), "e4_total_s": float(e4_total),
+keynums["art7"] = {"e1_total_s": float(e1_total), "e2_total_s": float(e2_total),
+                   "e3_total_s": float(e3_total), "e4_total_s": float(e4_total),
                    "cost_eq": round(float(cost_eq), 2),
                    "gen_per_iter_s": round(float(gen_it), 2),
                    "diag_per_iter_s": round(float(diag_it), 2)}
@@ -499,11 +502,140 @@ _Оговорка:_ диагностика раздельно на лексич�
 политики отдельно не хронометрировались как пренебрежимые.
 """)
 
+# ── Артефакт 3 (§ 4.3.1) ─────────────────────────────────────────────────
+md("""
+## Артефакт 3. Параметры калибровки и проверка нормальности (§ 4.3.1)
+
+Документирует канонический профиль `calib-480-v15-rRl` (ruRoberta-large,
+α = 15) настолько, чтобы его можно было воспроизвести.
+
+**Источник входных данных.** Сырые базовые метрики пар «текст — авторский
+реферат» корпуса 480 (`calibration_pairs.parquet`, см.
+`analysis/export_calibration.py`). В БД для этих пар накоплено ~16
+исторических слоёв расчёта; слой эпохи rubert-tiny2 (апрель–май) даёт
+μ_lex ≈ 0.514 и к профилю отношения не имеет. Взят слой с датой расчёта
+**2026-07-05** — датой создания профиля; он воспроизводит параметры профиля
+**побитово** (см. проверку ниже), что и подтверждает правильность отбора.
+
+**Восстановленные параметры процедуры.** Метод — перекрёстная калибровка с
+усреднением по частям (`kfold_avg`); число частей **k = 5** определено
+подбором (при k=5 расхождение с профилем ~1e-10, при прочих k — на 3–6
+порядков хуже), разбиение детерминировано (`default_rng(0)`). Критерий
+нормальности — **Шапиро–Уилка** (n = 412 попадает в его ветку в
+`modules/TSM/src/calibration.py`). Доверительные интервалы в профиле
+**не сохранены** (`bootstrap_ci = {}`: калибровка запускалась с
+`bootstrap = 0`), поэтому они пересчитываются здесь бутстрэпом
+(**B = 10 000**, уровень 95 %) — и для μ, и для σ.
+""")
+
 code("""
+# Артефакт 3: вход калибровки и воспроизведение параметров профиля
 import json as _json
+from scipy import stats as _sps
+
+prof = _json.loads((D.ROOT / "modules/TSM/profiles/calib-480-v15-rRl.json")
+                   .read_text(encoding="utf-8"))
+cal = pd.read_parquet(D.SNAPSHOT / "calibration_pairs.parquet")
+kept = cal[~cal["is_outlier"]]
+X = kept[["s_lex", "s_sem", "s_comp"]].to_numpy()
+AX = ["lex", "sem", "comp"]
+K_FOLDS, N_BOOT, CI_LEVEL = 5, 10_000, 95
+
+def kfold_stats(X, k=K_FOLDS):
+    idx = np.arange(len(X)); np.random.default_rng(0).shuffle(idx)
+    mus, sds = [], []
+    for f in np.array_split(idx, k):
+        mus.append(X[f].mean(axis=0)); sds.append(X[f].std(axis=0, ddof=1))
+    return np.array(mus), np.array(sds)
+
+fold_mu, fold_sd = kfold_stats(X)
+mu_hat, sd_hat = fold_mu.mean(axis=0), fold_sd.mean(axis=0)
+print(f"Вход: {len(cal)} пар, выбросов {int(cal['is_outlier'].sum())}, "
+      f"в калибровке {len(kept)} (профиль: {prof['meta']['corpus_size']})")
+print("Воспроизведение профиля (kfold_avg, k=5, seed 0):")
+for i, a in enumerate(AX):
+    print(f"  {a:5} μ Δ={abs(mu_hat[i]-prof['mu'][a]):.2e}   "
+          f"σ Δ={abs(sd_hat[i]-prof['sigma'][a]):.2e}")
+""")
+
+code("""
+# Бутстрэп-ДИ для μ и σ + разброс по фолдам + нормальность
+rng = np.random.default_rng(42)
+boot_mu, boot_sd = [], []
+for _ in range(N_BOOT):
+    s = X[rng.integers(0, len(X), len(X))]
+    boot_mu.append(s.mean(axis=0)); boot_sd.append(s.std(axis=0, ddof=1))
+boot_mu, boot_sd = np.array(boot_mu), np.array(boot_sd)
+lo_q, hi_q = (100 - CI_LEVEL) / 2, 100 - (100 - CI_LEVEL) / 2
+
+METRIC_NAMES = {
+    "lex": "ROUGE-L (точность) по леммам",
+    "sem": "BERTScore F1 (ruRoberta-large)",
+    "comp": "отношение длин в символах"}
+AX_NAMES = {"lex": "лексическая", "sem": "семантическая", "comp": "сжатия"}
+
+rows = []
+for i, a in enumerate(AX):
+    ci_mu = np.percentile(boot_mu[:, i], [lo_q, hi_q])
+    ci_sd = np.percentile(boot_sd[:, i], [lo_q, hi_q])
+    sh_p = float(_sps.shapiro(X[:, i]).pvalue)
+    rows.append({
+        "ось": AX_NAMES[a], "базовая метрика": METRIC_NAMES[a],
+        "μ": round(prof["mu"][a], 4), "σ": round(prof["sigma"][a], 4),
+        "95% ДИ для μ": f"[{ci_mu[0]:.4f}; {ci_mu[1]:.4f}]",
+        "95% ДИ для σ": f"[{ci_sd[0]:.4f}; {ci_sd[1]:.4f}]",
+        "разброс μ по 5 частям": f"{fold_mu[:, i].min():.4f}–{fold_mu[:, i].max():.4f}",
+        "разброс/σ": round((fold_mu[:, i].max() - fold_mu[:, i].min())
+                           / prof["sigma"][a], 2),
+        "p нормальности (Шапиро–Уилк)": f"{sh_p:.3g}",
+        "ν_lo (α=15)": round(prof["nu"][a]["lo"], 3),
+        "ν_hi (α=15)": round(prof["nu"][a]["hi"], 3),
+    })
+t_a3 = pd.DataFrame(rows)
+ST.save_table(t_a3, "art3_calibration_params", markdown=True, latex=True, subdir=T)
+ST.show(t_a3)
+print(f"\\nКалибровочный корпус: 480 пар «текст — авторский реферат», после "
+      f"отсева правилом 3σ — {len(kept)} (отсеяно {int(cal['is_outlier'].sum())}). "
+      f"Метод: перекрёстная калибровка, k={K_FOLDS} частей (seed 0). "
+      f"ДИ: бутстрэп, B={N_BOOT}, уровень {CI_LEVEL}%. "
+      f"Критерий нормальности: Шапиро–Уилка.")
+keynums["art3"] = {"n_kept": int(len(kept)), "n_outliers": int(cal['is_outlier'].sum()),
+                   "k_folds": K_FOLDS, "n_boot": N_BOOT,
+                   "rows": t_a3.to_dict(orient="records")}
+""")
+
+md("""
+**Что показывают данные (артефакт 3).**
+
+**Профиль воспроизводится точно** — пересчёт из сырых метрик слоя 2026-07-05
+даёт μ и σ профиля с расхождением ~1e-10 по всем трём осям. Это одновременно
+и проверка правильности отбора входных данных, и подтверждение
+воспроизводимости калибровки (k = 5, детерминированное разбиение).
+
+**Устойчивость параметров.** Разброс μ по пяти частям выборки мал
+относительно σ соответствующей оси (столбец «разброс/σ») — то есть параметры
+калибровки не являются артефактом конкретного разбиения; ровно ради этого и
+проводилась перекрёстная калибровка. Бутстрэп-интервалы (B = 10 000) узкие,
+что согласуется с объёмом 412 пар.
+
+**Нормальность — картина неоднородна по осям.** Гипотеза нормальности не
+отклоняется по **семантической** оси (p ≈ 0.95) и уверенно отклоняется по
+**оси сжатия** (p ≈ 10⁻¹⁸); по **лексической** отклоняется умеренно
+(p ≈ 0.01). Это не нарушает корректность методики: пороги задаются
+**α-перцентилями эмпирического распределения**, а не параметрически из
+предположения о нормальности; нормальность приводится как справочная
+характеристика распределения (переход к § 4.3.2).
+
+**Отсев.** Из 480 пар исключено 67 (14 %) правилом 3σ — это неполные и
+плагиатные авторские рефераты; их идентификаторы сохранены в профиле, что
+делает отсев воспроизводимым.
+""")
+
+code("""
+import json as _json2
 out = ST.TABLES_DIR / T / "_artifacts_key_numbers.json"
 out.parent.mkdir(parents=True, exist_ok=True)
-out.write_text(_json.dumps(keynums, ensure_ascii=False, indent=2, default=str),
+out.write_text(_json2.dumps(keynums, ensure_ascii=False, indent=2, default=str),
                encoding="utf-8")
 print("Сохранено:", out.resolve())
 """)
