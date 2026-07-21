@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import Counter
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Optional
@@ -798,6 +799,66 @@ def get_expert_ratings(study_id: int):
                                 detail=f"Исследование {study_id} не найдено")
         rows = db.expert_ratings(study_id)
     return {"study_id": study_id, "ratings": rows}
+
+
+@app.post("/api/expert-studies/{study_id}/analysis", tags=["expert"],
+          summary="Анализ результатов: согласие экспертов и корреляции (считает TSM)")
+def analyze_expert_study(
+    study_id: int,
+    profile_id: Optional[str] = Query(default=None,
+                                      description="по умолчанию — профиль прогонов выборки"),
+    scope: str = Query(default="core", description="core | all"),
+    method: str = Query(default="spearman", description="spearman | kendall"),
+    vote: str = Query(default="majority", description="majority | any"),
+    bootstrap: int = Query(default=2000, ge=0, le=20000),
+):
+    """Собрать выборку и оценки и отправить их в TSM на анализ.
+
+    Portal статистику не считает: коэффициенты согласия и корреляции —
+    математика оценки, её место в TSM (граница §1). Здесь только сборка данных.
+    """
+    with _db() as db:
+        study = db.get_expert_study(study_id)
+        if study is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        items = db.list_expert_items(study_id)
+        ratings = db.expert_ratings(study_id)
+        experts = [e["code"] for e in db.list_experts(study_id)]
+
+    if not items:
+        raise HTTPException(status_code=400, detail="В исследовании нет позиций")
+
+    # Профиль: явно заданный либо преобладающий среди прогонов выборки.
+    if profile_id is None:
+        found = Counter(i["profile_id"] for i in items if i.get("profile_id"))
+        if not found:
+            raise HTTPException(
+                status_code=400,
+                detail="Не удалось определить профиль выборки — укажите profile_id")
+        profile_id = found.most_common(1)[0][0]
+
+    design = study.get("design") or {}
+    defect_map = {d["code"]: d.get("class") for d in (design.get("defects") or [])
+                  if d.get("code") and d.get("class")}
+
+    payload = {
+        "profile_id": profile_id,
+        "items": [{"item_id": i["id"], "abstract_id": i["abstract_id"],
+                   "role": i["role"], "class": i["stratum"]} for i in items],
+        "ratings": [{"item_id": r["item_id"], "expert": r["expert_code"],
+                     "coherence": r["coherence"], "consistency": r["consistency"],
+                     "fluency": r["fluency"], "relevance": r["relevance"],
+                     "defects": r["defects"] or []}
+                    for r in ratings if r["coherence"] is not None
+                    or r["consistency"] is not None or r["defects"]],
+        "experts": experts,
+        "defect_map": defect_map,
+        "scope": scope, "method": method, "vote": vote, "bootstrap": bootstrap,
+    }
+    result = tsm_client.analyze_validation(payload)
+    result["study_id"] = study_id
+    return result
 
 
 @app.delete("/api/expert-studies/{study_id}", tags=["expert"],

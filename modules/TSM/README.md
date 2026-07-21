@@ -33,15 +33,43 @@ Dockerfile, docker-compose.yaml  # автономный стенд TSM + одн�
 
 | Метод | Путь | Вход | Выход |
 |------|------|------|-------|
-| POST | `/diagnose` | `original_text, summary_text, profile_id, [publication_id, abstract_id]` | `z{lex,sem,comp}, class, q, [metrics]` |
-| POST | `/diagnose/from-metrics` | `s_lex, s_sem, s_comp, profile_id` | `z, class, q` |
+| POST | `/diagnose` | `original_text, summary_text, profile_id, [publication_id, abstract_id]` | `z{lex,sem,comp}, class, q, components, [metrics]` |
+| POST | `/diagnose/from-metrics` | `s_lex, s_sem, s_comp, profile_id` | `z, class, q, components` |
 | POST | `/calibrate` | `source, [tag, models], h_sem, h_comp, beta, alpha, [encoder, label]` | `profile_id, …` |
+| POST | `/validation/analyze` | `profile_id, items, ratings, defect_map, [scope, method, vote]` | три таблицы § 4.3.4 |
 | GET  | `/profiles` · `/profiles/{id}` | — | перечень / полный профиль |
 | GET  | `/health` | — | `status, profiles_count, db` |
 
 `publication_id`+`abstract_id` — **необязательны и только вместе**: переданы оба →
 метрики пишутся в `similarity_metrics`; нет → диагноз считается в памяти и
 возвращается в ответе (поле `metrics`), без записи.
+
+`components` — покомпонентные вклады `q_lex, q_sem, q_comp, q_align` (бриф §2):
+нужны экспертной валидации, чтобы видеть, какая ось ближе к какому критерию
+эксперта. Коррелировать следует именно их, а не сырые `z`: `z` знаковый и
+немонотонный по качеству (одинаково плохи и `z ≪ 0`, и `z ≫ 0`).
+
+## Экспертная валидация метрики (§ 4.3.4)
+
+`POST /validation/analyze` отвечает на вопрос «с чем сравнивать метрику»:
+сравниваются не метрики между собой, а **степень их согласия с человеческим
+суждением**. Выборку и оценки присылает portal, автоматические оценки TSM берёт
+сам — из сохранённых метрик `similarity_metrics` плюс профиль (повторно считать
+BERTScore не нужно, вызов быстрый). Возвращаются три таблицы:
+
+- **согласие экспертов** — α Криппендорфа (порядковая шкала; для усреднённой
+  оценки — интервальная) и ICC(2,1)/ICC(2,k) по каждому критерию;
+- **согласованность метрик** — ранговые корреляции Q, её компонент, ROUGE-L и
+  BERTScore с критериями эксперта: ρ, p, **бутстрэп-ДИ**, поправка
+  Бенджамини–Хохберга; плюс **тест Уильямса** для зависимых корреляций
+  («Q не хуже ROUGE» нельзя проверять двумя отдельными тестами);
+- **класс × названный экспертом недостаток** — доли, точность и полнота.
+
+Первично корреляции считаются на **случайном ядре** выборки (`scope=core`):
+стратификация и якорные случаи меняют разброс метрики и смещают ρ. Оговорка,
+которая должна попасть в текст работы: ROUGE-L и BERTScore — это те же сырые
+метрики, из которых строится Q, поэтому сравнение показывает вклад калибровки и
+нелинейного преобразования, а не независимость источников.
 
 Swagger — `/docs`; экспорт схемы — `python scripts/export_openapi.py` → `docs/api/tsm.openapi.json`.
 

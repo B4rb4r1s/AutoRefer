@@ -693,12 +693,22 @@ class PortalDB(Database):
 
     @_resilient
     def list_expert_items(self, study_id: int) -> list[dict]:
-        """Позиции выборки с диагнозом — для анализа и провенанса (не эксперту)."""
+        """Позиции выборки с диагнозом — для анализа и провенанса (не эксперту).
+
+        Профиль берётся из конфигурации породившего прогона: диагноз считался
+        именно им, и анализ должен опираться на тот же профиль.
+        """
         with self.cursor(commit=False) as cur:
             cur.execute(
-                "SELECT id, abstract_id, publication_id, run_id, role, stratum, "
-                "diagnosis FROM expert_items WHERE study_id = %s ORDER BY id",
-                (study_id,))
+                """
+                SELECT i.id, i.abstract_id, i.publication_id, i.run_id,
+                       i.role, i.stratum, i.diagnosis,
+                       r.config->>'profile_id' AS profile_id
+                FROM expert_items i
+                LEFT JOIN portal_runs r ON r.id = i.run_id
+                WHERE i.study_id = %s
+                ORDER BY i.id
+                """, (study_id,))
             return cur.fetchall()
 
     @_resilient

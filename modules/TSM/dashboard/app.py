@@ -447,7 +447,7 @@ def manual_compute(_n, profile_id, orig, summ, metrics_json):
         return html.Div("Заполните ОТ и СР.", style={"color": "#c00"}), empty
     try:
         profile = load_profile(settings.profiles_dir, profile_id)
-        metrics, z, cls, q = service.diagnose_texts(profile, orig, summ)
+        metrics, z, cls, q, _components = service.diagnose_texts(profile, orig, summ)
     except Exception as exc:  # noqa: BLE001
         return html.Div(f"Ошибка: {exc}", style={"color": "#c00"}), empty
     color = styling.CLASS_COLORS.get(cls, "#333")

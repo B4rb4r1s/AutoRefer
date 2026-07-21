@@ -35,6 +35,15 @@ class HttpTSMClient(BaseHttpClient):
         """
         return self._post("/calibrate", params)
 
+    def analyze_validation(self, payload: dict) -> dict:
+        """Экспертная валидация (§4.3.4): согласие экспертов и корреляции.
+
+        Всю статистику считает TSM — portal лишь передаёт выборку и оценки.
+        Метрики TSM берёт из БД сам, повторного BERTScore нет, поэтому вызов
+        быстрый (в отличие от калибровки).
+        """
+        return self._post("/validation/analyze", payload)
+
 
 class DummyTSMClient:
     """Заглушка TSM: один готовый профиль, «мгновенная» калибровка."""
@@ -63,6 +72,19 @@ class DummyTSMClient:
             "outliers_removed": 0,
             "method": "dummy",
             "normality_p": {},
+        }
+
+    def analyze_validation(self, payload: dict) -> dict:
+        """Заглушка анализа: форма ответа без реальной статистики."""
+        return {
+            "profile_id": payload.get("profile_id"),
+            "scope": payload.get("scope", "core"),
+            "agreement": [], "correlations": {"cells": [], "comparisons": []},
+            "defects": {"rows": [], "defects": []},
+            "n_items_total": len(payload.get("items") or []),
+            "n_items_correlated": 0,
+            "experts": payload.get("experts") or [],
+            "notes": ["заглушка портала — статистика не считалась"],
         }
 
 

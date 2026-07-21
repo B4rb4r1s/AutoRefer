@@ -43,6 +43,14 @@ class DiagnoseRequest(BaseModel):
     abstract_id: Optional[int] = None
 
 
+class QComponents(BaseModel):
+    """Покомпонентные вклады в Q (бриф §2): Q = ¼·(q_lex+q_sem+q_comp+q_align)."""
+    q_lex: float
+    q_sem: float
+    q_comp: float
+    q_align: float
+
+
 class DiagnoseResponse(BaseModel):
     """Выход диагностики. Поле `class` сериализуется через алиас."""
     model_config = ConfigDict(populate_by_name=True)
@@ -51,6 +59,7 @@ class DiagnoseResponse(BaseModel):
     diag_class: DiagClass = Field(alias="class")
     q: float
     metrics: Optional[RawMetrics] = None
+    components: Optional[QComponents] = None
 
 
 # ── /diagnose/from-metrics ──────────────────────────────────────────────
@@ -105,3 +114,45 @@ class HealthResponse(BaseModel):
     status: str
     profiles_count: int
     db: str  # "configured" | "unset"
+
+
+# ── /validation/analyze (экспертная валидация, § 4.3.4) ─────────────────
+class ValidationItem(BaseModel):
+    """Позиция экспертной выборки: реферат и его роль в дизайне."""
+    item_id: int
+    abstract_id: int
+    role: str = "core"                    # core | strata | anchor_*
+    diag_class: Optional[str] = Field(default=None, alias="class")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class ValidationRating(BaseModel):
+    """Оценка позиции одним экспертом (шкалы 1–5 + отмеченные недостатки)."""
+    item_id: int
+    expert: str
+    coherence: Optional[int] = None
+    consistency: Optional[int] = None
+    fluency: Optional[int] = None
+    relevance: Optional[int] = None
+    defects: list[str] = Field(default_factory=list)
+
+
+class ValidationRequest(BaseModel):
+    """Вход анализа: выборка, оценки и соответствие «недостаток → класс».
+
+    Автоматические оценки TSM берёт сам: сохранённые метрики из БД + профиль.
+    Portal их не считает и не присылает.
+    """
+    profile_id: str
+    items: list[ValidationItem]
+    ratings: list[ValidationRating]
+    experts: list[str] = Field(default_factory=list)
+    defect_map: dict[str, str] = Field(
+        default_factory=dict,
+        description="код недостатка → диагностический класс, напр. {\"copying\": \"c2\"}")
+    scope: str = Field(default="core", description="core — случайное ядро | all — вся выборка")
+    method: str = Field(default="spearman", description="spearman | kendall")
+    vote: str = Field(default="majority", description="majority | any")
+    bootstrap: int = Field(default=2000, ge=0)
+    seed: int = 0

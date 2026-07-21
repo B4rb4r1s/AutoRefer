@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 
-from . import calibration, db, service
+from . import calibration, db, service, validation
 from .config import settings
 from .profile import CalibrationProfile, ProfileError, list_profiles, load_profile
 from .schemas import (
@@ -20,6 +20,8 @@ from .schemas import (
     DiagnoseResponse,
     HealthResponse,
     ProfileSummary,
+    QComponents,
+    ValidationRequest,
 )
 
 app = FastAPI(
@@ -83,7 +85,7 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
         )
     profile = _load_or_404(req.profile_id)
     try:
-        metrics, z, cls, q = service.diagnose_texts(
+        metrics, z, cls, q, components = service.diagnose_texts(
             profile, req.original_text, req.summary_text)
     except service.ProfileNotCalibrated as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -95,18 +97,71 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
                 req.publication_id, req.abstract_id, metrics,
                 comparison_type=db.COMPARISON_DIAGNOSIS,
             )
-    return DiagnoseResponse(z=z, diag_class=cls, q=q, metrics=metrics)
+    return DiagnoseResponse(z=z, diag_class=cls, q=q, metrics=metrics,
+                            components=QComponents(**components))
 
 
 @app.post("/diagnose/from-metrics", response_model=DiagnoseResponse, tags=["diagnose"])
 def diagnose_from_metrics(req: DiagnoseFromMetricsRequest) -> DiagnoseResponse:
     profile = _load_or_404(req.profile_id)
     try:
-        z, cls, q = service.diagnose_from_metrics(
+        z, cls, q, components = service.diagnose_from_metrics(
             profile, req.s_lex, req.s_sem, req.s_comp)
     except service.ProfileNotCalibrated as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return DiagnoseResponse(z=z, diag_class=cls, q=q, metrics=None)
+    return DiagnoseResponse(z=z, diag_class=cls, q=q, metrics=None,
+                            components=QComponents(**components))
+
+
+@app.post("/validation/analyze", tags=["validation"],
+          summary="Экспертная валидация: согласие экспертов и согласованность метрик")
+def validation_analyze(req: ValidationRequest) -> dict:
+    """Три таблицы § 4.3.4 по присланной выборке и экспертным оценкам.
+
+    Автоматические оценки TSM собирает сам: берёт сохранённые базовые метрики
+    из `similarity_metrics` и нормализует их профилем — повторно считать
+    BERTScore не нужно. Позиции без сохранённых метрик в корреляции не входят
+    (их число видно в поле `n` каждой ячейки).
+    """
+    profile = _load_or_404(req.profile_id)
+    try:
+        stored = db.read_metrics_for_abstracts(
+            settings.db_dsn, [i.abstract_id for i in req.items])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    items, skipped = [], 0
+    for item in req.items:
+        metrics = stored.get(item.abstract_id) or {}
+        s_lex = metrics.get(settings.metric_name_lex)
+        s_sem = metrics.get(settings.metric_name_sem)
+        s_comp = metrics.get(settings.metric_name_comp)
+        auto: dict = {}
+        if None not in (s_lex, s_sem, s_comp):
+            try:
+                _z, _cls, q, components = service.diagnose_from_metrics(
+                    profile, s_lex, s_sem, s_comp)
+            except service.ProfileNotCalibrated as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            auto = {"Q": q, **components,
+                    "ROUGE-L": s_lex, "BERTScore": s_sem}
+        else:
+            skipped += 1
+        items.append({"item_id": item.item_id, "role": item.role,
+                      "class": item.diag_class, "auto": auto})
+
+    experts = req.experts or sorted({r.expert for r in req.ratings})
+    result = validation.analyze(
+        items, [r.model_dump() for r in req.ratings], experts, req.defect_map,
+        scope=req.scope, method=req.method, vote=req.vote,
+        n_boot=req.bootstrap, seed=req.seed)
+    result["profile_id"] = req.profile_id
+    result["items_without_metrics"] = skipped
+    if skipped:
+        result["notes"].append(
+            f"У {skipped} позиций нет сохранённых метрик — они исключены из "
+            "корреляций (прогоните диагностику для этих рефератов).")
+    return result
 
 
 @app.post("/calibrate", response_model=CalibrateResponse, tags=["calibrate"])

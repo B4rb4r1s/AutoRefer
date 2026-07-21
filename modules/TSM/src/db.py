@@ -134,6 +134,39 @@ def read_calibration_pairs(dsn: str, source: str, tag: Optional[str] = None) -> 
         conn.close()
 
 
+def read_metrics_for_abstracts(dsn: str, abstract_ids: list[int]) -> dict:
+    """Сохранённые базовые метрики по рефератам (для экспертной валидации).
+
+    Возвращает {abstract_id: {metric_name: value}}. Повторная диагностика не
+    нужна: BERTScore уже посчитан при прогоне и лежит в similarity_metrics —
+    достаточно взять его и нормализовать по профилю. Тип сравнения не
+    фильтруется: у машинных рефератов это `text_vs_machine`, у авторских —
+    `text_vs_author`; при нескольких записях берётся последняя по времени.
+    """
+    if not dsn:
+        raise ValueError("DB_DSN не задан — чтение метрик невозможно")
+    if not abstract_ids:
+        return {}
+    sql = """
+        SELECT DISTINCT ON (abstract_id, metric_name)
+               abstract_id, metric_name, metric_value
+        FROM similarity_metrics
+        WHERE abstract_id = ANY(%s)
+        ORDER BY abstract_id, metric_name, calculated_at DESC
+    """
+    conn = psycopg.connect(dsn, row_factory=dict_row)
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, (list(abstract_ids),))
+        result: dict = {}
+        for row in cur.fetchall():
+            result.setdefault(row["abstract_id"], {})[row["metric_name"]] = \
+                row["metric_value"]
+        return result
+    finally:
+        conn.close()
+
+
 def read_document_texts(dsn: str, publication_id: int) -> dict:
     """Тексты документа: оригинал + все рефераты (автор/машина) с метками моделей.
 
