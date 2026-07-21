@@ -19,6 +19,7 @@ async function init() {
   $("toggle-status").addEventListener("click", toggleStatus);
   $("run-analysis").addEventListener("click", runAnalysis);
   $("write-tables").addEventListener("click", writeTables);
+  $("import-anketa").addEventListener("click", importAnketa);
   await loadList();
 }
 
@@ -172,12 +173,22 @@ async function openDetail(id) {
   $("experts-rows").replaceChildren(...(d.experts || []).map((e) => {
     const pct = total ? Math.round((e.rated / total) * 100) : 0;
     const link = `/expert?study=${s.study_id}&expert=${encodeURIComponent(e.code)}`;
+    const anketa = el("a", { href: "#", text: "⤓ .md" });
+    // Режим включения текста документа читаем в момент клика, а не при отрисовке.
+    anketa.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const mode = $("anketa-original").value;
+      window.location.href =
+        `/api/expert-studies/${s.study_id}/questionnaire.md` +
+        `?expert=${encodeURIComponent(e.code)}&original=${mode}`;
+    });
     return el("tr", {}, [
       el("td", { text: e.code }),
       el("td", { text: `${e.rated} из ${e.total}` }),
       el("td", {}, el("div", { class: "progressbar" },
         el("span", { style: `width:${pct}%` }))),
       el("td", {}, el("a", { href: link, target: "_blank", text: "открыть" })),
+      el("td", {}, anketa),
     ]);
   }));
 
@@ -384,6 +395,31 @@ function drawScatter(points) {
     `Точек: ${usable.length}; цвет — диагностический класс (${classes.join(", ")}), ` +
     `увеличенные точки — якорные случаи; штриховая линия — регрессия ` +
     `(наклон ${fmtNum(slope, 3)}). Данные — points.csv.`;
+}
+
+// ── Загрузка заполненной анкеты ───────────────────────────────────────
+async function importAnketa() {
+  const input = $("anketa-file");
+  const file = input.files && input.files[0];
+  if (openId == null) { $("import-msg").textContent = "выберите исследование"; return; }
+  if (!file) { $("import-msg").textContent = "выберите файл анкеты"; return; }
+
+  $("import-msg").textContent = "читаю файл…";
+  try {
+    const markdown = await file.text();
+    const r = await api(`/api/expert-studies/${openId}/import`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markdown }),
+    });
+    $("import-msg").textContent =
+      `эксперт ${r.expert}: записано ${r.applied} из ${r.filled} заполненных ` +
+      `(позиций в файле ${r.items_in_file}` +
+      (r.skipped ? `, пропущено ${r.skipped}` : "") + ")";
+    input.value = "";
+    openDetail(openId);          // обновить прогресс экспертов
+  } catch (e) {
+    $("import-msg").textContent = e.message;
+  }
 }
 
 async function toggleStatus() {

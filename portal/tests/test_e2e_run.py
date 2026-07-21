@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -375,6 +376,45 @@ def test_expert_study_end_to_end():
         bad = client.post(f"/api/expert-studies/{study_id}/ratings", json={
             "expert": "нет-такого", "item_id": ids1[0], "coherence": 3})
         assert bad.status_code == 404
+
+        # Офлайн-цикл: выгрузить анкету, заполнить как эксперт, вернуть файлом.
+        # Проверяется ДО закрытия исследования — закрытое правок не принимает.
+        anketa = client.get(f"/api/expert-studies/{study_id}/questionnaire.md",
+                            params={"expert": "Э2", "original": "short"})
+        assert anketa.status_code == 200, anketa.text
+        md = anketa.text
+        assert f"<!-- study: {study_id} -->" in md and "<!-- expert: Э2 -->" in md
+        # Анкета слепая: ни класса, ни Q в файле нет.
+        assert "diagnosis" not in md and "stratum" not in md
+
+        target = ids2[0]
+        marked = md.replace(f"<!-- item: {target} -->",
+                            f"<!-- item: {target} -->\n<!--МЕТКА-->", 1)
+        head, tail = marked.split("<!--МЕТКА-->", 1)
+        tail = re.sub(r"(\|[^|\n]*`coherence`[^|\n]*\|)([^|\n]*)\|",
+                      r"\1 5 |", tail, count=1)
+        tail = re.sub(r"(\|[^|\n]*`relevance`[^|\n]*\|)([^|\n]*)\|",
+                      r"\1 4 |", tail, count=1)
+        tail = tail.replace("- [ ] ", "- [x] ", 1)
+        imported = client.post(f"/api/expert-studies/{study_id}/import",
+                               json={"markdown": head + tail})
+        assert imported.status_code == 200, imported.text
+        report = imported.json()
+        assert report["expert"] == "Э2" and report["applied"] >= 1
+
+        # Оценка из файла видна в интерфейсе эксперта.
+        back = client.get(f"/api/expert-studies/{study_id}/worklist",
+                          params={"expert": "Э2"}).json()
+        saved_offline = next(i for i in back["items"] if i["item_id"] == target)
+        assert saved_offline["rating"]["coherence"] == 5
+
+        # Чужое исследование в файле — отказ, ответы не уедут не туда.
+        wrong = client.post(f"/api/expert-studies/{study_id}/import",
+                            json={"markdown": md.replace(
+                                f"<!-- study: {study_id} -->", "<!-- study: 999999 -->")})
+        assert wrong.status_code == 409, wrong.text
+        assert client.post(f"/api/expert-studies/{study_id}/import",
+                           json={"markdown": "не анкета"}).status_code == 422
 
         # Закрытое исследование не принимает правок.
         client.post(f"/api/expert-studies/{study_id}/status",

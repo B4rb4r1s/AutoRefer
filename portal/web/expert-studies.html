@@ -80,9 +80,27 @@
 
     <h3 style="margin-top:1rem">Эксперты и прогресс</h3>
     <table>
-      <thead><tr><th>код</th><th>оценено</th><th>прогресс</th><th>ссылка для эксперта</th></tr></thead>
+      <thead><tr><th>код</th><th>оценено</th><th>прогресс</th><th>в браузере</th>
+        <th>анкета (файл)</th></tr></thead>
       <tbody id="experts-rows"></tbody>
     </table>
+    <div class="row" style="margin-top:.6rem">
+      <label style="margin:0"><span>текст документа в анкете</span>
+        <select id="anketa-original">
+          <option value="full">полностью</option>
+          <option value="short">фрагмент (3000 знаков)</option>
+          <option value="none">только реферат</option></select></label>
+      <span class="muted">Анкету можно заполнить без приложения и вернуть файлом.</span>
+    </div>
+
+    <h3 style="margin-top:1rem">Загрузить заполненную анкету</h3>
+    <div class="row">
+      <input type="file" id="anketa-file" accept=".md,.markdown,text/markdown,text/plain">
+      <button id="import-anketa">Загрузить</button>
+      <span id="import-msg" class="notice"></span>
+    </div>
+    <p class="muted">Исследование и эксперт определяются по служебным меткам
+    внутри файла; несовпадение с выбранным исследованием будет отклонено.</p>
 
     <details style="margin-top:1rem"><summary class="muted">Дизайн и состав выборки (провенанс)</summary>
       <pre id="detail-design"></pre></details>

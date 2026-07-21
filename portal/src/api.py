@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
+from urllib.parse import quote
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Optional
@@ -36,13 +37,16 @@ from .results import (experiment_csv, runs_export_csv, study_provenance,
                       write_validation_tables)
 from .expert import (DEFAULT_CRITERIA, DEFAULT_DEFECTS, build_sample,
                      expert_order, resolve_sizes, sample_stats)
+from .questionnaire import (ORIGINAL_MODES, apply_answers, parse_markdown,
+                            render_markdown)
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       ExperimentDetail, ExperimentRequest, ExpertRatingRequest,
                       ExpertStudyDetail, ExpertStudyInfo, ExpertStudyRequest,
                       HealthResponse, LoadModelRequest, PublicationDetail,
                       PublicationList, PublicationsDeleteRequest, RunAccepted,
-                      RunInfo, RunList, RunRequest, RunsDeleteRequest,
-                      RunsSelection, ServicesResponse, StudyDetail, StudyRequest)
+                      QuestionnaireImport, RunInfo, RunList, RunRequest,
+                      RunsDeleteRequest, RunsSelection, ServicesResponse,
+                      StudyDetail, StudyRequest)
 from .study import build_grid, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
                     run_single_task, run_study_task)
@@ -800,6 +804,89 @@ def get_expert_ratings(study_id: int):
                                 detail=f"Исследование {study_id} не найдено")
         rows = db.expert_ratings(study_id)
     return {"study_id": study_id, "ratings": rows}
+
+
+@app.get("/api/expert-studies/{study_id}/questionnaire.md", tags=["expert"],
+         summary="Анкета эксперта в Markdown (работа без приложения)")
+def expert_questionnaire(
+    study_id: int,
+    expert: str = Query(...),
+    original: str = Query(default="full",
+                          description="full | short | none — сколько текста документа включать"),
+):
+    """Выгрузить анкету: тот же слепой набор позиций, что и в интерфейсе.
+
+    Файл читается и заполняется где угодно, а затем возвращается через
+    `POST …/import` — перебивать ответы руками не нужно.
+    """
+    if original not in ORIGINAL_MODES:
+        raise HTTPException(status_code=422,
+                            detail=f"original: {' | '.join(ORIGINAL_MODES)}")
+    with _db() as db:
+        study = db.get_expert_study(study_id)
+        if study is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        items = db.expert_worklist(study_id, expert)
+        if not items and not db.expert_order_of(study_id, expert):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Эксперт {expert!r} не числится в исследовании {study_id}")
+    design = study.get("design") or {}
+    text = render_markdown(
+        study_id=study_id, expert_code=expert, items=items,
+        criteria=design.get("criteria") or DEFAULT_CRITERIA,
+        defects=design.get("defects") or DEFAULT_DEFECTS,
+        study_label=study.get("label"), original=original)
+    filename = f"anketa_study{study_id}_{expert}.md"
+    return Response(
+        content=text, media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition":
+                 f'attachment; filename*=UTF-8\'\'{quote(filename)}'})
+
+
+@app.post("/api/expert-studies/{study_id}/import", tags=["expert"],
+          summary="Загрузить заполненную анкету (Markdown)")
+def import_expert_questionnaire(study_id: int, request: QuestionnaireImport):
+    """Разобрать заполненный файл и записать оценки.
+
+    Исследование и эксперт берутся из служебных меток файла; несовпадение с
+    адресом запроса — ошибка, иначе ответы легко уехали бы не туда.
+    """
+    parsed = parse_markdown(request.markdown)
+    if parsed["items_found"] == 0:
+        raise HTTPException(
+            status_code=422,
+            detail="В файле не найдено ни одной позиции анкеты — "
+                   "похоже, это не выгруженная анкета")
+    if parsed["study_id"] is not None and parsed["study_id"] != study_id:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Файл относится к исследованию {parsed['study_id']}, "
+                   f"а загружается в {study_id}")
+
+    expert = request.expert or parsed["expert"]
+    if not expert:
+        raise HTTPException(status_code=422,
+                            detail="Не удалось определить эксперта — укажите его явно")
+    if request.expert and parsed["expert"] and request.expert != parsed["expert"]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Файл заполнен экспертом {parsed['expert']!r}, "
+                   f"а загружается как {request.expert!r}")
+
+    with _db() as db:
+        study = db.get_expert_study(study_id)
+        if study is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        if study["status"] == "closed":
+            raise HTTPException(status_code=409,
+                                detail="Исследование закрыто для правок")
+        result = apply_answers(db, study_id, expert, parsed["answers"])
+    return {"study_id": study_id, "expert": expert,
+            "items_in_file": parsed["items_found"],
+            "filled": len(parsed["answers"]), **result}
 
 
 @app.post("/api/expert-studies/{study_id}/analysis", tags=["expert"],

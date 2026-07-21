@@ -218,6 +218,14 @@ class ExpertStudyDetail(BaseModel):
     experts: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class QuestionnaireImport(BaseModel):
+    """Загрузка заполненной анкеты: текст файла целиком."""
+    markdown: str = Field(min_length=1, description="содержимое .md-анкеты")
+    expert: Optional[str] = Field(
+        default=None,
+        description="код эксперта; по умолчанию берётся из служебной метки файла")
+
+
 class ExpertRatingRequest(BaseModel):
     """Оценка одной позиции одним экспертом (сохраняется по мере заполнения)."""
     expert: str
