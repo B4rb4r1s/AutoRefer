@@ -32,7 +32,8 @@ from .health import check_services
 from .experiments import (inner_config, resolve_selection,
                           wrap_experiment_config)
 from .results import (experiment_csv, runs_export_csv, study_provenance,
-                      study_rows_to_csv, write_study_tables)
+                      study_rows_to_csv, validation_csv, write_study_tables,
+                      write_validation_tables)
 from .expert import (DEFAULT_CRITERIA, DEFAULT_DEFECTS, build_sample,
                      expert_order, resolve_sizes, sample_stats)
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
@@ -859,6 +860,50 @@ def analyze_expert_study(
     result = tsm_client.analyze_validation(payload)
     result["study_id"] = study_id
     return result
+
+
+@app.post("/api/expert-studies/{study_id}/tables", tags=["expert"],
+          summary="Записать таблицы 4.x.1–4.x.3 и точки рисунка в results/")
+def write_expert_tables(
+    study_id: int,
+    profile_id: Optional[str] = Query(default=None),
+    scope: str = Query(default="core"),
+    method: str = Query(default="spearman"),
+    vote: str = Query(default="majority"),
+    bootstrap: int = Query(default=2000, ge=0, le=20000),
+):
+    """Прогнать анализ и выгрузить его в CSV / Markdown / LaTeX.
+
+    Считает TSM, форматирует portal (это представление, не математика).
+    """
+    analysis = analyze_expert_study(study_id, profile_id=profile_id, scope=scope,
+                                    method=method, vote=vote, bootstrap=bootstrap)
+    paths = write_validation_tables(analysis, study_id, settings.results_dir)
+    return {"study_id": study_id,
+            "files": {name: str(path) for name, path in paths.items()}}
+
+
+@app.get("/api/expert-studies/{study_id}/export.csv", tags=["expert"],
+         summary="Выгрузка таблицы анализа в CSV")
+def export_expert_study(
+    study_id: int,
+    table: str = Query(default="correlations",
+                       description="correlations | agreement | defects | points"),
+    profile_id: Optional[str] = Query(default=None),
+    scope: str = Query(default="core"),
+    method: str = Query(default="spearman"),
+    vote: str = Query(default="majority"),
+):
+    if table not in ("correlations", "agreement", "defects", "points"):
+        raise HTTPException(
+            status_code=422,
+            detail="table: correlations | agreement | defects | points")
+    analysis = analyze_expert_study(study_id, profile_id=profile_id, scope=scope,
+                                    method=method, vote=vote, bootstrap=0)
+    return Response(
+        content=validation_csv(analysis, table), media_type="text/csv",
+        headers={"Content-Disposition":
+                 f'attachment; filename="expert_study_{study_id}_{table}.csv"'})
 
 
 @app.delete("/api/expert-studies/{study_id}", tags=["expert"],

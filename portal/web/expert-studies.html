@@ -86,6 +86,41 @@
 
     <details style="margin-top:1rem"><summary class="muted">Дизайн и состав выборки (провенанс)</summary>
       <pre id="detail-design"></pre></details>
+
+    <h3 style="margin-top:1.4rem">Анализ результатов (§ 4.3.4)</h3>
+    <div class="filters">
+      <label><span>выборка для корреляций</span><select id="an-scope">
+        <option value="core">случайное ядро (первично)</option>
+        <option value="all">вся выборка (устойчивость)</option></select></label>
+      <label><span>коэффициент</span><select id="an-method">
+        <option value="spearman">Спирмен</option>
+        <option value="kendall">Кендалл</option></select></label>
+      <label><span>учёт недостатка</span><select id="an-vote">
+        <option value="majority">большинством</option>
+        <option value="any">хотя бы одним</option></select></label>
+      <button class="primary" id="run-analysis">Посчитать</button>
+      <button id="write-tables">Записать таблицы</button>
+      <a id="an-csv" class="pill" href="#" hidden>⤓ CSV</a>
+      <span id="an-msg" class="notice"></span>
+    </div>
+
+    <div id="analysis" hidden>
+      <p class="muted" id="an-notes"></p>
+
+      <h3>Таблица 4.x.1 — согласие экспертов</h3>
+      <div style="overflow-x:auto"><table id="tbl-agreement"></table></div>
+
+      <h3 style="margin-top:1rem">Таблица 4.x.2 — согласованность метрик с экспертной оценкой</h3>
+      <div style="max-height:26rem; overflow:auto"><table id="tbl-correlations"></table></div>
+      <div id="comparisons" class="muted" style="margin-top:.5rem"></div>
+
+      <h3 style="margin-top:1rem">Таблица 4.x.3 — класс диагноза × названный недостаток</h3>
+      <div style="overflow-x:auto"><table id="tbl-defects"></table></div>
+
+      <h3 style="margin-top:1rem">Экспертная оценка × Q</h3>
+      <div id="scatter"></div>
+      <p class="muted" id="scatter-note"></p>
+    </div>
   </div>
 </main>
 

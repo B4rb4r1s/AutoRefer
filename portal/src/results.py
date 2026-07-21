@@ -48,6 +48,11 @@ def study_dir(results_dir: Path, study_id: int) -> Path:
     return Path(results_dir) / f"study_{study_id}"
 
 
+def expert_study_dir(results_dir: Path, study_id: int) -> Path:
+    """Каталог экспертного исследования (§ 4.3.4) — отдельно от факторных."""
+    return Path(results_dir) / f"expert_study_{study_id}"
+
+
 def study_experiments_dir(results_dir: Path, study_id: int) -> Path:
     """Эксперименты исследования лежат внутри его каталога, а не вперемешку."""
     return study_dir(results_dir, study_id) / "experiments"
@@ -157,14 +162,35 @@ def study_rows_to_markdown(rows: list[dict]) -> str:
     return "\n".join([head, sep, *body]) + "\n"
 
 
+# Спецсимволы LaTeX. Без экранирования таблица НЕ КОМПИЛИРУЕТСЯ: подчёркивания
+# встречаются сплошь и рядом (коды недостатков `too_short`, имена моделей).
+_LATEX_ESCAPES = {
+    "\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
+    "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
+    "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+}
+
+
+def latex_escape(value) -> str:
+    text = _cell(value)
+    return "".join(_LATEX_ESCAPES.get(ch, ch) for ch in text)
+
+
+def _markdown_escape(value) -> str:
+    """В ячейке Markdown-таблицы `|` рвёт разметку, `_` даёт курсив."""
+    return _cell(value).replace("\\", "\\\\").replace("|", r"\|") \
+                       .replace("_", r"\_")
+
+
 def study_rows_to_latex(rows: list[dict]) -> str:
     # Текстовые столбцы (бэкенд/модель/режим) — влево, числовые — вправо.
     cols = "l l l " + " ".join("r" for _ in STUDY_COLUMNS[3:])
     lines = [r"\begin{tabular}{" + cols + "}", r"\hline",
-             " & ".join(_STUDY_HEADERS[c] for c in STUDY_COLUMNS) + r" \\",
-             r"\hline"]
+             " & ".join(latex_escape(_STUDY_HEADERS[c]) for c in STUDY_COLUMNS)
+             + r" \\", r"\hline"]
     for r in rows:
-        lines.append(" & ".join(_cell(r.get(c)) for c in STUDY_COLUMNS) + r" \\")
+        lines.append(" & ".join(latex_escape(r.get(c)) for c in STUDY_COLUMNS)
+                     + r" \\")
     lines += [r"\hline", r"\end{tabular}"]
     return "\n".join(lines) + "\n"
 
@@ -430,6 +456,179 @@ def study_provenance(db, study_id: int, summary: dict | None = None,
 
 def _iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+# ── Таблицы экспертной валидации (§ 4.3.4) ───────────────────────────────
+# Статистику считает TSM; здесь только представление — те же три таблицы в
+# переносимых форматах (CSV для обработки, Markdown и LaTeX для диссертации).
+
+AGREEMENT_COLUMNS = ["criterion", "alpha", "icc_single", "icc_mean",
+                     "n_complete", "n_raters", "interpretation"]
+_AGREEMENT_HEADERS = {
+    "criterion": "Критерий", "alpha": "α Криппендорфа",
+    "icc_single": "ICC(2,1)", "icc_mean": "ICC(2,k)",
+    "n_complete": "N полных", "n_raters": "Экспертов",
+    "interpretation": "Интерпретация",
+}
+
+CORRELATION_COLUMNS = ["metric", "criterion", "rho", "ci_low", "ci_high",
+                       "p_value", "p_adjusted", "n"]
+_CORRELATION_HEADERS = {
+    "metric": "Оценка", "criterion": "Критерий", "rho": "ρ",
+    "ci_low": "ДИ ниж.", "ci_high": "ДИ верх.", "p_value": "p",
+    "p_adjusted": "p (BH)", "n": "N",
+}
+
+POINT_COLUMNS = ["item_id", "class", "role", "q", "expert_mean",
+                 "rouge_l", "bertscore"]
+
+_CRITERION_TITLES = {
+    "coherence": "связность", "consistency": "согласованность",
+    "fluency": "беглость", "relevance": "релевантность", "mean": "усреднённая",
+}
+
+
+def _fmt(value, digits: int = 3) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return f"{value:.{digits}f}"
+    return str(value)
+
+
+# Столбцы со словами (а не числами): в LaTeX выравниваются влево.
+TEXT_COLUMNS = frozenset({"criterion", "metric", "interpretation", "class",
+                          "own_defect", "role"})
+
+
+def _table_to_markdown(rows: list[dict], columns: list[str],
+                       headers: dict) -> str:
+    head = "| " + " | ".join(_markdown_escape(headers.get(c, c))
+                             for c in columns) + " |"
+    sep = "| " + " | ".join("---" for _ in columns) + " |"
+    body = ["| " + " | ".join(_markdown_escape(_fmt(r.get(c))) for c in columns)
+            + " |" for r in rows]
+    return "\n".join([head, sep, *body]) + "\n"
+
+
+def _table_to_latex(rows: list[dict], columns: list[str],
+                    headers: dict) -> str:
+    spec = " ".join("l" if c in TEXT_COLUMNS else "r" for c in columns)
+    lines = [r"\begin{tabular}{" + spec + "}", r"\hline",
+             " & ".join(latex_escape(headers.get(c, c)) for c in columns)
+             + r" \\", r"\hline"]
+    lines += [" & ".join(latex_escape(_fmt(r.get(c))) for c in columns) + r" \\"
+              for r in rows]
+    lines += [r"\hline", r"\end{tabular}"]
+    return "\n".join(lines) + "\n"
+
+
+def agreement_rows(analysis: dict) -> list[dict]:
+    return [{**row, "criterion": _CRITERION_TITLES.get(row["criterion"],
+                                                       row["criterion"])}
+            for row in (analysis.get("agreement") or [])]
+
+
+def correlation_rows(analysis: dict) -> list[dict]:
+    cells = (analysis.get("correlations") or {}).get("cells") or []
+    return [{**cell, "criterion": _CRITERION_TITLES.get(cell["criterion"],
+                                                        cell["criterion"])}
+            for cell in cells]
+
+
+def defect_rows(analysis: dict) -> tuple[list[dict], list[str]]:
+    """Таблица «класс × недостаток»: столбцы-доли по кодам недостатков."""
+    block = analysis.get("defects") or {}
+    codes = list(block.get("defects") or [])
+    rows = []
+    for row in block.get("rows") or []:
+        flat = {"class": row["class"], "n": row["n"],
+                "own_defect": row.get("own_defect"),
+                "precision": row.get("precision"), "recall": row.get("recall")}
+        for code in codes:
+            flat[code] = (row.get("shares") or {}).get(code)
+        rows.append(flat)
+    return rows, codes
+
+
+def defect_columns(codes: list[str]) -> list[str]:
+    return ["class", "n", *codes, "own_defect", "precision", "recall"]
+
+
+def validation_csv(analysis: dict, table: str = "correlations") -> str:
+    """CSV одной из трёх таблиц (по умолчанию — главная, 4.x.2)."""
+    if table == "agreement":
+        return _rows_to_csv(agreement_rows(analysis), AGREEMENT_COLUMNS)
+    if table == "defects":
+        rows, codes = defect_rows(analysis)
+        return _rows_to_csv(rows, defect_columns(codes))
+    if table == "points":
+        return _rows_to_csv(analysis.get("points") or [], POINT_COLUMNS)
+    return _rows_to_csv(correlation_rows(analysis), CORRELATION_COLUMNS)
+
+
+def write_validation_tables(analysis: dict, study_id: int,
+                            results_dir: Path) -> dict:
+    """Три таблицы § 4.3.4 + точки рисунка на диск (CSV / Markdown / LaTeX).
+
+    `points.csv` — данные диаграммы рассеяния: рисунок Главы 4 всегда
+    воспроизводим из чисел (в дашборде TSM, ноутбуке или где угодно).
+    """
+    out_dir = expert_study_dir(results_dir, study_id)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    agreement = agreement_rows(analysis)
+    correlations = correlation_rows(analysis)
+    defects, codes = defect_rows(analysis)
+    d_columns = defect_columns(codes)
+
+    paths = {
+        "agreement_csv": out_dir / "agreement.csv",
+        "agreement_md": out_dir / "agreement.md",
+        "agreement_tex": out_dir / "agreement.tex",
+        "correlations_csv": out_dir / "correlations.csv",
+        "correlations_md": out_dir / "correlations.md",
+        "correlations_tex": out_dir / "correlations.tex",
+        "defects_csv": out_dir / "defects.csv",
+        "defects_md": out_dir / "defects.md",
+        "defects_tex": out_dir / "defects.tex",
+        "points_csv": out_dir / "points.csv",
+        "analysis_json": out_dir / "analysis.json",
+    }
+    paths["agreement_csv"].write_text(
+        _rows_to_csv(agreement, AGREEMENT_COLUMNS), encoding="utf-8")
+    paths["agreement_md"].write_text(
+        _table_to_markdown(agreement, AGREEMENT_COLUMNS, _AGREEMENT_HEADERS),
+        encoding="utf-8")
+    paths["agreement_tex"].write_text(
+        _table_to_latex(agreement, AGREEMENT_COLUMNS, _AGREEMENT_HEADERS),
+        encoding="utf-8")
+
+    paths["correlations_csv"].write_text(
+        _rows_to_csv(correlations, CORRELATION_COLUMNS), encoding="utf-8")
+    paths["correlations_md"].write_text(
+        _table_to_markdown(correlations, CORRELATION_COLUMNS,
+                           _CORRELATION_HEADERS), encoding="utf-8")
+    paths["correlations_tex"].write_text(
+        _table_to_latex(correlations, CORRELATION_COLUMNS,
+                        _CORRELATION_HEADERS), encoding="utf-8")
+
+    defect_headers = {"class": "Класс", "n": "N", "own_defect": "Свой недостаток",
+                      "precision": "Точность", "recall": "Полнота",
+                      **{c: c for c in codes}}
+    paths["defects_csv"].write_text(
+        _rows_to_csv(defects, d_columns), encoding="utf-8")
+    paths["defects_md"].write_text(
+        _table_to_markdown(defects, d_columns, defect_headers), encoding="utf-8")
+    paths["defects_tex"].write_text(
+        _table_to_latex(defects, d_columns, defect_headers), encoding="utf-8")
+
+    paths["points_csv"].write_text(
+        _rows_to_csv(analysis.get("points") or [], POINT_COLUMNS),
+        encoding="utf-8")
+    paths["analysis_json"].write_text(
+        json.dumps(analysis, ensure_ascii=False, indent=2), encoding="utf-8")
+    return paths
 
 
 def write_study_tables(db, study_id: int, results_dir: Path) -> dict:

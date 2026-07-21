@@ -17,6 +17,8 @@ async function init() {
   $("create").addEventListener("click", createStudy);
   $("reload").addEventListener("click", loadList);
   $("toggle-status").addEventListener("click", toggleStatus);
+  $("run-analysis").addEventListener("click", runAnalysis);
+  $("write-tables").addEventListener("click", writeTables);
   await loadList();
 }
 
@@ -130,10 +132,19 @@ function statusPill(status) {
 
 // ── Детали ────────────────────────────────────────────────────────────
 async function openDetail(id) {
+  const switched = openId !== id;
   openId = id;
   let d;
   try { d = await api("/api/expert-studies/" + id); }
   catch (e) { $("msg").textContent = e.message; return; }
+
+  // Показанный анализ относится к прежнему исследованию — прячем, чтобы на
+  // экране не остались чужие числа.
+  if (switched) {
+    $("analysis").hidden = true;
+    $("an-csv").hidden = true;
+    $("an-msg").textContent = "";
+  }
 
   const s = d.study;
   $("detail-card").hidden = false;
@@ -172,6 +183,207 @@ async function openDetail(id) {
 
   $("detail-design").textContent = JSON.stringify(s.design, null, 2);
   $("detail-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// ── Анализ результатов (§ 4.3.4) ──────────────────────────────────────
+// Считает TSM; здесь только отрисовка таблиц и диаграммы.
+const CRITERIA_TITLES = {
+  coherence: "связность", consistency: "согласованность",
+  fluency: "беглость", relevance: "релевантность", mean: "усреднённая",
+};
+
+function analysisParams() {
+  return new URLSearchParams({
+    scope: $("an-scope").value, method: $("an-method").value,
+    vote: $("an-vote").value,
+  });
+}
+
+async function runAnalysis() {
+  if (openId == null) return;
+  $("an-msg").textContent = "считаю…";
+  $("run-analysis").disabled = true;
+  try {
+    const result = await api(
+      `/api/expert-studies/${openId}/analysis?` + analysisParams(),
+      { method: "POST" });
+    renderAnalysis(result);
+    $("an-msg").textContent = "";
+    $("an-csv").hidden = false;
+    $("an-csv").href = `/api/expert-studies/${openId}/export.csv?table=correlations&`
+      + analysisParams();
+  } catch (e) {
+    $("an-msg").textContent = e.message;
+  } finally {
+    $("run-analysis").disabled = false;
+  }
+}
+
+async function writeTables() {
+  if (openId == null) return;
+  $("an-msg").textContent = "записываю…";
+  try {
+    const d = await api(`/api/expert-studies/${openId}/tables?` + analysisParams(),
+                        { method: "POST" });
+    const dir = Object.values(d.files)[0].replace(/\/[^/]+$/, "");
+    $("an-msg").textContent = "таблицы записаны: " + dir;
+  } catch (e) { $("an-msg").textContent = e.message; }
+}
+
+function renderAnalysis(result) {
+  $("analysis").hidden = false;
+  $("an-notes").textContent = (result.notes || []).join(" ");
+
+  // 4.x.1 — согласие экспертов.
+  fillTable($("tbl-agreement"),
+    ["Критерий", "α Криппендорфа", "ICC(2,1)", "ICC(2,k)", "N полных", "Интерпретация"],
+    (result.agreement || []).map((r) => [
+      CRITERIA_TITLES[r.criterion] || r.criterion,
+      fmtNum(r.alpha), fmtNum(r.icc_single), fmtNum(r.icc_mean),
+      r.n_complete, r.interpretation]));
+
+  // 4.x.2 — корреляции.
+  const cells = (result.correlations || {}).cells || [];
+  fillTable($("tbl-correlations"),
+    ["Оценка", "Критерий", "ρ", "95% ДИ", "p (BH)", "N"],
+    cells.map((c) => [
+      c.metric, CRITERIA_TITLES[c.criterion] || c.criterion,
+      fmtNum(c.rho),
+      c.ci_low == null ? "—" : `[${fmtNum(c.ci_low, 2)}; ${fmtNum(c.ci_high, 2)}]`,
+      c.p_adjusted == null ? "—" : fmtNum(c.p_adjusted, 4),
+      c.n]));
+
+  // Сравнение Q с базовыми метриками (тест зависимых корреляций).
+  const comparisons = (result.correlations || {}).comparisons || [];
+  $("comparisons").replaceChildren(...comparisons.map((c) => {
+    const w = c.williams;
+    const verdict = !w ? "тест неприменим"
+      : (w.p_value < 0.05
+         ? (w.difference > 0 ? "Q согласуется лучше (значимо)"
+                             : "базовая метрика лучше (значимо)")
+         : "различие незначимо");
+    return el("div", { text:
+      `Q против ${c.baseline}: ρ(Q)=${fmtNum(c.rho_q)}, ` +
+      `ρ(${c.baseline})=${fmtNum(c.rho_baseline)}` +
+      (w ? `, Δ=${fmtNum(w.difference)}, p=${fmtNum(w.p_value, 4)}` : "") +
+      ` — ${verdict}` });
+  }));
+
+  // 4.x.3 — класс × недостаток.
+  const block = result.defects || {};
+  const codes = block.defects || [];
+  fillTable($("tbl-defects"),
+    ["Класс", "N", ...codes, "Свой недостаток", "Точность", "Полнота"],
+    (block.rows || []).map((r) => [
+      r.class, r.n,
+      ...codes.map((code) => fmtNum((r.shares || {})[code], 2)),
+      r.own_defect || "—", fmtNum(r.precision, 2), fmtNum(r.recall, 2)]));
+
+  drawScatter(result.points || []);
+}
+
+function fillTable(table, headers, rows) {
+  const head = el("tr", {}, headers.map((h) => el("th", { text: String(h) })));
+  const body = rows.length
+    ? rows.map((cells) => el("tr", {}, cells.map(
+        (v) => el("td", { text: v == null ? "—" : String(v) }))))
+    : [el("tr", {}, el("td", { colspan: String(headers.length), class: "muted",
+        text: "нет данных" }))];
+  table.replaceChildren(el("thead", {}, head), el("tbody", {}, body));
+}
+
+// Диаграмма рассеяния «экспертная оценка × Q» — inline SVG, без библиотек.
+// Точки окрашены по диагностическому классу, нанесена линия регрессии.
+function drawScatter(points) {
+  const box = $("scatter");
+  const usable = points.filter((p) => p.q != null && p.expert_mean != null);
+  if (usable.length < 2) {
+    box.replaceChildren(el("p", { class: "muted", text: "недостаточно данных" }));
+    $("scatter-note").textContent = "";
+    return;
+  }
+  const W = 640, H = 360, m = { l: 56, r: 16, t: 12, b: 42 };
+  const xs = usable.map((p) => p.expert_mean), ys = usable.map((p) => p.q);
+  const xMin = 1, xMax = 5;                       // шкала критериев фиксирована
+  const yMin = Math.min(0, Math.min(...ys)), yMax = Math.max(1, Math.max(...ys));
+  const px = (x) => m.l + (x - xMin) / (xMax - xMin) * (W - m.l - m.r);
+  const py = (y) => H - m.b - (y - yMin) / (yMax - yMin || 1) * (H - m.t - m.b);
+
+  // Линия регрессии (МНК по исходным значениям).
+  const n = usable.length;
+  const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0;
+  for (let i = 0; i < n; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+  const slope = den ? num / den : 0, intercept = my - slope * mx;
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("width", "100%");
+  svg.style.maxWidth = W + "px";
+
+  const add = (tag, attrs) => {
+    const node = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.append(node);
+    return node;
+  };
+  const axis = "currentColor";
+  add("line", { x1: m.l, y1: H - m.b, x2: W - m.r, y2: H - m.b,
+                stroke: axis, "stroke-opacity": .35 });
+  add("line", { x1: m.l, y1: m.t, x2: m.l, y2: H - m.b,
+                stroke: axis, "stroke-opacity": .35 });
+  for (let v = 1; v <= 5; v++) {
+    add("line", { x1: px(v), y1: H - m.b, x2: px(v), y2: H - m.b + 5,
+                  stroke: axis, "stroke-opacity": .35 });
+    add("text", { x: px(v), y: H - m.b + 18, "text-anchor": "middle",
+                  "font-size": 11, fill: axis, "fill-opacity": .7 })
+      .textContent = String(v);
+  }
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+    if (v < yMin || v > yMax) continue;
+    add("line", { x1: m.l - 5, y1: py(v), x2: W - m.r, y2: py(v),
+                  stroke: axis, "stroke-opacity": .12 });
+    add("text", { x: m.l - 9, y: py(v) + 4, "text-anchor": "end",
+                  "font-size": 11, fill: axis, "fill-opacity": .7 })
+      .textContent = v.toFixed(2);
+  }
+  add("text", { x: (m.l + W - m.r) / 2, y: H - 6, "text-anchor": "middle",
+                "font-size": 12, fill: axis, "fill-opacity": .8 })
+    .textContent = "усреднённая экспертная оценка";
+  add("text", { x: 14, y: (m.t + H - m.b) / 2, "font-size": 12, fill: axis,
+                "fill-opacity": .8,
+                transform: `rotate(-90 14 ${(m.t + H - m.b) / 2})`,
+                "text-anchor": "middle" }).textContent = "Q";
+
+  // Линия регрессии.
+  add("line", { x1: px(xMin), y1: py(intercept + slope * xMin),
+                x2: px(xMax), y2: py(intercept + slope * xMax),
+                stroke: "currentColor", "stroke-opacity": .55,
+                "stroke-dasharray": "6 4", "stroke-width": 2 });
+
+  // Точки: цвет — класс, форма различает якоря (их видно отдельно).
+  const palette = { c1: "#2e9e44", c2: "#c98a1e", c3: "#3b7bd4", c4: "#3b7bd4",
+                    c5: "#c98a1e", c6: "#3b7bd4", c7: "#b1439c" };
+  for (const p of usable) {
+    const anchor = (p.role || "").startsWith("anchor");
+    const node = add("circle", {
+      cx: px(p.expert_mean), cy: py(p.q), r: anchor ? 6 : 4.5,
+      fill: palette[p.class] || "#8a8f98", "fill-opacity": anchor ? .95 : .7,
+      stroke: anchor ? "currentColor" : "none", "stroke-opacity": .6,
+    });
+    const title = document.createElementNS(svgNS, "title");
+    title.textContent = `#${p.item_id} · ${p.class || "—"} · ${p.role}\n` +
+      `Q=${fmtNum(p.q)} · оценка=${fmtNum(p.expert_mean, 2)}`;
+    node.append(title);
+  }
+  box.replaceChildren(svg);
+
+  const classes = [...new Set(usable.map((p) => p.class).filter(Boolean))].sort();
+  $("scatter-note").textContent =
+    `Точек: ${usable.length}; цвет — диагностический класс (${classes.join(", ")}), ` +
+    `увеличенные точки — якорные случаи; штриховая линия — регрессия ` +
+    `(наклон ${fmtNum(slope, 3)}). Данные — points.csv.`;
 }
 
 async function toggleStatus() {

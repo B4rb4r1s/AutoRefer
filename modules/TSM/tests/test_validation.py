@@ -249,6 +249,21 @@ def test_defect_vote_threshold():
     assert majority["rows"][0]["shares"]["copying"] == 1.0
 
 
+def test_scatter_points_carry_figure_data():
+    items = _items()
+    result = analyze(items, _ratings(items), ["Э1", "Э2"], {"copying": "c2"},
+                     scope="core", n_boot=0)
+    points = result["points"]
+    # Точки — по всей оценённой выборке, с ролью и классом у каждой.
+    assert len(points) == len(items)
+    first = points[0]
+    assert {"item_id", "class", "role", "q", "expert_mean"} <= set(first)
+    assert {p["role"] for p in points} == {"core", "strata"}
+    # Значения согласованы с исходными данными.
+    assert all(1 <= p["expert_mean"] <= 5 for p in points)
+    assert all(p["q"] is not None for p in points)
+
+
 def test_analyze_scope_core_vs_all():
     items = _items()
     ratings = _ratings(items)

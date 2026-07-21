@@ -165,7 +165,7 @@ def bootstrap_ci(x: Sequence[float], y: Sequence[float], method: str = "spearman
     """
     a, b = np.asarray(x, float), np.asarray(y, float)
     n = len(a)
-    if n < 4:
+    if n < 4 or n_boot <= 0:      # n_boot=0 — способ отключить ДИ (быстрый расчёт)
         return None
     rng = np.random.default_rng(seed)
     values = []
@@ -174,7 +174,9 @@ def bootstrap_ci(x: Sequence[float], y: Sequence[float], method: str = "spearman
         rho, _p = rank_correlation(a[idx], b[idx], method)
         if rho is not None:
             values.append(rho)
-    if len(values) < n_boot // 10:
+    # Слишком много вырожденных пересэмплов (мало уникальных значений) —
+    # интервал был бы недостоверен.
+    if len(values) < max(1, n_boot // 10):
         return None
     lo = float(np.percentile(values, 100 * (1 - level) / 2))
     hi = float(np.percentile(values, 100 * (1 + level) / 2))
@@ -411,6 +413,28 @@ def defect_table(items: Sequence[dict], ratings: Sequence[dict],
     return {"vote": vote, "defects": defect_codes, "rows": rows}
 
 
+def scatter_points(items: Sequence[dict], ratings: Sequence[dict]) -> list[dict]:
+    """Точки для диаграммы рассеяния «экспертная оценка × Q».
+
+    Возвращаются сами данные рисунка, а не изображение: из них диаграмма
+    строится где угодно (портал, дашборд TSM, ноутбук), и они же выгружаются
+    в CSV — рисунок Главы 4 всегда воспроизводим из чисел.
+    """
+    means = _mean_scores(items, ratings)
+    points = []
+    for item in items:
+        auto = item.get("auto") or {}
+        human = means.get(item["item_id"], {}).get(MEAN_CRITERION)
+        if auto.get("Q") is None or human is None:
+            continue
+        points.append({
+            "item_id": item["item_id"], "class": item.get("class"),
+            "role": item.get("role"), "q": auto["Q"], "expert_mean": human,
+            "rouge_l": auto.get("ROUGE-L"), "bertscore": auto.get("BERTScore"),
+        })
+    return points
+
+
 def analyze(items: Sequence[dict], ratings: Sequence[dict],
             experts: Sequence[str], defect_map: dict, *,
             scope: str = "core", method: str = "spearman",
@@ -445,6 +469,9 @@ def analyze(items: Sequence[dict], ratings: Sequence[dict],
         "correlations": correlation_table(correlation_items, ratings,
                                           method=method, n_boot=n_boot, seed=seed),
         "defects": defect_table(scored, ratings, defect_map, vote=vote),
+        # Точки — по ВСЕЙ оценённой выборке: на рисунке видно и ядро, и якоря
+        # (роль указана у каждой точки, поэтому их можно различить).
+        "points": scatter_points(scored, ratings),
         "scope": scope,
         "n_items_total": len(scored),
         "n_items_correlated": len(correlation_items),

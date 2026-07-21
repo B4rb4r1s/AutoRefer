@@ -81,10 +81,19 @@ TEXT = ("Автоматическое реферирование научных 
         "извлечение ключевых терминов и итерационную генерацию рефератов "
         "с диагностической обратной связью по классам качества. " * 3)
 
-_CLEANUP: dict[str, list[int]] = {"runs": [], "pubs": [], "expert_studies": []}
+_CLEANUP: dict[str, list] = {"runs": [], "pubs": [], "expert_studies": [],
+                             "dirs": []}
 
 
 def _cleanup() -> None:
+    # Каталоги выгрузок (results/expert_study_*) — тестовые, убираем их тоже.
+    for path in _CLEANUP["dirs"]:
+        try:
+            for child in Path(path).glob("*"):
+                child.unlink()
+            Path(path).rmdir()
+        except OSError:
+            pass
     db = PortalDB(DSN)
     try:
         with db.cursor() as cur:
@@ -386,6 +395,22 @@ def test_expert_study_end_to_end():
         assert body["study_id"] == study_id
         assert body["profile_id"] == "p", body      # из config прогонов
         assert "agreement" in body and "correlations" in body
+
+        # Выгрузка таблиц на диск и CSV-скачивание.
+        tables = client.post(f"/api/expert-studies/{study_id}/tables")
+        assert tables.status_code == 200, tables.text
+        files = tables.json()["files"]
+        assert "correlations_tex" in files and "points_csv" in files
+        for path in files.values():
+            assert Path(path).exists(), path
+        _CLEANUP["dirs"].append(Path(files["points_csv"]).parent)
+
+        csv_resp = client.get(f"/api/expert-studies/{study_id}/export.csv",
+                              params={"table": "points"})
+        assert csv_resp.status_code == 200
+        assert csv_resp.text.startswith("item_id,class,role,q,expert_mean")
+        assert client.get(f"/api/expert-studies/{study_id}/export.csv",
+                          params={"table": "нет-такой"}).status_code == 422
 
         # Удаление уносит выборку и оценки, но не рефераты корпуса.
         assert client.delete(f"/api/expert-studies/{study_id}").status_code == 200
