@@ -65,6 +65,9 @@ results/tables/
 
 # --- Portal: CSV-выгрузки экспериментов (runtime; не версионируем) ---
 portal/results/
+# Стейджинг загрузки документов и входящие каталоги PDF (runtime; вне VCS).
+portal/ingest_staging/
+data/ingest_incoming/
 
 # --- KGS: экспорт траекторий итераций (runtime; не версионируем) ---
 modules/KGS/runs/

@@ -277,6 +277,54 @@ def test_study_end_to_end():
         assert after["study"]["result"]["items_done"] == before
 
 
+_CORPUS_ROOT = Path(__file__).resolve().parents[2] / "data" / "2026-04_PDF" / "SID2SUBSCR"
+_CORPUS_PDF = next(_CORPUS_ROOT.rglob("*.pdf"), None) if _CORPUS_ROOT.is_dir() else None
+
+
+def test_ingest_upload_end_to_end():
+    if _CORPUS_PDF is None:
+        print("SKIP test_ingest_upload_end_to_end: корпус 2026-04_PDF отсутствует")
+        return
+    with TestClient(app) as client:
+        # Предпросмотр: загрузка одного реального PDF.
+        with open(_CORPUS_PDF, "rb") as f:
+            up = client.post(
+                "/api/data/ingest/preview/upload",
+                files={"files": (_CORPUS_PDF.name, f.read(), "application/pdf")})
+        assert up.status_code == 202, up.text
+        run_id = up.json()["run_id"]
+        _CLEANUP["runs"].append(run_id)
+
+        detail = client.get(f"/api/data/ingest/{run_id}").json()
+        ingest = detail["ingest"]
+        assert ingest["status"] == "done", ingest
+        manifest = ingest["result"]["manifest"]
+        assert len(manifest) == 1 and manifest[0]["ok"]
+        assert manifest[0]["hash"] and manifest[0]["title"]
+
+        # Подтверждение: записать в корпус (source='portal' — уберётся уборкой).
+        commit = client.post(f"/api/data/ingest/{run_id}/commit", json={
+            "source": "portal", "tag": "e2e",
+            "items": [{"idx": 0, "include": True, "title": "e2e-загрузка"}]})
+        assert commit.status_code == 202, commit.text
+
+        after = client.get(f"/api/data/ingest/{run_id}").json()
+        items = after["items"]
+        assert len(items) == 1 and items[0]["status"] == "done"
+        pub_id = items[0]["publication_id"]
+        assert pub_id
+        _CLEANUP["pubs"].append(pub_id)
+
+    # Публикация в корпусе с content_hash и очищенным текстом.
+    db = PortalDB(DSN)
+    try:
+        pub = db.get_publication(pub_id)
+    finally:
+        db.close()
+    assert pub["title"] == "e2e-загрузка" and pub["source"] == "portal"
+    assert pub["content_hash"] and pub["clean_text"]
+
+
 def _seed_expert_pool(n: int = 12) -> None:
     """Публикации + машинные рефераты с диагнозом + авторские рефераты.
 

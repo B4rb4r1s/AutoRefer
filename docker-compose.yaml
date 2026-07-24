@@ -182,10 +182,15 @@ services:
       PORTAL_KWE_DUMMY: "${PORTAL_KWE_DUMMY:-false}"
       PORTAL_KGS_DUMMY: "${PORTAL_KGS_DUMMY:-false}"
       PORTAL_TSM_DUMMY: "${PORTAL_TSM_DUMMY:-false}"
+      # Загрузка документов в корпус: разрешённый корень для режима «каталог на
+      # сервере» (пусто → режим отключён, доступна только загрузка файлов).
+      PORTAL_INGEST_ALLOWED_ROOT: "${PORTAL_INGEST_ALLOWED_ROOT:-/app/ingest_incoming}"
     ports:
       - "8080:8080"
     volumes:
       - ./portal/results:/app/portal/results         # CSV/таблицы экспериментов и исследований
+      - ./portal/ingest_staging:/app/portal/ingest_staging  # стейджинг загрузки (предпросмотр→коммит)
+      - ./data/ingest_incoming:/app/ingest_incoming:ro      # каталоги PDF для режима «каталог» (только чтение)
     depends_on:
       db: {condition: service_healthy}
       # kwe: {condition: service_started}

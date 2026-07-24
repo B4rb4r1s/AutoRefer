@@ -19,6 +19,7 @@ from .clients import build_kgs_client, build_kwe_client, build_tsm_client
 from .config import settings
 from .db import PortalDB
 from .experiments import run_experiment
+from .ingest import commit_batch, preview_batch
 from .orchestrator import execute_run
 from .results import experiments_dir
 from .schemas import RunRequest
@@ -95,5 +96,42 @@ def run_study_task(study_id: int, base_dict: dict, factors: dict,
                   base_dict, factors, pub_ids, settings.results_dir)
     except Exception:                                  # noqa: BLE001
         logger.exception("Исследование %d: задача упала", study_id)
+    finally:
+        db.close()
+
+
+def run_ingest_preview_task(run_id: int, sources: list, with_tables: bool) -> None:
+    """Фоновая задача предпросмотра: разбор партии PDF (в корпус не пишет)."""
+    try:
+        db = PortalDB(settings.db_dsn)
+    except RuntimeError:
+        logger.error("Загрузка %d: DB_DSN не задан, задача не исполнена", run_id)
+        return
+    try:
+        preview_batch(db, run_id, sources, settings.ingest_dir,
+                      with_tables=with_tables)
+    except Exception as exc:                            # noqa: BLE001
+        logger.exception("Загрузка %d: предпросмотр упал", run_id)
+        try:
+            db.fail_run(run_id, f"{type(exc).__name__}: {exc}")
+        except Exception:                               # noqa: BLE001
+            pass
+    finally:
+        db.close()
+
+
+def run_ingest_commit_task(run_id: int, source: str, tag,
+                           selection: dict) -> None:
+    """Фоновая задача подтверждения: запись выбранных документов в корпус."""
+    try:
+        db = PortalDB(settings.db_dsn)
+    except RuntimeError:
+        logger.error("Загрузка %d: DB_DSN не задан, коммит не исполнен", run_id)
+        return
+    try:
+        commit_batch(db, run_id, source=source, tag=tag,
+                     selection=selection, staging_root=settings.ingest_dir)
+    except Exception:                                  # noqa: BLE001
+        logger.exception("Загрузка %d: коммит упал", run_id)
     finally:
         db.close()

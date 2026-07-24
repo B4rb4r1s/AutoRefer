@@ -45,6 +45,7 @@ PORTAL_MIGRATIONS = [
     _DATA_DIR / "migrations" / "2026_07_portal_runs.sql",
     _DATA_DIR / "migrations" / "2026_07_portal_study.sql",
     _DATA_DIR / "migrations" / "2026_07_expert_validation.sql",
+    _DATA_DIR / "migrations" / "2026_07_portal_ingest.sql",
 ]
 
 _RUN_COLUMNS = ("id, kind, parent_id, status, publication_id, config, result, "
@@ -128,6 +129,41 @@ class PortalDB(Database):
                 RETURNING id
                 """)
             return len(cur.fetchall())
+
+    # ── Загрузка документов в корпус (фича ingest) ──────────────────────
+    @_resilient
+    def hashes_present(self, hashes: list[str]) -> set:
+        """Какие из content_hash уже есть в publications (дедуп загрузки)."""
+        if not hashes:
+            return set()
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                "SELECT content_hash FROM publications "
+                "WHERE content_hash = ANY(%s)", (list(hashes),))
+            return {r["content_hash"] for r in cur.fetchall()}
+
+    @_resilient
+    def add_ingested_publication(
+        self,
+        title: str,
+        full_text: str,
+        clean_text: Optional[str],
+        source: Optional[str],
+        tag: Optional[str],
+        content_hash: Optional[str],
+    ) -> int:
+        """INSERT публикации с content_hash одним запросом (для загрузки PDF)."""
+        with self.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO publications
+                    (title, full_text, clean_text, tag, source, content_hash)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (title, full_text, clean_text, tag, source, content_hash),
+            )
+            return cur.fetchone()["id"]
 
     # ── CRUD прогонов ────────────────────────────────────────────────────
     @_resilient

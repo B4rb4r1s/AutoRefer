@@ -199,6 +199,29 @@ def test_db_endpoints_503_without_dsn():
     cal = client.post("/api/calibrations", json={"source": "480"})
     assert cal.status_code == 503, cal.text
 
+    # Загрузка документов без БД — детали/коммит/скан-предпросмотр → 503.
+    assert client.get("/api/data/ingest/1").status_code == 503
+    commit = client.post("/api/data/ingest/1/commit", json={"source": "набор"})
+    assert commit.status_code == 503, commit.text
+
+
+def test_ingest_endpoint_validation():
+    # Загрузка без файлов → 422 (нужны .pdf); не-PDF отфильтрован.
+    no_files = client.post("/api/data/ingest/preview/upload",
+                           files={"files": ("a.txt", b"hello", "text/plain")})
+    assert no_files.status_code == 422, no_files.text
+
+    # Настоящий .pdf без БД: multipart разобран, создание партии → 503.
+    pdf_bytes = b"%PDF-1.4\n%%EOF\n"
+    with_db = client.post("/api/data/ingest/preview/upload",
+                          files={"files": ("doc.pdf", pdf_bytes, "application/pdf")})
+    assert with_db.status_code == 503, with_db.text
+
+    # Режим каталога выключен (PORTAL_INGEST_ALLOWED_ROOT не задан) → 403.
+    scan = client.post("/api/data/ingest/preview/scan",
+                       json={"dir_path": "/tmp"})
+    assert scan.status_code == 403, scan.text
+
 
 def test_index_served():
     resp = client.get("/")

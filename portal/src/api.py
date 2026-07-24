@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import Counter
 from urllib.parse import quote
 from contextlib import asynccontextmanager, contextmanager
@@ -21,7 +22,8 @@ from pathlib import Path
 from typing import Optional
 
 import psycopg
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import (BackgroundTasks, FastAPI, File, Form, HTTPException, Query,
+                     UploadFile)
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -39,21 +41,24 @@ from .expert import (DEFAULT_CRITERIA, DEFAULT_DEFECTS, build_sample,
                      expert_order, resolve_sizes, sample_stats)
 from .questionnaire import (ORIGINAL_MODES, apply_answers, parse_markdown,
                             render_markdown)
+from .ingest import batch_dir
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       ExperimentDetail, ExperimentRequest, ExpertRatingRequest,
                       ExpertStudyDetail, ExpertStudyInfo, ExpertStudyRequest,
-                      HealthResponse, LoadModelRequest, PublicationDetail,
+                      HealthResponse, IngestCommitRequest, IngestDetail,
+                      IngestScanRequest, LoadModelRequest, PublicationDetail,
                       PublicationList, PublicationsDeleteRequest, RunAccepted,
                       QuestionnaireImport, RunInfo, RunList, RunRequest,
                       RunsDeleteRequest, RunsSelection, ServicesResponse,
                       StudyDetail, StudyRequest)
 from .study import build_grid, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
+                    run_ingest_commit_task, run_ingest_preview_task,
                     run_single_task, run_study_task)
 
 logger = logging.getLogger("portal")
 
-VERSION = "0.8.0-data"
+VERSION = "0.9.0-ingest"
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -622,6 +627,145 @@ def publication_detail(
         keywords_total=card["keywords_total"],
         deletable=(pub.get("source") == "portal"),
     )
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Загрузка документов в корпус (фича ingest): PDF → предпросмотр → корпус
+#
+# Разбор — лёгкий модуль data/ingest.py (текст + инлайн-таблицы Markdown +
+# очистка). Два шага: предпросмотр (разбор в стейджинг, без записи) →
+# подтверждение (запись выбранного в publications, дедуп по content_hash).
+# Оба шага — в фоне, статус в portal_runs (kind=ingest / ingest_item).
+# ────────────────────────────────────────────────────────────────────────
+
+_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_CHUNK = 1 << 20
+
+
+def _safe_name(name: Optional[str]) -> str:
+    base = Path(name or "file.pdf").name
+    return _SAFE_NAME_RE.sub("_", base)[:120] or "file.pdf"
+
+
+@app.post("/api/data/ingest/preview/upload", response_model=RunAccepted,
+          status_code=202, tags=["ingest"],
+          summary="Предпросмотр загрузки: разобрать присланные PDF (в БД не пишет)")
+async def ingest_preview_upload(
+    background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(..., description="PDF-файлы"),
+    with_tables: bool = Form(True),
+) -> RunAccepted:
+    """Принять PDF, сохранить в стейджинг и разобрать в фоне (предпросмотр)."""
+    pdfs = [f for f in files if (f.filename or "").lower().endswith(".pdf")]
+    if not pdfs:
+        raise HTTPException(status_code=422, detail="Нужны PDF-файлы (.pdf)")
+    if len(pdfs) > settings.ingest_max_files:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Слишком много файлов (> {settings.ingest_max_files})")
+
+    with _db() as db:
+        run_id = db.create_run(
+            "ingest", config={"mode": "upload", "n_files": len(pdfs),
+                              "with_tables": with_tables})
+
+    raw_dir = batch_dir(settings.ingest_dir, run_id) / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    limit = settings.ingest_max_file_mb * 1024 * 1024
+    sources: list[tuple[str, str]] = []
+    for i, uf in enumerate(pdfs):
+        dest = raw_dir / f"{i}_{_safe_name(uf.filename)}"
+        size = 0
+        too_big = False
+        with dest.open("wb") as out:
+            while chunk := await uf.read(_CHUNK):
+                size += len(chunk)
+                if size > limit:                        # защита от гигантских файлов
+                    too_big = True
+                    break
+                out.write(chunk)
+        if too_big:
+            dest.unlink(missing_ok=True)
+            logger.warning("Загрузка %d: файл %s превысил лимит, пропущен",
+                           run_id, uf.filename)
+            continue
+        sources.append((str(dest), uf.filename or dest.name))
+
+    if not sources:
+        raise HTTPException(status_code=413, detail="Все файлы превысили лимит размера")
+    background_tasks.add_task(run_ingest_preview_task, run_id, sources, with_tables)
+    return RunAccepted(run_id=run_id)
+
+
+@app.post("/api/data/ingest/preview/scan", response_model=RunAccepted,
+          status_code=202, tags=["ingest"],
+          summary="Предпросмотр загрузки: разобрать PDF из каталога на сервере")
+def ingest_preview_scan(request: IngestScanRequest,
+                        background_tasks: BackgroundTasks) -> RunAccepted:
+    """Разобрать PDF из каталога на сервере (в пределах разрешённого корня)."""
+    root = settings.ingest_allowed_root
+    if not root:
+        raise HTTPException(
+            status_code=403,
+            detail="Режим каталога отключён (PORTAL_INGEST_ALLOWED_ROOT не задан)")
+    target = Path(request.dir_path).expanduser().resolve()
+    root_p = Path(root).expanduser().resolve()
+    if target != root_p and root_p not in target.parents:
+        raise HTTPException(status_code=400,
+                            detail="Каталог вне разрешённого корня")
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail="Каталог не найден")
+
+    pdfs = sorted(target.rglob("*.pdf"))[: settings.ingest_max_files]
+    if not pdfs:
+        raise HTTPException(status_code=400, detail="PDF в каталоге не найдены")
+
+    with _db() as db:
+        run_id = db.create_run(
+            "ingest", config={"mode": "scan", "dir": str(target),
+                              "n_files": len(pdfs), "with_tables": request.with_tables})
+    sources = [(str(p), p.name) for p in pdfs]
+    background_tasks.add_task(run_ingest_preview_task, run_id, sources,
+                             request.with_tables)
+    return RunAccepted(run_id=run_id)
+
+
+@app.get("/api/data/ingest/{run_id}", response_model=IngestDetail,
+         tags=["ingest"], summary="Партия загрузки: манифест разбора + записанные документы")
+def get_ingest(run_id: int) -> IngestDetail:
+    with _db() as db:
+        row = db.get_run(run_id)
+        if row is None or row["kind"] != "ingest":
+            raise HTTPException(status_code=404,
+                                detail=f"Партия загрузки {run_id} не найдена")
+        _, items = db.list_runs(kind="ingest_item", parent_id=run_id, limit=100_000)
+    return IngestDetail(
+        ingest=RunInfo(**run_row_to_info(row)),
+        items=[RunInfo(**run_row_to_info(i)) for i in reversed(items)])
+
+
+@app.post("/api/data/ingest/{run_id}/commit", response_model=RunAccepted,
+          status_code=202, tags=["ingest"],
+          summary="Подтвердить загрузку выбранных документов в корпус")
+def commit_ingest(run_id: int, request: IngestCommitRequest,
+                  background_tasks: BackgroundTasks) -> RunAccepted:
+    """Записать выбранные документы партии в корпус (дедуп по content_hash)."""
+    source = request.source.strip()
+    if not source:
+        raise HTTPException(status_code=422, detail="Нужно имя набора (source)")
+    with _db() as db:
+        row = db.get_run(run_id)
+        if row is None or row["kind"] != "ingest":
+            raise HTTPException(status_code=404,
+                                detail=f"Партия загрузки {run_id} не найдена")
+        if not (row.get("result") or {}).get("manifest"):
+            raise HTTPException(status_code=409,
+                                detail="Предпросмотр ещё не готов")
+    selection = {it.idx: {"include": it.include, "title": it.title}
+                 for it in request.items}
+    background_tasks.add_task(run_ingest_commit_task, run_id, source,
+                             request.tag, selection)
+    return RunAccepted(run_id=run_id)
 
 
 # ────────────────────────────────────────────────────────────────────────

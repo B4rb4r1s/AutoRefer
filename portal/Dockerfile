@@ -13,8 +13,9 @@ COPY portal/requirements.txt /app/portal/requirements.txt
 RUN pip install --no-cache-dir -r /app/portal/requirements.txt
 
 # Общий слой данных: db.py (доступ к БД), preprocessing.py (очистка текста),
-# migrations/ (DDL portal_runs — применяется на старте идемпотентно).
-COPY data/db.py data/preprocessing.py /app/data/
+# ingest.py (разбор PDF для загрузки корпуса), migrations/ (DDL, применяется
+# на старте идемпотентно).
+COPY data/db.py data/preprocessing.py data/ingest.py /app/data/
 COPY data/migrations /app/data/migrations
 
 COPY portal /app/portal

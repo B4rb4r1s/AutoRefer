@@ -72,5 +72,14 @@ class Settings(BaseSettings):
     results_dir: Path = _PORTAL_ROOT / "results"   # CSV-выгрузки (§8)
     default_source: str = "480"                    # целевой корпус (§8)
 
+    # ── Загрузка документов в корпус (фича ingest) ──────────────────────
+    # Стейджинг разобранных PDF между предпросмотром и подтверждением.
+    ingest_dir: Path = _PORTAL_ROOT / "ingest_staging"
+    # Режим «путь к каталогу на сервере»: разрешённый корень (безопасность —
+    # сканировать только внутри него). None → режим каталога отключён.
+    ingest_allowed_root: Optional[str] = None
+    ingest_max_files: int = 1000
+    ingest_max_file_mb: int = 50
+
 
 settings = Settings()

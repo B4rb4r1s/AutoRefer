@@ -3,6 +3,38 @@
 Краткие сводки изменений после каждого обновления (что создано / отредактировано).
 Прежний changelog сохранён в `.old/CHANGELOG.md`.
 
+## 2026-07-21 · Загрузка PDF в корпус · И1 — оркестрация в portal
+
+- **Поток «предпросмотр → подтверждение»** (`portal/src/ingest.py`):
+  `preview_batch` разбирает партию PDF (лёгкий `data/ingest.py`), складывает
+  извлечённый текст в стейджинг на диск, а метаданные (заголовок, символы,
+  таблицы/скан, **дубль по content_hash** в БД и внутри партии) — в манифест
+  (`portal_runs.result`); в корпус НЕ пишет. `commit_batch` по выбору оператора
+  (с правкой заголовков/source/tag) пишет выбранное в `publications` (дедуп),
+  создавая `ingest_item` на документ. Оба шага — в фоне, статус в БД.
+- **API** (4 маршрута): `POST /api/data/ingest/preview/upload` (multipart),
+  `.../preview/scan` (каталог на сервере, только в пределах
+  `PORTAL_INGEST_ALLOWED_ROOT`), `GET /api/data/ingest/{id}` (манифест +
+  записанные документы), `POST /{id}/commit`. Лимиты файлов/размера, санитизация
+  имён, потоковая запись загрузок. version `0.9.0-ingest`.
+- **Миграция `2026_07_portal_ingest.sql`**: виды `ingest`/`ingest_item` в
+  `portal_runs`, колонка `publications.content_hash` (+индекс) для дедупа.
+  `PortalDB.add_ingested_publication` / `hashes_present`.
+- **Фикс латентного бага схемы:** `ensure_schema` прогоняет все миграции каждый
+  старт, а constraint-миграции переустанавливали свой CHECK по видам прогонов —
+  и падали «violated by some row», как только появлялся новый вид (обрывая
+  применение последующих миграций). Теперь CHECK видов добавляется `NOT VALID`
+  (новые строки проверяются, существующие не перевалидируются на рестарте).
+  `RunKind` дополнен `ingest`/`ingest_item`.
+- **Инфраструктура:** `PyMuPDF` + `python-multipart` в requirements портала,
+  `data/ingest.py` в Dockerfile, том стейджинга и `PORTAL_INGEST_ALLOWED_ROOT`
+  в compose, `.gitignore` для стейджинга.
+- **Тесты:** `test_ingest_orch.py` (FakeDB + реальные PDF: preview/commit, дедуп
+  внутри партии и по БД, снятие выбора, битый файл — 4/4), контрактные проверки
+  (валидация, 503/403/422), **живой e2e против БД** (upload→предпросмотр→коммит→
+  публикация с content_hash+clean_text→уборка). Локально **127 passed**, e2e 9/9
+  на реальной БД; корпус не засорён. Дальше — И2 (UI-карточка на /data).
+
 ## 2026-07-21 · Загрузка PDF в корпус · И0 — модуль разбора (data/ingest.py)
 
 - **`data/ingest.py`** — лёгкий разбор PDF для загрузки новых документов

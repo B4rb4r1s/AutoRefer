@@ -17,7 +17,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-RunKind = Literal["single", "experiment", "experiment_item", "calibration", "study"]
+RunKind = Literal["single", "experiment", "experiment_item", "calibration",
+                  "study", "ingest", "ingest_item"]
 RunStatusName = Literal["pending", "running", "done", "error", "cancelled", "interrupted"]
 
 
@@ -279,6 +280,34 @@ class StudyDetail(BaseModel):
     """Исследование (факторный перебор) + его конфигурации-эксперименты."""
     study: "RunInfo"
     experiments: List["RunInfo"]
+
+
+# ── Загрузка документов в корпус (фича ingest) ───────────────────────────
+
+class IngestScanRequest(BaseModel):
+    """Предпросмотр загрузки из каталога на сервере (безопасный корень в конфиге)."""
+    dir_path: str = Field(description="путь к каталогу с PDF (в пределах разрешённого корня)")
+    with_tables: bool = Field(default=True, description="извлекать таблицы (инлайн Markdown)")
+
+
+class IngestCommitItem(BaseModel):
+    """Решение оператора по одному разобранному документу партии."""
+    idx: int
+    include: bool = True
+    title: Optional[str] = Field(default=None, description="переопределить заголовок")
+
+
+class IngestCommitRequest(BaseModel):
+    """Подтверждение загрузки: имя набора, тег и выбор документов."""
+    source: str = Field(description="название набора (publications.source)")
+    tag: Optional[str] = Field(default=None, description="научная область (tag)")
+    items: List[IngestCommitItem] = Field(default_factory=list)
+
+
+class IngestDetail(BaseModel):
+    """Партия загрузки (манифест — в ``ingest.result``) + записанные документы."""
+    ingest: "RunInfo"
+    items: List["RunInfo"]
 
 
 # ────────────────────────────────────────────────────────────────────────
