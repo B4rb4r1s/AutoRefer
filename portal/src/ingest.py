@@ -36,6 +36,22 @@ def batch_dir(staging_root: Path, run_id: int) -> Path:
     return Path(staging_root) / f"batch_{run_id}"
 
 
+def read_item_text(run_id: int, idx: int, manifest: list, staging_root: Path):
+    """Полный ОЧИЩЕННЫЙ текст одного документа партии из стейджинга (для правки).
+
+    Возвращает ``None``, если документа нет в манифесте или стейджинг утерян.
+    Очистка — та же, что при коммите (переносы, реформат, ссылки); оператор
+    видит и правит именно то, что ляжет в ``clean_text``.
+    """
+    entry = next((e for e in manifest if e.get("idx") == idx), None)
+    if entry is None or not entry.get("staged"):
+        return None
+    path = batch_dir(staging_root, run_id) / entry["staged"]
+    if not path.exists():
+        return None
+    return pdf.clean_document(path.read_text(encoding="utf-8"))
+
+
 # ────────────────────────────────────────────────────────────────────────
 # Предпросмотр: разбор → стейджинг → манифест (без записи в корпус)
 # ────────────────────────────────────────────────────────────────────────
@@ -184,7 +200,11 @@ def commit_batch(
             continue
 
         raw_text = staged.read_text(encoding="utf-8")
-        clean_text = pdf.clean_document(raw_text)
+        # Правленый оператором текст (полный предпросмотр) → clean_text как есть;
+        # иначе — штатная очистка. full_text всегда сырой (провенанс), hash — по
+        # сырому (дедуп стабилен независимо от правок).
+        edited = sel.get("text")
+        clean_text = edited if edited is not None else pdf.clean_document(raw_text)
         title = (sel.get("title") or entry.get("title") or entry["filename"]).strip()
         try:
             pub_id = db.add_ingested_publication(

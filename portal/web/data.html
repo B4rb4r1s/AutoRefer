@@ -75,10 +75,26 @@
           <thead><tr>
             <th><input type="checkbox" id="ing-select-all" title="выбрать все"></th>
             <th>файл</th><th>заголовок (можно править)</th><th>стр.</th>
-            <th>симв.</th><th>таб.</th><th>пометки</th></tr></thead>
+            <th>симв.</th><th>таб.</th><th>пометки</th><th>текст</th></tr></thead>
           <tbody id="ing-rows"></tbody>
         </table>
       </div>
+
+      <!-- Полный текст документа: просмотр и правка до записи -->
+      <div id="ing-text-panel" hidden style="margin-top:.8rem">
+        <div class="row">
+          <b>Текст: <span id="ing-text-title" class="muted"></span></b>
+          <span id="ing-text-badge"></span>
+          <span id="ing-text-edited" class="muted" hidden>✎ правлено</span>
+          <button id="ing-text-reset" style="font-size:.8rem">Вернуть исходный</button>
+          <button id="ing-text-close" style="font-size:.8rem">Свернуть</button>
+        </div>
+        <textarea id="ing-text-area" rows="16"
+                  style="width:100%; font-family:monospace; font-size:.82rem"></textarea>
+        <p class="muted">Правки сохраняются как очищенный текст документа при
+          загрузке. Хэш дедупликации считается по исходному тексту.</p>
+      </div>
+
       <div class="row" style="margin-top:.6rem">
         <span class="muted">выбрано: <b id="ing-sel-count">0</b></span>
         <button class="primary" id="ing-commit" disabled>Загрузить выбранное в БД</button>

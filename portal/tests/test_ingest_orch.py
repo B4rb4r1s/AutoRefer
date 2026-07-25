@@ -130,6 +130,35 @@ def test_commit_respects_deselection():
     assert titles == ["Мой заголовок"]
 
 
+def test_commit_uses_edited_text_and_read_item_text():
+    from src.ingest import read_item_text
+    pdfs = _sample_pdfs(1)
+    if not pdfs:
+        print("SKIP test_commit_uses_edited_text: корпус отсутствует")
+        return
+    db = FakeIngestDB()
+    with tempfile.TemporaryDirectory() as tmp:
+        staging = Path(tmp)
+        run_id = db.create_run("ingest", {"mode": "upload"})
+        preview_batch(db, run_id, [(str(pdfs[0]), pdfs[0].name)], staging)
+        manifest = db.runs[run_id]["result"]["manifest"]
+
+        # read_item_text: полный очищенный текст есть; несуществующий idx → None.
+        full = read_item_text(run_id, 0, manifest, staging)
+        assert full and len(full) > 50
+        assert read_item_text(run_id, 999, manifest, staging) is None
+
+        # Коммит с правленым текстом → он идёт в clean_text; full_text сырой.
+        edited = "ПРАВЛЕНЫЙ оператором связный текст документа для проверки."
+        commit_batch(db, run_id, source="ingest-test", tag=None,
+                     selection={0: {"include": True, "text": edited}},
+                     staging_root=staging)
+    pubs = [p for p in db.publications.values() if p["source"] == "ingest-test"]
+    assert len(pubs) == 1
+    assert pubs[0]["clean_text"] == edited
+    assert pubs[0]["full_text"] != edited          # сырой текст сохранён отдельно
+
+
 def test_preview_handles_bad_file():
     db = FakeIngestDB()
     with tempfile.TemporaryDirectory() as tmp:

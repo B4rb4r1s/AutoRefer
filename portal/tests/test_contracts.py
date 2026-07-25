@@ -199,8 +199,9 @@ def test_db_endpoints_503_without_dsn():
     cal = client.post("/api/calibrations", json={"source": "480"})
     assert cal.status_code == 503, cal.text
 
-    # Загрузка документов без БД — детали/коммит/скан-предпросмотр → 503.
+    # Загрузка документов без БД — детали/текст/коммит → 503.
     assert client.get("/api/data/ingest/1").status_code == 503
+    assert client.get("/api/data/ingest/1/text/0").status_code == 503
     commit = client.post("/api/data/ingest/1/commit", json={"source": "набор"})
     assert commit.status_code == 503, commit.text
 

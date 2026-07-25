@@ -41,7 +41,7 @@ from .expert import (DEFAULT_CRITERIA, DEFAULT_DEFECTS, build_sample,
                      expert_order, resolve_sizes, sample_stats)
 from .questionnaire import (ORIGINAL_MODES, apply_answers, parse_markdown,
                             render_markdown)
-from .ingest import batch_dir
+from .ingest import batch_dir, read_item_text
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       ExperimentDetail, ExperimentRequest, ExpertRatingRequest,
                       ExpertStudyDetail, ExpertStudyInfo, ExpertStudyRequest,
@@ -744,6 +744,26 @@ def get_ingest(run_id: int) -> IngestDetail:
         items=[RunInfo(**run_row_to_info(i)) for i in reversed(items)])
 
 
+@app.get("/api/data/ingest/{run_id}/text/{idx}", tags=["ingest"],
+         summary="Полный очищенный текст документа партии (для предпросмотра/правки)")
+def ingest_item_text(run_id: int, idx: int):
+    """Текст одного разобранного документа из стейджинга — как ляжет в clean_text."""
+    with _db() as db:
+        row = db.get_run(run_id)
+        if row is None or row["kind"] != "ingest":
+            raise HTTPException(status_code=404,
+                                detail=f"Партия загрузки {run_id} не найдена")
+        manifest = (row.get("result") or {}).get("manifest") or []
+    text = read_item_text(run_id, idx, manifest, settings.ingest_dir)
+    if text is None:
+        raise HTTPException(status_code=404,
+                            detail="Документ не найден или стейджинг утерян")
+    entry = next((e for e in manifest if e.get("idx") == idx), {})
+    return {"idx": idx, "filename": entry.get("filename"),
+            "title": entry.get("title"), "problem_chars": entry.get("problem_chars", 0),
+            "text": text}
+
+
 @app.post("/api/data/ingest/{run_id}/commit", response_model=RunAccepted,
           status_code=202, tags=["ingest"],
           summary="Подтвердить загрузку выбранных документов в корпус")
@@ -761,7 +781,7 @@ def commit_ingest(run_id: int, request: IngestCommitRequest,
         if not (row.get("result") or {}).get("manifest"):
             raise HTTPException(status_code=409,
                                 detail="Предпросмотр ещё не готов")
-    selection = {it.idx: {"include": it.include, "title": it.title}
+    selection = {it.idx: {"include": it.include, "title": it.title, "text": it.text}
                  for it in request.items}
     background_tasks.add_task(run_ingest_commit_task, run_id, source,
                              request.tag, selection)

@@ -39,6 +39,9 @@ async function init() {
   $("ing-select-all").addEventListener("change", ingestToggleAll);
   $("ing-tab-files").addEventListener("click", () => ingestSetMode("files"));
   $("ing-tab-dir").addEventListener("click", () => ingestSetMode("dir"));
+  $("ing-text-area").addEventListener("input", onTextEdited);
+  $("ing-text-close").addEventListener("click", () => { $("ing-text-panel").hidden = true; });
+  $("ing-text-reset").addEventListener("click", resetText);
 
   await Promise.all([loadOverview(), loadRuns()]);
 }
@@ -373,6 +376,8 @@ let ingRunId = null;
 let ingTimer = null;
 let ingManifest = [];
 let ingMode = "files";           // "files" (браузер) | "dir" (каталог на сервере)
+const ingEdits = {};             // idx → правленый оператором текст (для commit)
+let ingTextIdx = null;           // документ, открытый в панели текста
 
 function ingestSetMode(mode) {
   ingMode = mode;
@@ -429,9 +434,12 @@ async function ingestParse() {
 
 function watchPreview(runId) {
   ingRunId = runId;
+  for (const k of Object.keys(ingEdits)) delete ingEdits[k];   // новая партия — сброс правок
+  ingTextIdx = null;
+  $("ing-text-panel").hidden = true;
   $("ing-preview").hidden = false;
   $("ing-run-id").textContent = "#" + runId;
-  $("ing-rows").replaceChildren(el("tr", {}, el("td", { colspan: "7", class: "muted",
+  $("ing-rows").replaceChildren(el("tr", {}, el("td", { colspan: "8", class: "muted",
     text: "разбор…" })));
   $("ing-commit").disabled = true;
 
@@ -466,7 +474,7 @@ function renderManifest(manifest) {
       return el("tr", { style: "opacity:.6" }, [
         el("td", {}, el("input", { type: "checkbox", disabled: "" })),
         el("td", { text: e.filename }),
-        el("td", { colspan: "5", class: "notice", text: "ошибка разбора: " + (e.error || "") }),
+        el("td", { colspan: "6", class: "notice", text: "ошибка разбора: " + (e.error || "") }),
       ]);
     }
     const dup = e.dup_in_db || e.dup_in_batch;
@@ -487,11 +495,53 @@ function renderManifest(manifest) {
       el("td", { text: e.n_chars ?? "—" }),
       el("td", { text: e.has_tables ? "✓" : "" }),
       el("td", {}, el("span", { class: "terms" }, badges)),
+      el("td", {}, el("button", { style: "font-size:.8rem",
+        "data-view": e.idx, onclick: () => showText(e.idx) }, "просмотр")),
     ]);
   });
   $("ing-rows").replaceChildren(...(rows.length ? rows
-    : [el("tr", {}, el("td", { colspan: "7", class: "muted", text: "пусто" }))]));
+    : [el("tr", {}, el("td", { colspan: "8", class: "muted", text: "пусто" }))]));
   ingestUpdateCount();
+}
+
+// ── Полный текст документа: просмотр и правка до записи ────────────────
+async function showText(idx) {
+  ingTextIdx = idx;
+  const entry = ingManifest.find((e) => e.idx === idx) || {};
+  $("ing-text-panel").hidden = false;
+  $("ing-text-title").textContent = entry.filename || ("#" + idx);
+  $("ing-text-badge").replaceChildren(
+    entry.problem_chars ? pill("символы: " + entry.problem_chars, "cx") : "");
+  const area = $("ing-text-area");
+  if (idx in ingEdits) {
+    area.value = ingEdits[idx];
+  } else {
+    area.value = "загрузка…";
+    try {
+      const d = await api(`/api/data/ingest/${ingRunId}/text/${idx}`);
+      if (ingTextIdx === idx) area.value = d.text || "";
+    } catch (e) {
+      if (ingTextIdx === idx) area.value = "не удалось загрузить: " + e.message;
+    }
+  }
+  updateTextEditedFlag();
+  $("ing-text-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function onTextEdited() {
+  if (ingTextIdx == null) return;
+  ingEdits[ingTextIdx] = $("ing-text-area").value;
+  updateTextEditedFlag();
+}
+
+function updateTextEditedFlag() {
+  $("ing-text-edited").hidden = !(ingTextIdx != null && ingTextIdx in ingEdits);
+}
+
+function resetText() {
+  if (ingTextIdx == null) return;
+  delete ingEdits[ingTextIdx];
+  showText(ingTextIdx);                              // перечитать исходный из стейджинга
 }
 
 function pill(text, kind) {
@@ -517,7 +567,8 @@ async function ingestCommit() {
   const items = [...$("ing-rows").querySelectorAll("input[data-idx]")].map((cb) => {
     const idx = Number(cb.dataset.idx);
     const ti = $("ing-rows").querySelector(`input[data-title="${idx}"]`);
-    return { idx, include: cb.checked, title: ti ? ti.value : null };
+    return { idx, include: cb.checked, title: ti ? ti.value : null,
+             text: (idx in ingEdits) ? ingEdits[idx] : null };
   });
   $("ing-commit").disabled = true;
   $("ing-commit-msg").textContent = "запись…";

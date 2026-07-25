@@ -295,6 +295,9 @@ class IngestCommitItem(BaseModel):
     idx: int
     include: bool = True
     title: Optional[str] = Field(default=None, description="переопределить заголовок")
+    text: Optional[str] = Field(
+        default=None,
+        description="правленый оператором текст → clean_text (иначе штатная очистка)")
 
 
 class IngestCommitRequest(BaseModel):
