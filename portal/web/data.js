@@ -37,6 +37,8 @@ async function init() {
   $("ing-parse").addEventListener("click", ingestParse);
   $("ing-commit").addEventListener("click", ingestCommit);
   $("ing-select-all").addEventListener("change", ingestToggleAll);
+  $("ing-tab-files").addEventListener("click", () => ingestSetMode("files"));
+  $("ing-tab-dir").addEventListener("click", () => ingestSetMode("dir"));
 
   await Promise.all([loadOverview(), loadRuns()]);
 }
@@ -370,6 +372,16 @@ async function showPublication(id) {
 let ingRunId = null;
 let ingTimer = null;
 let ingManifest = [];
+let ingMode = "files";           // "files" (браузер) | "dir" (каталог на сервере)
+
+function ingestSetMode(mode) {
+  ingMode = mode;
+  $("ing-src-files").hidden = mode !== "files";
+  $("ing-src-dir").hidden = mode !== "dir";
+  $("ing-tab-files").classList.toggle("on", mode === "files");
+  $("ing-tab-dir").classList.toggle("on", mode === "dir");
+  $("ing-msg").textContent = "";
+}
 
 // Гейтинг (§7): загрузка пишет в БД — нужна доступная БД.
 function applyIngestGating(svc) {
@@ -381,25 +393,34 @@ function applyIngestGating(svc) {
 
 async function ingestParse() {
   $("ing-msg").textContent = "";
-  const files = $("ing-files").files;
-  if (!files || !files.length) { $("ing-msg").textContent = "выберите PDF-файлы"; return; }
-  const form = new FormData();
-  let n = 0;
-  for (const f of files) {
-    if (f.name.toLowerCase().endsWith(".pdf")) { form.append("files", f); n++; }
-  }
-  if (!n) { $("ing-msg").textContent = "среди выбранного нет .pdf"; return; }
-  form.append("with_tables", $("ing-tables").checked ? "true" : "false");
-
-  $("ing-parse").disabled = true;
-  $("ing-msg").textContent = `загрузка ${n} файлов…`;
+  const withTables = $("ing-tables").checked;
   try {
-    const resp = await fetch("/api/data/ingest/preview/upload",
-      { method: "POST", body: form });
-    const body = await resp.json();
-    if (!resp.ok) throw new Error(body.detail || resp.statusText);
+    let accepted;
+    if (ingMode === "dir") {
+      const dir = $("ing-dir").value.trim();
+      if (!dir) { $("ing-msg").textContent = "укажите путь к каталогу"; return; }
+      $("ing-parse").disabled = true;
+      accepted = await api("/api/data/ingest/preview/scan",
+        { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dir_path: dir, with_tables: withTables }) });
+    } else {
+      const files = $("ing-files").files;
+      const form = new FormData();
+      let n = 0;
+      for (const f of (files || [])) {
+        if (f.name.toLowerCase().endsWith(".pdf")) { form.append("files", f); n++; }
+      }
+      if (!n) { $("ing-msg").textContent = "выберите PDF-файлы"; return; }
+      form.append("with_tables", withTables ? "true" : "false");
+      $("ing-parse").disabled = true;
+      $("ing-msg").textContent = `загрузка ${n} файлов…`;
+      const resp = await fetch("/api/data/ingest/preview/upload",
+        { method: "POST", body: form });
+      accepted = await resp.json();
+      if (!resp.ok) throw new Error(accepted.detail || resp.statusText);
+    }
     $("ing-msg").textContent = "";
-    watchPreview(body.run_id);
+    watchPreview(accepted.run_id);            // снимет блокировку по завершении
   } catch (e) {
     $("ing-msg").textContent = "не удалось разобрать — " + e.message;
     $("ing-parse").disabled = false;

@@ -44,8 +44,21 @@
         <input type="checkbox" id="ing-tables" checked>
         <span>извлекать таблицы (Markdown)</span></label>
     </div>
-    <div class="row" style="margin-top:.7rem">
+    <div class="tabs" style="margin-top:.6rem">
+      <button type="button" class="chip on" id="ing-tab-files">Файлы</button>
+      <button type="button" class="chip" id="ing-tab-dir">Каталог на сервере</button>
+    </div>
+    <div class="row" id="ing-src-files" style="margin-top:.5rem">
       <input type="file" id="ing-files" accept="application/pdf,.pdf" multiple>
+    </div>
+    <div id="ing-src-dir" hidden style="margin-top:.5rem">
+      <label><span>Путь к каталогу с PDF (в пределах разрешённого корня сервера)</span>
+        <input type="text" id="ing-dir" style="width:32rem"
+               placeholder="например, /app/ingest_incoming/my-set"></label>
+      <p class="muted" id="ing-dir-note">Каталог сканируется рекурсивно; режим
+        доступен, если задан <code>PORTAL_INGEST_ALLOWED_ROOT</code>.</p>
+    </div>
+    <div class="row" style="margin-top:.6rem">
       <button class="primary" id="ing-parse">Разобрать</button>
       <span id="ing-msg" class="notice"></span>
     </div>

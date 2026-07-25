@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import psycopg
@@ -323,6 +324,60 @@ def test_ingest_upload_end_to_end():
         db.close()
     assert pub["title"] == "e2e-загрузка" and pub["source"] == "portal"
     assert pub["content_hash"] and pub["clean_text"]
+
+
+def test_ingest_scan_end_to_end():
+    if _CORPUS_PDF is None:
+        print("SKIP test_ingest_scan_end_to_end: корпус 2026-04_PDF отсутствует")
+        return
+    import shutil
+    from src.config import settings
+
+    # Другие PDF, чем в upload-тесте (тот берёт первый): иначе одинаковый
+    # content_hash → дубль, и порядок тестов ломал бы проверки.
+    pdfs = list(_CORPUS_ROOT.rglob("*.pdf"))[1:3]
+    if len(pdfs) < 2:
+        print("SKIP test_ingest_scan_end_to_end: мало PDF в корпусе")
+        return
+    tmp = tempfile.mkdtemp(prefix="ing_scan_")
+    _CLEANUP["dirs"].append(tmp)
+    for i, p in enumerate(pdfs):
+        shutil.copy(p, Path(tmp) / f"doc{i}.pdf")
+
+    orig_root = settings.ingest_allowed_root
+    settings.ingest_allowed_root = tmp
+    try:
+        with TestClient(app) as client:
+            # Каталог вне разрешённого корня → 400.
+            bad = client.post("/api/data/ingest/preview/scan",
+                              json={"dir_path": "/etc"})
+            assert bad.status_code == 400, bad.text
+
+            resp = client.post("/api/data/ingest/preview/scan",
+                               json={"dir_path": tmp})
+            assert resp.status_code == 202, resp.text
+            run_id = resp.json()["run_id"]
+            _CLEANUP["runs"].append(run_id)
+
+            detail = client.get(f"/api/data/ingest/{run_id}").json()
+            assert detail["ingest"]["status"] == "done", detail["ingest"]
+            manifest = detail["ingest"]["result"]["manifest"]
+            assert len(manifest) == 2 and detail["ingest"]["config"]["mode"] == "scan"
+
+            commit = client.post(f"/api/data/ingest/{run_id}/commit", json={
+                "source": "portal", "tag": "scan-e2e",
+                "items": [{"idx": e["idx"], "include": True}
+                          for e in manifest if e.get("ok")]})
+            assert commit.status_code == 202, commit.text
+
+            after = client.get(f"/api/data/ingest/{run_id}").json()
+            done = [it for it in after["items"] if it["status"] == "done"]
+            assert done, "ни один документ не записан"
+            for it in after["items"]:
+                if it["publication_id"]:
+                    _CLEANUP["pubs"].append(it["publication_id"])
+    finally:
+        settings.ingest_allowed_root = orig_root
 
 
 def _seed_expert_pool(n: int = 12) -> None:
