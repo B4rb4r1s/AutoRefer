@@ -20,6 +20,7 @@ const OVERVIEW_TITLES = {
 async function init() {
   fetch("/health").then((r) => r.json())
     .then((h) => { $("version").textContent = h.version; }).catch(() => {});
+  onServices(applyIngestGating);
   refreshServices();
   setInterval(refreshServices, 10000);
 
@@ -33,6 +34,9 @@ async function init() {
   $("delete-runs").addEventListener("click", deleteRuns);
   $("reload-pubs").addEventListener("click", loadPublications);
   $("delete-pubs").addEventListener("click", deletePublications);
+  $("ing-parse").addEventListener("click", ingestParse);
+  $("ing-commit").addEventListener("click", ingestCommit);
+  $("ing-select-all").addEventListener("change", ingestToggleAll);
 
   await Promise.all([loadOverview(), loadRuns()]);
 }
@@ -360,6 +364,168 @@ async function showPublication(id) {
       text: text }),
   ]));
   card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// ── Загрузка документов в корпус (ingest) ─────────────────────────────
+let ingRunId = null;
+let ingTimer = null;
+let ingManifest = [];
+
+// Гейтинг (§7): загрузка пишет в БД — нужна доступная БД.
+function applyIngestGating(svc) {
+  const up = serviceUp(svc, "db");
+  $("ing-parse").disabled = !up;
+  $("ing-gate").hidden = up;
+  if (!up) $("ing-gate").textContent = "Загрузка недоступна: нет БД.";
+}
+
+async function ingestParse() {
+  $("ing-msg").textContent = "";
+  const files = $("ing-files").files;
+  if (!files || !files.length) { $("ing-msg").textContent = "выберите PDF-файлы"; return; }
+  const form = new FormData();
+  let n = 0;
+  for (const f of files) {
+    if (f.name.toLowerCase().endsWith(".pdf")) { form.append("files", f); n++; }
+  }
+  if (!n) { $("ing-msg").textContent = "среди выбранного нет .pdf"; return; }
+  form.append("with_tables", $("ing-tables").checked ? "true" : "false");
+
+  $("ing-parse").disabled = true;
+  $("ing-msg").textContent = `загрузка ${n} файлов…`;
+  try {
+    const resp = await fetch("/api/data/ingest/preview/upload",
+      { method: "POST", body: form });
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.detail || resp.statusText);
+    $("ing-msg").textContent = "";
+    watchPreview(body.run_id);
+  } catch (e) {
+    $("ing-msg").textContent = "не удалось разобрать — " + e.message;
+    $("ing-parse").disabled = false;
+  }
+}
+
+function watchPreview(runId) {
+  ingRunId = runId;
+  $("ing-preview").hidden = false;
+  $("ing-run-id").textContent = "#" + runId;
+  $("ing-rows").replaceChildren(el("tr", {}, el("td", { colspan: "7", class: "muted",
+    text: "разбор…" })));
+  $("ing-commit").disabled = true;
+
+  const poll = async () => {
+    let d;
+    try { d = await api("/api/data/ingest/" + runId); }
+    catch (e) { $("ing-status").textContent = "ошибка опроса: " + e.message; return; }
+    const run = d.ingest;
+    if (run.status === "done") {
+      $("ing-status").textContent = "готово";
+      renderManifest((run.result || {}).manifest || []);
+      $("ing-parse").disabled = false;
+      return;
+    }
+    if (run.status === "error") {
+      $("ing-status").textContent = "ошибка: " + (run.error || "");
+      $("ing-parse").disabled = false;
+      return;
+    }
+    const p = run.progress || {};
+    $("ing-status").replaceChildren(el("span", { class: "spinner" }),
+      document.createTextNode(` разбор ${p.parsed || 0}/${p.total || "?"}`));
+    ingTimer = setTimeout(poll, 700);
+  };
+  poll();
+}
+
+function renderManifest(manifest) {
+  ingManifest = manifest;
+  const rows = manifest.map((e) => {
+    if (!e.ok) {
+      return el("tr", { style: "opacity:.6" }, [
+        el("td", {}, el("input", { type: "checkbox", disabled: "" })),
+        el("td", { text: e.filename }),
+        el("td", { colspan: "5", class: "notice", text: "ошибка разбора: " + (e.error || "") }),
+      ]);
+    }
+    const dup = e.dup_in_db || e.dup_in_batch;
+    const cb = el("input", { type: "checkbox", "data-idx": e.idx,
+      onchange: ingestUpdateCount });
+    if (!dup) cb.checked = true;                    // дубли по умолчанию сняты
+    const badges = [];
+    if (e.is_scanned) badges.push(pill("скан", "cx"));
+    if (e.dup_in_db) badges.push(pill("дубль в БД", "cl"));
+    if (e.dup_in_batch) badges.push(pill("дубль в партии", "cl"));
+    return el("tr", {}, [
+      el("td", {}, cb),
+      el("td", { title: e.filename, text: (e.filename || "").slice(0, 40) }),
+      el("td", {}, el("input", { type: "text", "data-title": e.idx,
+        value: e.title || "", style: "width:22rem" })),
+      el("td", { text: e.n_pages ?? "—" }),
+      el("td", { text: e.n_chars ?? "—" }),
+      el("td", { text: e.has_tables ? "✓" : "" }),
+      el("td", {}, el("span", { class: "terms" }, badges)),
+    ]);
+  });
+  $("ing-rows").replaceChildren(...(rows.length ? rows
+    : [el("tr", {}, el("td", { colspan: "7", class: "muted", text: "пусто" }))]));
+  ingestUpdateCount();
+}
+
+function pill(text, kind) {
+  return el("span", { class: "pill " + (kind || ""), text });
+}
+
+function ingestToggleAll(ev) {
+  for (const cb of $("ing-rows").querySelectorAll("input[data-idx]")) {
+    cb.checked = ev.target.checked;
+  }
+  ingestUpdateCount();
+}
+
+function ingestUpdateCount() {
+  const checked = $("ing-rows").querySelectorAll("input[data-idx]:checked").length;
+  $("ing-sel-count").textContent = checked;
+  $("ing-commit").disabled = checked === 0;
+}
+
+async function ingestCommit() {
+  const source = $("ing-source").value.trim();
+  if (!source) { $("ing-commit-msg").textContent = "укажите набор (source)"; return; }
+  const items = [...$("ing-rows").querySelectorAll("input[data-idx]")].map((cb) => {
+    const idx = Number(cb.dataset.idx);
+    const ti = $("ing-rows").querySelector(`input[data-title="${idx}"]`);
+    return { idx, include: cb.checked, title: ti ? ti.value : null };
+  });
+  $("ing-commit").disabled = true;
+  $("ing-commit-msg").textContent = "запись…";
+  try {
+    const resp = await api("/api/data/ingest/" + ingRunId + "/commit",
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source, tag: $("ing-tag").value || null, items }) });
+    watchCommit(ingRunId);
+  } catch (e) {
+    $("ing-commit-msg").textContent = "не удалось — " + e.message;
+    $("ing-commit").disabled = false;
+  }
+}
+
+function watchCommit(runId) {
+  const poll = async () => {
+    let d;
+    try { d = await api("/api/data/ingest/" + runId); }
+    catch (e) { $("ing-commit-msg").textContent = "ошибка опроса: " + e.message; return; }
+    const c = (d.ingest.result || {}).commit;
+    if (c) {
+      $("ing-commit-msg").textContent =
+        `записано ${c.committed}, пропущено ${c.skipped}` +
+        (c.failed ? `, ошибок ${c.failed}` : "");
+      loadOverview();                               // счётчики БД обновились
+      return;
+    }
+    ingTimer = setTimeout(poll, 700);
+  };
+  poll();
 }
 
 init();
