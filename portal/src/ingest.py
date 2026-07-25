@@ -85,6 +85,7 @@ def preview_batch(
             n_chars=len(clean),
             has_tables=doc.has_tables,
             is_scanned=doc.is_scanned,
+            problem_chars=doc.problem_chars,
             hash=digest,
             dup_in_batch=digest in seen_hashes,
             preview=clean[:400],

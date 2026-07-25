@@ -475,6 +475,7 @@ function renderManifest(manifest) {
     if (!dup) cb.checked = true;                    // дубли по умолчанию сняты
     const badges = [];
     if (e.is_scanned) badges.push(pill("скан", "cx"));
+    if (e.problem_chars) badges.push(pill("символы: " + e.problem_chars, "cx"));
     if (e.dup_in_db) badges.push(pill("дубль в БД", "cl"));
     if (e.dup_in_batch) badges.push(pill("дубль в партии", "cl"));
     return el("tr", {}, [

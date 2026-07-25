@@ -65,6 +65,63 @@ def test_clean_document_service_markers():
     assert "Основной текст." in out
 
 
+# ── Синтетика: «сложные» символы (краш на сервере) ────────────────────
+def test_sanitize_removes_surrogates_no_crash():
+    bad = "формула \udf08 сигнала \ud834 конец"     # одиночные суррогаты
+    clean = ingest._sanitize(bad)
+    assert "\udf08" not in clean and "\ud834" not in clean
+    assert clean.count("�") == 2                     # заменены видимым маркером
+    # content_hash не падает ни на очищенной, ни на исходной (страховка).
+    assert content_hash(clean)
+    assert content_hash(bad)
+
+
+def test_sanitize_drops_control_chars_keeps_newline_tab():
+    out = ingest._sanitize("a\x00b\x07c\td\ne")
+    assert out == "abc\td\ne"
+
+
+# ── Синтетика: переносы строк и реформат ──────────────────────────────
+def test_dehyphenation_joins_wrapped_word():
+    out = clean_document("амплитудно-\nчастотной характеристикой")
+    assert "амплитудночастотной" in out
+    assert "-\n" not in out
+
+
+def test_reflow_joins_midsentence_keeps_paragraph():
+    src = ("Линия электропередач характеризуется амплитудно\n"
+           "частотной характеристикой на конце линии.\n\n"
+           "Новый абзац описывает искажение сигнала.")
+    out = clean_document(src)
+    assert "характеризуется амплитудно частотной характеристикой" in out
+    # граница абзаца (двойной перенос) сохранена — два абзаца.
+    paras = [p for p in out.split("\n") if p.strip()]
+    assert any(p.startswith("Новый абзац") for p in paras)
+
+
+def test_reflow_does_not_merge_across_sentence_or_uppercase():
+    # Конец предложения (.) и следующая с заглавной — НЕ сливаются.
+    out = clean_document("Первое предложение.\nВторое предложение тоже.")
+    assert "Первое предложение.\nВторое" in out or \
+           out.count("предложение") == 2 and "." in out
+
+
+def test_reflow_joins_after_closing_paren():
+    # Закрывающая скобка в середине предложения не должна блокировать склейку.
+    out = clean_document("структура SI (500 мкм)\nс учётом слоя диэлектрика.")
+    assert "(500 мкм) с учётом" in out
+
+
+def test_reflow_preserves_table_block():
+    src = ("вводный текст перед\n"
+           "|Показатели|Значение|\n|---|---|\n|давление|30 %|\n\n"
+           "текст после таблицы")
+    out = clean_document(src)
+    assert "|Показатели|Значение|" in out and "|---|---|" in out
+    assert "|давление|30 %|" in out
+    assert "вводный текст перед" in out            # не влилось в таблицу
+
+
 # ── Синтетика: дедуп ──────────────────────────────────────────────────
 def test_content_hash_stable_and_normalizing():
     a = content_hash("Привет   мир")

@@ -37,7 +37,14 @@ except ImportError:  # pragma: no cover - подстраховка при нес
 # Короче — считаем PDF сканом/битым (как в load_2026_04.py). Без OCR в v1.
 MIN_TEXT_LEN = 200
 
-_NUL_RE = re.compile(r"\x00")
+# Одиночные суррогаты (\ud800–\udfff) PyMuPDF извлекает из PDF со сложными
+# шрифтами (греческие/математические/физические символы): их НЕЛЬЗЯ ни
+# закодировать в UTF-8, ни хранить в PostgreSQL. Заменяем на U+FFFD (�) —
+# storable и видимый маркер проблемного места. C0-контролы (кроме \t\n\r) —
+# убираем. См. content_hash / запись в БД.
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_REPLACEMENT = "�"
 
 
 @dataclass
@@ -49,6 +56,7 @@ class ParsedDoc:
     n_chars: int
     has_tables: bool
     is_scanned: bool                # текст короче MIN_TEXT_LEN — вероятно, скан
+    problem_chars: int = 0          # число нераспознанных символов (�) — маркер артефактов
     source_path: Optional[str] = None
     warnings: list = field(default_factory=list)
 
@@ -57,9 +65,18 @@ class ParsedDoc:
 # Извлечение текста
 # ────────────────────────────────────────────────────────────────────────
 
-def _strip_nul(s: Optional[str]) -> str:
-    """PostgreSQL не хранит NUL-байты в TEXT — убираем их."""
-    return _NUL_RE.sub("", s or "")
+def _sanitize(s: Optional[str]) -> str:
+    """Сделать текст пригодным для UTF-8 и PostgreSQL.
+
+    Одиночные суррогаты → U+FFFD (иначе `.encode('utf-8')` и запись в БД падают);
+    прочие управляющие C0-символы (кроме \\t \\n \\r) — убираем. Возвращает
+    очищенную строку; счётчик проблемных символов считает вызывающий по числу
+    U+FFFD (``str.count``).
+    """
+    if not s:
+        return ""
+    s = _SURROGATE_RE.sub(_REPLACEMENT, s)
+    return _CTRL_RE.sub("", s)
 
 
 def _open(src: Union[str, Path, bytes, bytearray]) -> fitz.Document:
@@ -246,12 +263,16 @@ def extract_document(
         doc.close()
 
     page_texts = _strip_running_headers(page_texts)
-    raw = _strip_nul("\n".join(page_texts)).strip()
+    raw = _sanitize("\n".join(page_texts)).strip()
 
     title = _guess_title(meta_title, layout_title, raw, filename)
     is_scanned = len(raw) < MIN_TEXT_LEN
     if is_scanned:
         warnings.append(f"текст короче {MIN_TEXT_LEN} символов — возможно скан")
+    problem_chars = raw.count(_REPLACEMENT)
+    if problem_chars:
+        warnings.append(f"нераспознанных символов: {problem_chars} "
+                        "(сложные шрифты — проверьте текст перед записью)")
 
     return ParsedDoc(
         text=raw,
@@ -260,6 +281,7 @@ def extract_document(
         n_chars=len(raw),
         has_tables=any_table,
         is_scanned=is_scanned,
+        problem_chars=problem_chars,
         source_path=path_str,
         warnings=warnings,
     )
@@ -306,16 +328,65 @@ def strip_references(text: str) -> str:
     return text[: tail[-1].start()].rstrip()
 
 
-def clean_document(text: str, *, remove_references: bool = True) -> str:
-    """Очистить извлечённый текст: колонтитулы-номера, ссылки, базовая чистка.
+# Перенос слова по дефису на конце строки (soft-wrap): буква + дефис/мягкий
+# перенос + \n + СТРОЧНАЯ буква → склейка без дефиса. Верстальный перенос
+# снимается; редкий компаундный дефис на конце строки — приемлемая потеря.
+_DEHYPHEN_RE = re.compile(r"([А-Яа-яЁёA-Za-z])[-­]\n[ \t]*([а-яёa-z])")
+# Ограничители склейки — знаки конца предложения / ввода списка. Скобки и
+# кавычки НЕ включаем: они закрываются в середине предложения (напр.
+# «SI (500 мкм) с учётом …»), иначе перенос после них не сольётся.
+_SENT_END = ".!?:…"
+_STARTS_LOWER = re.compile(r"[а-яёa-z]")
 
-    Порядок: снять строки-номера страниц → (опц.) отрезать список литературы →
-    ``TextCleaner`` (BOM, служебные маркеры УДК/DOI/ISSN, схлопывание пробелов).
-    Инлайн-таблицы (Markdown) сохраняются.
+
+def _dehyphenate(text: str) -> str:
+    return _DEHYPHEN_RE.sub(r"\1\2", text)
+
+
+def _should_join(prev: str, cur: str) -> bool:
+    """Строку ``cur`` присоединить к ``prev`` пробелом (продолжение предложения)?
+
+    Только для прозаических строк: prev не кончается знаком конца предложения,
+    cur начинается со строчной буквы. Блоки markdown-таблиц (`|…`) не трогаем.
+    """
+    p, c = prev.strip(), cur.strip()
+    if not p or not c:
+        return False
+    if p[0] == "|" or c[0] == "|":
+        return False
+    if p[-1] in _SENT_END:
+        return False
+    return bool(_STARTS_LOWER.match(c))
+
+
+def _reflow(text: str) -> str:
+    """Слить одиночные переводы строк внутри предложения в пробел.
+
+    Абзацы (пустые строки) и таблицы сохраняются — см. ``_should_join``.
+    """
+    out: list[str] = []
+    for line in text.split("\n"):
+        line = line.rstrip()
+        if out and _should_join(out[-1], line):
+            out[-1] = out[-1].rstrip() + " " + line.lstrip()
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def clean_document(text: str, *, remove_references: bool = True) -> str:
+    """Очистить извлечённый текст: переносы, колонтитулы, ссылки, базовая чистка.
+
+    Порядок: номера страниц → снятие переносов по дефису → мягкий реформат
+    (построчную разбивку PDF сливаем в связный текст, абзацы и таблицы храним) →
+    (опц.) отрезать список литературы → ``TextCleaner`` (BOM, УДК/DOI/ISSN,
+    схлопывание пробелов). Инлайн-таблицы (Markdown) сохраняются.
     """
     if not text:
         return ""
     text = _PAGENUM_RE.sub("", text)
+    text = _dehyphenate(text)
+    text = _reflow(text)
     if remove_references:
         text = strip_references(text)
     return TextCleaner().clean(text)
@@ -326,9 +397,13 @@ def clean_document(text: str, *, remove_references: bool = True) -> str:
 # ────────────────────────────────────────────────────────────────────────
 
 def content_hash(text: str) -> str:
-    """Стабильный хэш содержимого (нормализованные пробелы, регистр) для дедупа."""
+    """Стабильный хэш содержимого (нормализованные пробелы, регистр) для дедупа.
+
+    ``errors='ignore'`` — страховка: даже если в текст просочился одиночный
+    суррогат (в обход ``_sanitize``), хэш не упадёт (см. краш на сервере).
+    """
     norm = re.sub(r"\s+", " ", text or "").strip().lower()
-    return hashlib.sha1(norm.encode("utf-8")).hexdigest()
+    return hashlib.sha1(norm.encode("utf-8", "ignore")).hexdigest()
 
 
 # ────────────────────────────────────────────────────────────────────────
