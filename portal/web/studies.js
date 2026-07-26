@@ -89,7 +89,9 @@ async function loadModelBackendPairs() {
     const q = b ? "?backend=" + encodeURIComponent(b) : "";
     try {
       const d = await api("/api/kgs/models" + q);
-      const ids = (d.models || []).map((m) => m.id);
+      // По алфавиту внутри группы (без учёта регистра, версии — по числам).
+      const ids = (d.models || []).map((m) => m.id)
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
       if (ids.length) groups.push({ backend: b || (d.default_backend || ""), ids });
     } catch (e) { /* бэкенд недоступен — пропускаем группу */ }
   }
