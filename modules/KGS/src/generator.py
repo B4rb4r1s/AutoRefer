@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Optional, Protocol
 
 import httpx
@@ -53,6 +54,20 @@ DEFAULT_OPENROUTER_MODELS = [
 
 # Диапазон кириллицы (проверка целевого языка ru).
 _CYRILLIC = (0x0400, 0x04FF)
+
+# Блоки рассуждения reasoning-моделей, попадающие ИНЛАЙН в текст ответа
+# (некоторые модели/версии оборачивают размышление в <think>…</think> прямо в
+# content). Их надо вырезать, иначе в реферат уходит рассуждение, а при обрыве
+# по длине (незакрытый тег) — обрезок рассуждения без ответа.
+_THINK_BLOCK = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.S | re.I)
+_THINK_OPEN = re.compile(r"<think(?:ing)?>.*$", re.S | re.I)
+
+
+def _strip_think(text: str) -> str:
+    """Убрать инлайн-блоки размышления из текста ответа (см. выше)."""
+    text = _THINK_BLOCK.sub("", text or "")
+    text = _THINK_OPEN.sub("", text)          # незакрытый блок (обрыв по длине)
+    return text.strip()
 
 
 class GenerationError(RuntimeError):
@@ -121,6 +136,15 @@ class _RetryingGenerator:
         self.min_chars = settings.gen_min_chars
         self.lang = settings.gen_lang
         self.lang_min_ratio = settings.gen_lang_min_ratio
+        # Режим размышления (reasoning) по умолчанию; перекрывается на запрос
+        # через decoding["think"] (ось исследования). Для реферирования обычно
+        # выключено — иначе ответ уходит в отдельный канал/бюджет размышления.
+        self.enable_thinking = settings.enable_thinking
+
+    def _effective_think(self, decoding: dict) -> bool:
+        """Итоговое решение о размышлении: запрос перекрывает дефолт конфига."""
+        v = decoding.get("think")
+        return self.enable_thinking if v is None else bool(v)
 
     def _resolve_length(self, decoding: dict) -> tuple[int, int]:
         """Лимиты токенов (max_new, min_new) из θ.target_words (бриф §3)."""
@@ -239,24 +263,32 @@ class TransformersGenerator(_RetryingGenerator):
             kwargs["max_time"] = float(self.timeout_s)
         return kwargs
 
+    def _build_prompt(self, tok, messages: List[Dict[str, str]], decoding: dict) -> str:
+        """Применить чат-шаблон; для reasoning-моделей (Qwen3 и т.п.) прокинуть
+        enable_thinking. Не все шаблоны принимают этот аргумент — тогда без него."""
+        if not getattr(tok, "chat_template", None):
+            return "\n\n".join(m["content"] for m in messages)
+        base = {"tokenize": False, "add_generation_prompt": True}
+        try:
+            return tok.apply_chat_template(
+                messages, enable_thinking=self._effective_think(decoding), **base)
+        except TypeError:                      # шаблон без параметра размышления
+            return tok.apply_chat_template(messages, **base)
+
     def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
         import torch  # noqa: PLC0415
 
         self._ensure_loaded()
         tok, model = self._tokenizer, self._model
-        if getattr(tok, "chat_template", None):
-            prompt = tok.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True,
-            )
-        else:
-            prompt = "\n\n".join(m["content"] for m in messages)
+        prompt = self._build_prompt(tok, messages, decoding)
         inputs = tok(
             prompt, return_tensors="pt", truncation=True, max_length=self.max_seq_len,
         ).to(model.device)
         with torch.no_grad():
             out = model.generate(**inputs, **self._gen_kwargs(decoding))
         new_tokens = out[0][inputs["input_ids"].shape[1]:]
-        return tok.decode(new_tokens, skip_special_tokens=True).strip()
+        # Снимаем инлайн-<think> (локальные reasoning-модели могут его оставить).
+        return _strip_think(tok.decode(new_tokens, skip_special_tokens=True))
 
 
 class OllamaGenerator(_RetryingGenerator):
@@ -294,27 +326,52 @@ class OllamaGenerator(_RetryingGenerator):
             opts["seed"] = int(self.seed)
         return opts
 
+    def _post_chat(self, payload: dict) -> dict:
+        """POST /api/chat с фолбэком: модель без поддержки размышления может
+        ответить 400 на флаг `think` — тогда повторяем запрос без него."""
+        resp = httpx.post(f"{self.url}/api/chat", json=payload, timeout=self.timeout_s)
+        if (resp.status_code == 400 and "think" in payload
+                and "think" in resp.text.lower()):
+            payload = {k: v for k, v in payload.items() if k != "think"}
+            resp = httpx.post(f"{self.url}/api/chat", json=payload, timeout=self.timeout_s)
+        if resp.status_code != 200:
+            raise GenerationError(
+                f"Ollama /api/chat вернул {resp.status_code}: {resp.text[:200]}"
+            )
+        return resp.json()
+
     @staticmethod
-    def _parse_chat(data: dict) -> str:
-        try:
-            return data["message"]["content"].strip()
-        except (KeyError, TypeError) as exc:
-            raise GenerationError(f"Неожиданный ответ Ollama /api/chat: {data!r}") from exc
+    def _extract(data: dict) -> str:
+        """Финальный ответ из /api/chat.
+
+        Читаем `message.content` (сняв инлайн-<think>). Если пусто — это, как
+        правило, reasoning-модель: ответ ушёл в отдельный канал `thinking` либо
+        бюджет `num_predict` исчерпан на размышлении (`done_reason=length`).
+        Сообщаем причину — иначе диагностировать «пустой фрагмент» невозможно.
+        """
+        if not isinstance(data, dict) or "message" not in data:
+            raise GenerationError(f"Неожиданный ответ Ollama /api/chat: {data!r}")
+        content = _strip_think((data["message"] or {}).get("content") or "")
+        if content:
+            return content
+        done = data.get("done_reason")
+        thinking = ((data["message"] or {}).get("thinking") or "").strip()
+        hint = ("ответ ушёл в размышление (thinking) без финального content"
+                if thinking else "модель вернула пустой content")
+        raise GenerationError(
+            f"Ollama: пустой ответ — {hint}; done_reason={done!r}. "
+            f"Отключите размышление (think=false) или увеличьте num_predict.")
 
     def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
         payload = {
             "model": self.id,
             "messages": messages,
             "stream": False,
+            "think": self._effective_think(decoding),   # reasoning вкл/выкл
             "options": self._options(decoding),
             "keep_alive": self.keep_alive,
         }
-        resp = httpx.post(f"{self.url}/api/chat", json=payload, timeout=self.timeout_s)
-        if resp.status_code != 200:
-            raise GenerationError(
-                f"Ollama /api/chat вернул {resp.status_code}: {resp.text[:200]}"
-            )
-        return self._parse_chat(resp.json())
+        return self._extract(self._post_chat(payload))
 
 
 class OpenAICompatGenerator(_RetryingGenerator):
@@ -374,25 +431,52 @@ class OpenAICompatGenerator(_RetryingGenerator):
         seed = decoding.get("seed")
         if seed is not None:
             body["seed"] = int(seed)    # детерминизм — если провайдер поддерживает
+        # Управление размышлением (OpenRouter: reasoning.enabled). Для провайдера
+        # без поддержки поле снимается по 400 (_raw_generate).
+        body["reasoning"] = {"enabled": self._effective_think(decoding)}
         return body
 
     @staticmethod
-    def _parse(data: dict) -> str:
+    def _extract(data: dict) -> str:
+        """Финальный content из ответа OpenAI-совместимого API.
+
+        Сняв инлайн-<think>; при пустом content — часто reasoning-модель кладёт
+        рассуждение в отдельное поле `reasoning`, а `content` оставляет пустым
+        (или обрыв по `finish_reason=length`). Сообщаем причину."""
         try:
-            return data["choices"][0]["message"]["content"].strip()
+            choice = data["choices"][0]
+            msg = choice["message"]
         except (KeyError, IndexError, TypeError) as exc:
             raise GenerationError(
                 f"Неожиданный ответ OpenAI-совместимого API: {str(data)[:200]}"
             ) from exc
+        content = _strip_think(msg.get("content") or "")
+        if content:
+            return content
+        finish = choice.get("finish_reason")
+        reasoning = (msg.get("reasoning") or "").strip()
+        hint = ("ответ ушёл в reasoning без финального content"
+                if reasoning else "провайдер вернул пустой content")
+        raise GenerationError(
+            f"OpenAI-совместимый API: пустой ответ — {hint}; "
+            f"finish_reason={finish!r}. Отключите размышление или увеличьте max_tokens.")
 
     def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
+        body = self._body(messages, decoding)
         resp = httpx.post(
-            f"{self.url}/chat/completions", json=self._body(messages, decoding),
+            f"{self.url}/chat/completions", json=body,
             headers=self._headers(), timeout=self.timeout_s)
+        # Провайдер без reasoning-контроля может ответить 400 — снимаем поле.
+        if (resp.status_code == 400 and "reasoning" in body
+                and "reasoning" in resp.text.lower()):
+            body = {k: v for k, v in body.items() if k != "reasoning"}
+            resp = httpx.post(
+                f"{self.url}/chat/completions", json=body,
+                headers=self._headers(), timeout=self.timeout_s)
         if resp.status_code != 200:
             raise GenerationError(
                 f"OpenAI-совместимый API вернул {resp.status_code}: {resp.text[:200]}")
-        return self._parse(resp.json())
+        return self._extract(resp.json())
 
 
 _BACKENDS = ("dummy", "transformers", "ollama", "openrouter")

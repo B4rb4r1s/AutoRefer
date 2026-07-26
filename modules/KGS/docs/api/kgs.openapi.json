@@ -482,6 +482,17 @@
             ],
             "title": "Backend"
           },
+          "think": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Think"
+          },
           "publication_id": {
             "anyOf": [
               {
@@ -825,6 +836,17 @@
               }
             ],
             "title": "Backend"
+          },
+          "think": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Think"
           },
           "publication_id": {
             "anyOf": [

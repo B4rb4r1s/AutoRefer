@@ -167,16 +167,40 @@ def test_ollama_options_mapping():
     assert "min_new_tokens" not in opts and "num_beams" not in opts
 
 
-def test_ollama_parse_chat():
-    assert OllamaGenerator._parse_chat(
+def test_ollama_extract():
+    assert OllamaGenerator._extract(
         {"message": {"role": "assistant", "content": "  реферат  "}}
     ) == "реферат"
+    # Инлайн-<think> вырезается, остаётся финальный ответ.
+    assert OllamaGenerator._extract(
+        {"message": {"content": "<think>рассуждаю…</think>Итоговый реферат."}}
+    ) == "Итоговый реферат."
+    # Кривой ответ → GenerationError.
     try:
-        OllamaGenerator._parse_chat({"unexpected": True})
+        OllamaGenerator._extract({"unexpected": True})
     except GenerationError:
         pass
     else:
         raise AssertionError("ожидался GenerationError на кривом ответе Ollama")
+    # Пустой content у reasoning-модели → информативная ошибка (thinking/done_reason).
+    try:
+        OllamaGenerator._extract(
+            {"message": {"content": "", "thinking": "долгое рассуждение"},
+             "done_reason": "length"})
+    except GenerationError as exc:
+        assert "размышление" in str(exc) and "length" in str(exc)
+    else:
+        raise AssertionError("ожидался GenerationError на пустом content")
+
+
+def test_effective_think_override():
+    g = OllamaGenerator(_settings_with(KGS_ENABLE_THINKING="false"), "m")
+    assert g._effective_think({}) is False              # дефолт конфига
+    assert g._effective_think({"think": None}) is False  # None → дефолт
+    assert g._effective_think({"think": True}) is True    # запрос перекрывает
+    g2 = OllamaGenerator(_settings_with(KGS_ENABLE_THINKING="true"), "m")
+    assert g2._effective_think({}) is True
+    assert g2._effective_think({"think": False}) is False
 
 
 def test_ollama_inherits_retry():

@@ -87,6 +87,9 @@ class SummarizeRequest(BaseModel):
     theta: Optional[Theta] = None                    # θ (None → θ0 из конфига)
     model: Optional[str] = None                      # какую загруженную модель
     backend: Optional[Backend] = None                # бэкенд (None → дефолт сервиса)
+    # Размышление (reasoning) модели: None → дефолт конфига (enable_thinking),
+    # True/False — перекрыть на запрос. Параметр генерации, НЕ часть θ.
+    think: Optional[bool] = None
     publication_id: Optional[int] = None             # для записи реферата в БД
 
 
@@ -125,6 +128,8 @@ class IterateRequest(BaseModel):
     t_max: Optional[int] = Field(default=None, ge=1)  # None → из конфига (5)
     model: Optional[str] = None                      # какую загруженную модель
     backend: Optional[Backend] = None                # бэкенд (None → дефолт сервиса)
+    # Размышление (reasoning): None → дефолт конфига; True/False — на запрос.
+    think: Optional[bool] = None
     publication_id: Optional[int] = None
 
 

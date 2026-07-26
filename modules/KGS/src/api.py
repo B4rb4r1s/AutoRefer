@@ -205,6 +205,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         keywords=list(req.keywords),
         model_id=req.model,
         backend=req.backend,
+        think=req.think,
         publication_id=req.publication_id,
     )
     generator = _gen_service.ensure(req.model, req.backend)

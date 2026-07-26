@@ -37,6 +37,7 @@ class ResolvedRun:
     keywords: List[str] = field(default_factory=list)
     model_id: Optional[str] = None
     backend: Optional[str] = None    # бэкенд генерации (None → дефолт сервиса)
+    think: Optional[bool] = None     # размышление (reasoning); None → дефолт конфига
     publication_id: Optional[int] = None
     mode: Optional[str] = None       # для отчёта resolved (если запуск по пресету)
 
@@ -125,6 +126,7 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         keywords=list(request.keywords),
         model_id=request.model,
         backend=request.backend,
+        think=request.think,
         publication_id=request.publication_id,
         mode=request.mode,
     )

@@ -49,10 +49,14 @@ def _describe_action(old: Theta, new: Theta, diag_class: str) -> str:
     return ", ".join(parts)
 
 
-def _decoding_for(theta: Theta) -> dict:
-    """Параметры декодирования: базовые из конфига + τ и целевая длина из θ."""
+def _decoding_for(theta: Theta, think: bool | None = None) -> dict:
+    """Параметры декодирования: базовые из конфига + τ и целевая длина из θ.
+
+    ``think`` (reasoning вкл/выкл) — параметр генерации на запрос (не часть θ);
+    None → генератор возьмёт дефолт конфига (enable_thinking)."""
     dec = settings.decoding_params(theta.temperature)
     dec["target_words"] = theta.target_words or default_length_for(theta.instruction)
+    dec["think"] = think
     return dec
 
 
@@ -82,7 +86,7 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         else:
             messages = build_prompt(theta, run.original_text, keywords)
         _t = perf_counter()
-        summary = generator.generate(messages, _decoding_for(theta))
+        summary = generator.generate(messages, _decoding_for(theta, run.think))
         gen_s = perf_counter() - _t
 
         # 2. Диагностика в TSM (единственный источник метрики).
@@ -155,6 +159,7 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             "theta0": run.theta0.model_dump(),
             "model": getattr(generator, "id", None),
             "backend": getattr(generator, "backend", None),
+            "think": run.think,
             "q_early_stop": settings.q_early_stop,
         },
         model=getattr(generator, "id", "unknown"),
