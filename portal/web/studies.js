@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const RUNNING = new Set(["pending", "running"]);
 const SUMMARY_COLS = [
   ["backend", "Бэкенд"],
-  ["model", "Модель"], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
+  ["model", "Модель"], ["think", "Размышл."], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
   ["share_c1", "доля c1"], ["mean_z_lex", "z̄ lex"], ["mean_z_sem", "z̄ sem"],
   ["mean_z_comp", "z̄ comp"], ["mean_iterations", "итер.̄"],
   ["share_early_stop", "ранний стоп"],
@@ -33,7 +33,7 @@ async function init() {
   document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods").forEach(
     (b) => b.addEventListener("change", updateGridSize));
   for (const id of ["base-backend", "ax-use_keywords", "ax-use_feedback", "ax-revise",
-    "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
+    "ax-think", "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
     "ax-target_words"]) {
     $(id).addEventListener("input", updateGridSize);
     $(id).addEventListener("change", updateGridSize);
@@ -142,6 +142,11 @@ function collectModeBase() {
   // (иначе уровень оси перекрывает и бэкенд, и модель).
   const backend = $("base-backend") && $("base-backend").value;
   if (backend) base.backend = backend;
+  // Размышление: наследовать ("") / vary → не трогаем (null или ось); off/on —
+  // фиксируем в базе.
+  const think = $("ax-think").value;
+  if (think === "off") base.think = false;
+  else if (think === "on") base.think = true;
   return base;   // off/vary → false; при vary значение перекрывается осью
 }
 
@@ -167,6 +172,7 @@ function collectDesign() {
   if (temp.length) design.temperature = temp;
   const s = csvNums("ax-target_words", (x) => parseInt(x, 10)).filter((n) => !isNaN(n));
   if (s.length) design.target_words = s;
+  if ($("ax-think").value === "vary") design.think = [false, true];
   return design;
 }
 

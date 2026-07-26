@@ -167,6 +167,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             t_max=cfg.t_max,
             model=cfg.model,
             backend=cfg.backend,
+            think=cfg.think,
             publication_id=publication_id,
         )
         timings["generate_s"] = round(perf_counter() - started, 3)
@@ -194,6 +195,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
         theta=theta_payload,
         model=cfg.model,
         backend=cfg.backend,
+        think=cfg.think,
         publication_id=publication_id,
     )
     timings["generate_s"] = round(perf_counter() - started, 3)

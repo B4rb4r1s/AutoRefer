@@ -73,6 +73,11 @@ class RunConfig(BaseModel):
         description="бэкенд KGS: transformers | ollama | openrouter (облако) | dummy")
     theta0: Optional[Theta0] = None
     t_max: Optional[int] = Field(default=None, ge=1, description="бюджет итераций T_max (итерационный режим)")
+    # Размышление (reasoning) модели: None → дефолт KGS; False — отключить
+    # (обычно для реферирования); True — включить. Параметр генерации, ось §9.
+    think: Optional[bool] = Field(
+        default=None,
+        description="размышление reasoning-модели: null — по умолчанию KGS, false/true — задать")
 
     # Источник терминов (KWE) — используется при use_keywords=True.
     terms: TermsSource = Field(default_factory=TermsSource)
@@ -136,6 +141,7 @@ class FactorialDesign(BaseModel):
     # (модель принадлежит своему бэкенду). Основной способ сравнить локальные
     # и облачные технологии, в т.ч. одну модель через разные бэкенды.
     model_backend: Optional[List[str]] = None
+    think: Optional[List[Optional[bool]]] = None
     profile_id: Optional[List[str]] = None
     terms_method: Optional[List[str]] = None
     t_max: Optional[List[int]] = None

@@ -260,6 +260,11 @@ function strOrNull(id) {
   const v = $(id).value.trim();
   return v === "" ? null : v;
 }
+// Тристейт-селект ("" | "false" | "true") → null | false | true.
+function triBool(id) {
+  const v = $(id).value;
+  return v === "" ? null : v === "true";
+}
 
 function collectTheta0() {
   const theta = {
@@ -293,6 +298,7 @@ function collectConfig() {
     preset: [...$("presets").children].find((b) => b.classList.contains("on"))?.textContent || null,
     model: strOrNull("model"),
     backend: strOrNull("backend"),
+    think: triBool("think"),          // "" → null (дефолт KGS), false, true
     theta0: collectTheta0(),
     t_max: $("use_feedback").checked ? numOrNull("t_max") : null,
     terms: { method: $("method").value || "dep_tree",

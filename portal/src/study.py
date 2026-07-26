@@ -38,7 +38,9 @@ logger = logging.getLogger("portal.study")
 # Оси перебора (бриф §9). Ключ — имя оси, значение — куда уровень ложится в
 # RunConfig. Уровни задаёт оператор; ось без уровней в переборе не участвует.
 FLAG_AXES = ("use_keywords", "use_feedback", "revise")
-FIELD_AXES = ("model", "backend", "t_max", "profile_id")
+# think — размышление reasoning-модели (уровни false/true/None); ось генерации,
+# отдельная от режима, чтобы измерить её влияние на Q (не часть канонического θ).
+FIELD_AXES = ("model", "backend", "t_max", "profile_id", "think")
 THETA_AXES = ("instruction", "fmt", "k", "temperature", "target_words")
 # Ось ПАР «бэкенд · модель» (уровень — строка "backend|model"). Нужна потому,
 # что независимые оси model × backend дают невалидные комбинации (локальный
@@ -299,7 +301,9 @@ def study_summary(db, study_id: int) -> dict:
         r = item.get("result") or {}
         model = cfg.get("model") or r.get("model") or "—"
         backend = cfg.get("backend") or r.get("backend") or "—"
-        key = (backend, model, mode_label(cfg))
+        # think входит в ключ намеренно: цель оси — сравнить reasoning вкл/выкл.
+        think = _think_label(cfg.get("think"))
+        key = (backend, model, think, mode_label(cfg))
         g = groups.setdefault(key, {
             "q": [], "iters": [], "early": 0, "n": 0,
             "classes": {}, "z": {"lex": [], "sem": [], "comp": []}})
@@ -319,10 +323,10 @@ def study_summary(db, study_id: int) -> dict:
                 g["z"][axis].append(z[axis])
 
     rows = []
-    for (backend, model, mode), g in sorted(groups.items()):
+    for (backend, model, think, mode), g in sorted(groups.items()):
         n = g["n"]
         rows.append({
-            "backend": backend, "model": model, "mode": mode, "n": n,
+            "backend": backend, "model": model, "think": think, "mode": mode, "n": n,
             "mean_q": _mean(g["q"]),
             "share_c1": round(g["classes"].get("c1", 0) / n, 4) if n else None,
             "mean_z_lex": _mean(g["z"]["lex"]),
@@ -339,6 +343,13 @@ def study_summary(db, study_id: int) -> dict:
         "items_done": items_done,
         "rows": rows,
     }
+
+
+def _think_label(value) -> str:
+    """Метка оси размышления для сводки: вкл / выкл / — (по умолчанию KGS)."""
+    if value is None:
+        return "—"
+    return "вкл" if value else "выкл"
 
 
 def _mean(xs) -> float | None:

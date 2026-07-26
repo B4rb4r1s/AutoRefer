@@ -3,7 +3,7 @@
   "info": {
     "title": "AutoRefer Portal",
     "description": "Оркестратор и главное приложение AutoRefer: сквозной сценарий текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; эксперименты над выборкой корпуса; управление калибровкой TSM. Portal не считает метрики и не грузит модели.",
-    "version": "0.8.0-data"
+    "version": "0.9.0-ingest"
   },
   "paths": {
     "/health": {
@@ -1044,6 +1044,1044 @@
         }
       }
     },
+    "/api/data/ingest/preview/upload": {
+      "post": {
+        "tags": [
+          "ingest"
+        ],
+        "summary": "Предпросмотр загрузки: разобрать присланные PDF (в БД не пишет)",
+        "description": "Принять PDF, сохранить в стейджинг и разобрать в фоне (предпросмотр).",
+        "operationId": "ingest_preview_upload_api_data_ingest_preview_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_ingest_preview_upload_api_data_ingest_preview_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/ingest/preview/scan": {
+      "post": {
+        "tags": [
+          "ingest"
+        ],
+        "summary": "Предпросмотр загрузки: разобрать PDF из каталога на сервере",
+        "description": "Разобрать PDF из каталога на сервере (в пределах разрешённого корня).",
+        "operationId": "ingest_preview_scan_api_data_ingest_preview_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/ingest/{run_id}": {
+      "get": {
+        "tags": [
+          "ingest"
+        ],
+        "summary": "Партия загрузки: манифест разбора + записанные документы",
+        "operationId": "get_ingest_api_data_ingest__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/ingest/{run_id}/text/{idx}": {
+      "get": {
+        "tags": [
+          "ingest"
+        ],
+        "summary": "Полный очищенный текст документа партии (для предпросмотра/правки)",
+        "description": "Текст одного разобранного документа из стейджинга — как ляжет в clean_text.",
+        "operationId": "ingest_item_text_api_data_ingest__run_id__text__idx__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "idx",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Idx"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/ingest/{run_id}/commit": {
+      "post": {
+        "tags": [
+          "ingest"
+        ],
+        "summary": "Подтвердить загрузку выбранных документов в корпус",
+        "description": "Записать выбранные документы партии в корпус (дедуп по content_hash).",
+        "operationId": "commit_ingest_api_data_ingest__run_id__commit_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestCommitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/preview": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Предпросмотр объёма выборки без записи в БД",
+        "description": "Сколько позиций даст текущий дизайн и хватит ли материала в корпусе.",
+        "operationId": "preview_expert_sample_api_expert_studies_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertStudyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Создать исследование: отобрать выборку и завести экспертов",
+        "description": "Отбор детерминирован seed: тот же дизайн даёт ту же выборку.\n\nКаждое исследование независимо — своя случайная выборка, свои параметры и\nсвоя группа экспертов (можно провести пилот, затем основной опрос).",
+        "operationId": "create_expert_study_api_expert_studies_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertStudyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertStudyDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Список экспертных исследований",
+        "operationId": "list_expert_studies_api_expert_studies_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}": {
+      "get": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Исследование: дизайн, выборка, эксперты",
+        "operationId": "get_expert_study_api_expert_studies__study_id__get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertStudyDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Удалить исследование вместе с выборкой и оценками",
+        "description": "Каскадно удаляет позиции, экспертов и их оценки (например, пилот).\n\nРефераты и публикации не трогаются — исследование лишь ссылается на них.",
+        "operationId": "delete_expert_study_api_expert_studies__study_id__delete",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/worklist": {
+      "get": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Позиции для оценивания (анонимно, в порядке эксперта)",
+        "description": "Слепое предъявление: только тексты и собственные оценки эксперта.\n\nНи модель, ни метод извлечения, ни автоматическая оценка сюда не попадают.",
+        "operationId": "expert_worklist_api_expert_studies__study_id__worklist_get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          },
+          {
+            "name": "expert",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/ratings": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Сохранить оценку позиции (по мере заполнения)",
+        "operationId": "save_expert_rating_api_expert_studies__study_id__ratings_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertRatingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Все оценки с диагнозом — вход для анализа",
+        "description": "Сырые данные для статистики (согласие экспертов, корреляции с Q).\n\nСчитать коэффициенты здесь portal не будет — это математика оценки, её\nместо в TSM; отсюда данные уходят на анализ.",
+        "operationId": "get_expert_ratings_api_expert_studies__study_id__ratings_get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/questionnaire.md": {
+      "get": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Анкета эксперта в Markdown (работа без приложения)",
+        "description": "Выгрузить анкету: тот же слепой набор позиций, что и в интерфейсе.\n\nФайл читается и заполняется где угодно, а затем возвращается через\n`POST …/import` — перебивать ответы руками не нужно.",
+        "operationId": "expert_questionnaire_api_expert_studies__study_id__questionnaire_md_get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          },
+          {
+            "name": "expert",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Expert"
+            }
+          },
+          {
+            "name": "original",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "full | short | none — сколько текста документа включать",
+              "default": "full",
+              "title": "Original"
+            },
+            "description": "full | short | none — сколько текста документа включать"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/import": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Загрузить заполненную анкету (Markdown)",
+        "description": "Разобрать заполненный файл и записать оценки.\n\nИсследование и эксперт берутся из служебных меток файла; несовпадение с\nадресом запроса — ошибка, иначе ответы легко уехали бы не туда.",
+        "operationId": "import_expert_questionnaire_api_expert_studies__study_id__import_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionnaireImport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/analysis": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Анализ результатов: согласие экспертов и корреляции (считает TSM)",
+        "description": "Собрать выборку и оценки и отправить их в TSM на анализ.\n\nPortal статистику не считает: коэффициенты согласия и корреляции —\nматематика оценки, её место в TSM (граница §1). Здесь только сборка данных.",
+        "operationId": "analyze_expert_study_api_expert_studies__study_id__analysis_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          },
+          {
+            "name": "profile_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "по умолчанию — профиль прогонов выборки",
+              "title": "Profile Id"
+            },
+            "description": "по умолчанию — профиль прогонов выборки"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "core | all",
+              "default": "core",
+              "title": "Scope"
+            },
+            "description": "core | all"
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "spearman | kendall",
+              "default": "spearman",
+              "title": "Method"
+            },
+            "description": "spearman | kendall"
+          },
+          {
+            "name": "vote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "majority | any",
+              "default": "majority",
+              "title": "Vote"
+            },
+            "description": "majority | any"
+          },
+          {
+            "name": "bootstrap",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20000,
+              "minimum": 0,
+              "default": 2000,
+              "title": "Bootstrap"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/tables": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Записать таблицы 4.x.1–4.x.3 и точки рисунка в results/",
+        "description": "Прогнать анализ и выгрузить его в CSV / Markdown / LaTeX.\n\nСчитает TSM, форматирует portal (это представление, не математика).",
+        "operationId": "write_expert_tables_api_expert_studies__study_id__tables_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          },
+          {
+            "name": "profile_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "core",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "spearman",
+              "title": "Method"
+            }
+          },
+          {
+            "name": "vote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "majority",
+              "title": "Vote"
+            }
+          },
+          {
+            "name": "bootstrap",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20000,
+              "minimum": 0,
+              "default": 2000,
+              "title": "Bootstrap"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/export.csv": {
+      "get": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Выгрузка таблицы анализа в CSV",
+        "operationId": "export_expert_study_api_expert_studies__study_id__export_csv_get",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          },
+          {
+            "name": "table",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "correlations | agreement | defects | points",
+              "default": "correlations",
+              "title": "Table"
+            },
+            "description": "correlations | agreement | defects | points"
+          },
+          {
+            "name": "profile_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "core",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "spearman",
+              "title": "Method"
+            }
+          },
+          {
+            "name": "vote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "majority",
+              "title": "Vote"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expert-studies/{study_id}/status": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Открыть или закрыть исследование",
+        "operationId": "set_expert_study_status_api_expert_studies__study_id__status_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/kwe/methods": {
       "get": {
         "tags": [
@@ -1318,6 +2356,29 @@
         ],
         "title": "AbstractInfo"
       },
+      "Body_ingest_preview_upload_api_data_ingest_preview_upload_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "type": "array",
+            "title": "Files",
+            "description": "PDF-файлы"
+          },
+          "with_tables": {
+            "type": "boolean",
+            "title": "With Tables",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "title": "Body_ingest_preview_upload_api_data_ingest_preview_upload_post"
+      },
       "CalibrationRequest": {
         "properties": {},
         "additionalProperties": true,
@@ -1531,6 +2592,243 @@
         "title": "ExperimentRequest",
         "description": "Эксперимент = конфигурация §4, применённая к подвыборке корпуса."
       },
+      "ExpertRatingRequest": {
+        "properties": {
+          "expert": {
+            "type": "string",
+            "title": "Expert"
+          },
+          "item_id": {
+            "type": "integer",
+            "title": "Item Id"
+          },
+          "coherence": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coherence"
+          },
+          "consistency": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consistency"
+          },
+          "fluency": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fluency"
+          },
+          "relevance": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relevance"
+          },
+          "defects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Defects"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expert",
+          "item_id"
+        ],
+        "title": "ExpertRatingRequest",
+        "description": "Оценка одной позиции одним экспертом (сохраняется по мере заполнения)."
+      },
+      "ExpertStudyDetail": {
+        "properties": {
+          "study": {
+            "$ref": "#/components/schemas/ExpertStudyInfo"
+          },
+          "sample": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sample"
+          },
+          "experts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Experts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "study"
+        ],
+        "title": "ExpertStudyDetail",
+        "description": "Исследование целиком: дизайн, сводка выборки, эксперты и прогресс."
+      },
+      "ExpertStudyInfo": {
+        "properties": {
+          "study_id": {
+            "type": "integer",
+            "title": "Study Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "items_count": {
+            "type": "integer",
+            "title": "Items Count",
+            "default": 0
+          },
+          "experts_count": {
+            "type": "integer",
+            "title": "Experts Count",
+            "default": 0
+          },
+          "ratings_count": {
+            "type": "integer",
+            "title": "Ratings Count",
+            "default": 0
+          },
+          "design": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Design"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "study_id",
+          "status"
+        ],
+        "title": "ExpertStudyInfo",
+        "description": "Строка списка исследований."
+      },
+      "ExpertStudyRequest": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "design": {
+            "$ref": "#/components/schemas/SampleDesign"
+          },
+          "experts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experts",
+            "description": "анонимные коды экспертов, напр. [\"Э1\",\"Э2\",\"Э3\"]"
+          },
+          "criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criteria",
+            "description": "критерии оценивания; по умолчанию — батарея SummEval"
+          },
+          "defects": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defects",
+            "description": "чек-лист дефектов (код, класс, формулировка); редактируется"
+          }
+        },
+        "type": "object",
+        "title": "ExpertStudyRequest",
+        "description": "Создание экспертного исследования: дизайн + состав экспертов."
+      },
       "FactorialDesign": {
         "properties": {
           "use_keywords": {
@@ -1623,6 +2921,27 @@
               }
             ],
             "title": "Model Backend"
+          },
+          "think": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Think"
           },
           "profile_id": {
             "anyOf": [
@@ -1781,6 +3100,125 @@
         ],
         "title": "HealthResponse",
         "description": "Собственный health портала (быстрый, без опроса соседей)."
+      },
+      "IngestCommitItem": {
+        "properties": {
+          "idx": {
+            "type": "integer",
+            "title": "Idx"
+          },
+          "include": {
+            "type": "boolean",
+            "title": "Include",
+            "default": true
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "переопределить заголовок"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "правленый оператором текст → clean_text (иначе штатная очистка)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "idx"
+        ],
+        "title": "IngestCommitItem",
+        "description": "Решение оператора по одному разобранному документу партии."
+      },
+      "IngestCommitRequest": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "название набора (publications.source)"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "научная область (tag)"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IngestCommitItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "IngestCommitRequest",
+        "description": "Подтверждение загрузки: имя набора, тег и выбор документов."
+      },
+      "IngestDetail": {
+        "properties": {
+          "ingest": {
+            "$ref": "#/components/schemas/RunInfo"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunInfo"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ingest",
+          "items"
+        ],
+        "title": "IngestDetail",
+        "description": "Партия загрузки (манифест — в ``ingest.result``) + записанные документы."
+      },
+      "IngestScanRequest": {
+        "properties": {
+          "dir_path": {
+            "type": "string",
+            "title": "Dir Path",
+            "description": "путь к каталогу с PDF (в пределах разрешённого корня)"
+          },
+          "with_tables": {
+            "type": "boolean",
+            "title": "With Tables",
+            "description": "извлекать таблицы (инлайн Markdown)",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "dir_path"
+        ],
+        "title": "IngestScanRequest",
+        "description": "Предпросмотр загрузки из каталога на сервере (безопасный корень в конфиге)."
       },
       "KeywordInfo": {
         "properties": {
@@ -2105,6 +3543,34 @@
         "title": "PublicationsDeleteRequest",
         "description": "Удаление публикаций, созданных порталом (source='portal').\n\nКорпус исследования (480/17k) удалить нельзя — ограничение в SQL; такие id\nвозвращаются в ``protected`` и пропускаются."
       },
+      "QuestionnaireImport": {
+        "properties": {
+          "markdown": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Markdown",
+            "description": "содержимое .md-анкеты"
+          },
+          "expert": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expert",
+            "description": "код эксперта; по умолчанию берётся из служебной метки файла"
+          }
+        },
+        "type": "object",
+        "required": [
+          "markdown"
+        ],
+        "title": "QuestionnaireImport",
+        "description": "Загрузка заполненной анкеты: текст файла целиком."
+      },
       "RunAccepted": {
         "properties": {
           "run_id": {
@@ -2218,6 +3684,18 @@
             "title": "T Max",
             "description": "бюджет итераций T_max (итерационный режим)"
           },
+          "think": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Think",
+            "description": "размышление reasoning-модели: null — по умолчанию KGS, false/true — задать"
+          },
           "terms": {
             "$ref": "#/components/schemas/TermsSource"
           },
@@ -2253,7 +3731,9 @@
               "experiment",
               "experiment_item",
               "calibration",
-              "study"
+              "study",
+              "ingest",
+              "ingest_item"
             ],
             "title": "Kind"
           },
@@ -2492,6 +3972,73 @@
         ],
         "title": "RunsSelection",
         "description": "Выделенные прогоны для выгрузки/удаления."
+      },
+      "SampleDesign": {
+        "properties": {
+          "core": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Core",
+            "description": "случайное ядро (на нём считаются корреляции)",
+            "default": 70
+          },
+          "strata": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Strata",
+            "description": "добор редких диагностических классов",
+            "default": 20
+          },
+          "anchors": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Anchors",
+            "description": "якоря: авторские + предельные машинные",
+            "default": 10
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total",
+            "description": "общий объём; включает пропорциональное масштабирование"
+          },
+          "min_per_class": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Min Per Class",
+            "description": "целевая наполненность каждого класса",
+            "default": 10
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "фильтр корпуса (publications.source)",
+            "default": "480"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "description": "зерно отбора и порядка предъявления (воспроизводимость)",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "SampleDesign",
+        "description": "Параметры отбора выборки — настраиваются при подготовке опроса.\n\n``core`` / ``strata`` / ``anchors`` — размеры частей (случайное ядро, добор\nредких классов, якоря). Если задан ``total``, эти три числа трактуются как\nпропорции и масштабируются до суммы ``total`` (70/20/10 при total=80 →\n56/16/8). Чисто стратифицированный режим — ``core=0``."
       },
       "ServiceStatus": {
         "properties": {

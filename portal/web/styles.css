@@ -142,3 +142,20 @@ pre { background: var(--pill-bg); padding: .7rem; border-radius: 6px;
                overflow: hidden; min-width: 8rem; flex: 1; }
 .progressbar > span { display: block; height: 100%; background: var(--ok); }
 .saved { color: var(--ok); font-size: .82rem; }
+
+/* ── Подсказки-тултипы для операторов (CSS-only, при наведении) ──────── */
+.hint { display: inline-flex; align-items: center; justify-content: center;
+  width: 1.05rem; height: 1.05rem; margin-left: .3rem; border-radius: 50%;
+  border: 1px solid var(--border); color: var(--mut); font-size: .72rem;
+  font-weight: 600; cursor: help; position: relative; vertical-align: middle;
+  user-select: none; }
+.hint:hover, .hint:focus { border-color: var(--accent); color: var(--accent); }
+.hint::after { content: attr(data-tip); position: absolute; bottom: 145%;
+  left: 50%; transform: translateX(-50%); width: min(20rem, 62vw);
+  padding: .5rem .65rem; background: Canvas; color: CanvasText;
+  border: 1px solid var(--border); border-radius: 7px; font-size: .8rem;
+  font-weight: normal; line-height: 1.4; text-align: left;
+  box-shadow: 0 4px 16px #00000033; opacity: 0; visibility: hidden;
+  transition: opacity .12s ease; z-index: 30; pointer-events: none;
+  white-space: normal; }
+.hint:hover::after, .hint:focus::after { opacity: 1; visibility: visible; }

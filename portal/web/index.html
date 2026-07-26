@@ -68,9 +68,12 @@
       <div class="presets" id="presets"></div>
     </div>
     <div class="flags">
-      <label><input type="checkbox" id="use_keywords" checked><span>ключевые слова</span></label>
-      <label><input type="checkbox" id="use_feedback" checked><span>итерационная генерация</span></label>
-      <label><input type="checkbox" id="revise"><span>ревизия (передавать предыдущий реферат)</span></label>
+      <label><input type="checkbox" id="use_keywords" checked><span>ключевые слова<span
+        class="hint" tabindex="0" data-tip="Подавать ли модели извлечённые ключевые термины (K). Включено — термины добавляются в промпт (режимы E2/E4/E5); выключено — реферат строится только по тексту (E1/E3).">?</span></span></label>
+      <label><input type="checkbox" id="use_feedback" checked><span>итерационная генерация<span
+        class="hint" tabindex="0" data-tip="Включено — цикл с обратной связью: после каждого реферата TSM ставит диагноз, а политика правит параметры θ (до T_max итераций, берётся лучший). Выключено — один проход.">?</span></span></label>
+      <label><input type="checkbox" id="revise"><span>ревизия (передавать предыдущий реферат)<span
+        class="hint" tabindex="0" data-tip="Только для итерационного режима (E5): на шаге коррекции модель видит свой предыдущий реферат и правит его, а не пишет с нуля.">?</span></span></label>
     </div>
     <p class="notice" id="kwe-gate" hidden></p>
   </div>
@@ -79,22 +82,35 @@
   <div class="card">
     <h2>Модель и начальные параметры θ₀</h2>
     <div class="grid">
-      <label><span>Модель генерации</span><select id="model"></select></label>
-      <label><span>Бэкенд</span><select id="backend">
+      <label><span>Модель генерации<span class="hint" tabindex="0"
+        data-tip="Какая языковая модель пишет реферат. Список зависит от выбранного бэкенда.">?</span></span><select id="model"></select></label>
+      <label><span>Бэкенд<span class="hint" tabindex="0"
+        data-tip="Где выполняется генерация: ollama/transformers — локальные модели на сервере; openrouter — облачный API; dummy — заглушка для проверки без модели. Бэкенд и квантование влияют на числа Q (фиксируются в провенансе).">?</span></span><select id="backend">
         <option value="">(по умолчанию сервиса)</option>
         <option value="transformers">transformers</option>
         <option value="ollama">ollama</option>
         <option value="openrouter">openrouter (облако)</option>
         <option value="dummy">dummy</option></select></label>
-      <label><span>Инструкция ι</span><select id="instruction"></select></label>
-      <label><span>Формат терминов f</span><select id="fmt"></select></label>
-      <label><span>k — число терминов</span>
+      <label><span>Размышление (reasoning)<span class="hint" tabindex="0"
+        data-tip="Для «думающих» моделей (qwen3, gpt-oss, deepseek-r1): выкл — модель отвечает сразу (рекомендуется для реферирования); вкл — сначала рассуждает, потом отвечает (дольше). «По умолчанию» — как настроено в KGS.">?</span></span><select id="think">
+        <option value="">по умолчанию</option>
+        <option value="false">выключить</option>
+        <option value="true">включить</option></select></label>
+      <label><span>Инструкция ι<span class="hint" tabindex="0"
+        data-tip="Системная инструкция — стиль и требования к реферату (нейтральный, с акцентом на термины, сжатый и т.п.). Задаёт «роль» модели.">?</span></span><select id="instruction"></select></label>
+      <label><span>Формат терминов f<span class="hint" tabindex="0"
+        data-tip="Как ключевые термины подаются в промпт: списком, через запятую, глоссарием или без них.">?</span></span><select id="fmt"></select></label>
+      <label><span>k — число терминов<span class="hint" tabindex="0"
+        data-tip="Сколько первых (самых весомых) ключевых терминов подать в промпт. Диапазон KGS: 5…30, по умолчанию 15.">?</span></span>
         <input type="number" id="k" min="1" placeholder="15"></label>
-      <label><span>τ — температура</span>
+      <label><span>τ — температура<span class="hint" tabindex="0"
+        data-tip="Разнообразие генерации: ниже (0.1–0.3) — точнее и стабильнее, выше (до 0.9) — свободнее. Для реферирования обычно 0.3.">?</span></span>
         <input type="number" id="temperature" step="0.1" min="0" placeholder="0.3"></label>
-      <label><span>s — целевая длина (слов)</span>
+      <label><span>s — целевая длина (слов)<span class="hint" tabindex="0"
+        data-tip="Желаемая длина реферата в словах. Управляет лимитом токенов генерации. Пусто — дефолт инструкции (≈150).">?</span></span>
         <input type="number" id="target_words" min="1" placeholder="~150"></label>
-      <label id="tmax-wrap"><span>T_max — бюджет итераций</span>
+      <label id="tmax-wrap"><span>T_max — бюджет итераций<span class="hint" tabindex="0"
+        data-tip="Максимум итераций цикла коррекции (только итерационный режим). Цикл может остановиться раньше при достижении целевого класса c1.">?</span></span>
         <input type="number" id="t_max" min="1" placeholder="из конфига KGS"></label>
     </div>
     <div class="row" style="margin-top:.6rem; gap:.5rem; flex-wrap:wrap; align-items:center">
@@ -116,8 +132,10 @@
   <div class="card" id="terms-card">
     <h2>Источник ключевых терминов (KWE)</h2>
     <div class="grid">
-      <label><span>Метод извлечения</span><select id="method"></select></label>
-      <label><span>top_k</span><input type="number" id="top_k" value="15" min="1"></label>
+      <label><span>Метод извлечения<span class="hint" tabindex="0"
+        data-tip="Алгоритм извлечения ключевых терминов из текста. dep_tree — основной метод (обход дерева зависимостей); остальные — базовые для сравнения (TextRank, YAKE, RAKE, TF-IDF и др.).">?</span></span><select id="method"></select></label>
+      <label><span>top_k<span class="hint" tabindex="0"
+        data-tip="Сколько терминов извлечь. Отсюда берутся первые k для промпта (параметр k выше).">?</span></span><input type="number" id="top_k" value="15" min="1"></label>
     </div>
     <div id="method-params" class="grid" style="margin-top:.7rem"></div>
     <p class="muted" id="method-note"></p>
@@ -127,7 +145,8 @@
   <div class="card">
     <h2>Диагностика и запуск</h2>
     <div class="grid">
-      <label><span>Калибровочный профиль TSM</span><select id="profile_id"></select></label>
+      <label><span>Калибровочный профиль TSM<span class="hint" tabindex="0"
+        data-tip="Профиль калибровки задаёт нормировку (μ, σ) и пороги, по которым TSM ставит диагноз (класс c1…c7, метрика Q). Строится на вкладке «Калибровка» по парам «оригинал — авторский реферат».">?</span></span><select id="profile_id"></select></label>
     </div>
     <p class="notice" id="gate-msg"></p>
     <div class="row" style="margin-top:1rem">
