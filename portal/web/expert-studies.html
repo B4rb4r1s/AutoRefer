@@ -34,21 +34,48 @@
   <div class="card">
     <h3>Новое исследование</h3>
     <div class="grid">
+      <label><span>Тип исследования</span><select id="kind">
+        <option value="rating">оценки 1–5 (по критериям)</option>
+        <option value="ranking">ранжирование рефератов документа</option></select></label>
       <label><span>Название</span><input type="text" id="label" placeholder="напр. основной опрос"></label>
       <label><span>source (корпус)</span><input type="text" id="source" value="480"></label>
       <label><span>seed (воспроизводимость)</span><input type="number" id="seed" value="0"></label>
-      <label><span>min на класс</span><input type="number" id="min_per_class" value="10" min="1"></label>
     </div>
-    <div class="grid" style="margin-top:.6rem">
-      <label><span>ядро (случайное)</span><input type="number" id="core" value="70" min="0"></label>
-      <label><span>добор классов</span><input type="number" id="strata" value="20" min="0"></label>
-      <label><span>якоря</span><input type="number" id="anchors" value="10" min="0"></label>
-      <label><span>общий объём (масштабирует доли)</span>
-        <input type="number" id="total" placeholder="пусто — как задано" min="0"></label>
+
+    <!-- Параметры rating-исследования -->
+    <div id="rating-params">
+      <div class="grid" style="margin-top:.6rem">
+        <label><span>min на класс</span><input type="number" id="min_per_class" value="10" min="1"></label>
+        <label><span>ядро (случайное)</span><input type="number" id="core" value="70" min="0"></label>
+        <label><span>добор классов</span><input type="number" id="strata" value="20" min="0"></label>
+        <label><span>якоря</span><input type="number" id="anchors" value="10" min="0"></label>
+        <label><span>общий объём (масштабирует доли)</span>
+          <input type="number" id="total" placeholder="пусто — как задано" min="0"></label>
+      </div>
+      <p class="muted">Выборка из трёх частей: <b>случайное ядро</b> (на нём
+      корреляции), <b>добор редких классов</b>, <b>якоря</b> (авторские и
+      предельные машинные). Три числа — точные размеры либо пропорции, если задан
+      общий объём: 70/20/10 при объёме 80 → 56/16/8. Ядро 0 — чисто
+      стратифицированный режим.</p>
     </div>
-    <p class="muted">Три числа задают либо точные размеры, либо пропорции — если
-    указан общий объём. Например 70/20/10 при объёме 80 → 56/16/8. Чисто
-    стратифицированный режим — ядро 0.</p>
+
+    <!-- Параметры ranking-исследования -->
+    <div id="ranking-params" hidden>
+      <div class="grid" style="margin-top:.6rem">
+        <label><span>документов</span><input type="number" id="rk-documents" value="30" min="1"></label>
+        <label><span>рефератов на документ</span>
+          <input type="number" id="rk-per-document" placeholder="все доступные" min="2"></label>
+        <label style="display:flex; gap:.4rem; align-items:center; margin-top:1.1rem">
+          <input type="checkbox" id="rk-distinct" checked><span>только разные модели</span></label>
+      </div>
+      <p class="muted">К каждому документу даётся несколько рефератов
+      <b>разных моделей</b>; эксперт упорядочивает их от лучшего к худшему.
+      Оценивается порядок предпочтений внутри документа — сравнение систем, а не
+      абсолютные оценки.</p>
+    </div>
+
+    <p class="muted" style="margin-top:.2rem">Оценивание слепое: эксперт не видит
+    ни модель, ни автоматическую оценку.</p>
     <label style="margin-top:.4rem"><span>Эксперты (коды через запятую)</span>
       <input type="text" id="experts" placeholder="Э1, Э2, Э3"></label>
 
@@ -125,19 +152,23 @@
     <div id="analysis" hidden>
       <p class="muted" id="an-notes"></p>
 
-      <h3>Таблица 4.x.1 — согласие экспертов</h3>
+      <h3 id="h-agreement">Таблица 4.x.1 — согласие экспертов</h3>
       <div style="overflow-x:auto"><table id="tbl-agreement"></table></div>
 
-      <h3 style="margin-top:1rem">Таблица 4.x.2 — согласованность метрик с экспертной оценкой</h3>
+      <h3 id="h-correlations" style="margin-top:1rem">Таблица 4.x.2 — согласованность метрик с экспертной оценкой</h3>
       <div style="max-height:26rem; overflow:auto"><table id="tbl-correlations"></table></div>
       <div id="comparisons" class="muted" style="margin-top:.5rem"></div>
 
-      <h3 style="margin-top:1rem">Таблица 4.x.3 — класс диагноза × названный недостаток</h3>
-      <div style="overflow-x:auto"><table id="tbl-defects"></table></div>
+      <div id="sec-defects">
+        <h3 style="margin-top:1rem">Таблица 4.x.3 — класс диагноза × названный недостаток</h3>
+        <div style="overflow-x:auto"><table id="tbl-defects"></table></div>
+      </div>
 
-      <h3 style="margin-top:1rem">Экспертная оценка × Q</h3>
-      <div id="scatter"></div>
-      <p class="muted" id="scatter-note"></p>
+      <div id="sec-scatter">
+        <h3 style="margin-top:1rem">Экспертная оценка × Q</h3>
+        <div id="scatter"></div>
+        <p class="muted" id="scatter-note"></p>
+      </div>
     </div>
   </div>
 </main>

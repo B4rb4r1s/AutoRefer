@@ -20,7 +20,37 @@ async function init() {
   $("run-analysis").addEventListener("click", runAnalysis);
   $("write-tables").addEventListener("click", writeTables);
   $("import-anketa").addEventListener("click", importAnketa);
+  $("kind").addEventListener("change", toggleKind);
+  toggleKind();
   await loadList();
+}
+
+// Тип исследования переключает набор параметров отбора.
+function toggleKind() {
+  const ranking = $("kind").value === "ranking";
+  $("rating-params").hidden = ranking;
+  $("ranking-params").hidden = !ranking;
+  $("preview-out").textContent = "";
+}
+
+function studyRequestBody() {
+  const codes = expertCodes();
+  const label = $("label").value.trim() || null;
+  const source = $("source").value.trim() || null;
+  const seed = Number($("seed").value) || 0;
+  if ($("kind").value === "ranking") {
+    const per = $("rk-per-document").value.trim();
+    return {
+      kind: "ranking", label, experts: codes,
+      ranking: {
+        documents: Number($("rk-documents").value) || 30,
+        per_document: per === "" ? null : Number(per),
+        distinct_models: $("rk-distinct").checked,
+        source, seed,
+      },
+    };
+  }
+  return { kind: "rating", label, experts: codes, design: design() };
 }
 
 // Отбор выборки читает прогоны и корпус из БД — без неё подготовка невозможна.
@@ -56,9 +86,21 @@ async function previewSample() {
   try {
     const d = await api("/api/expert-studies/preview", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ design: design() }),
+      body: JSON.stringify(studyRequestBody()),
     });
-    const s = d.sizes, sample = d.sample || {};
+    const sample = d.sample || {};
+    if (d.kind === "ranking") {
+      const byModel = Object.entries(sample.by_model || {})
+        .sort().map(([k, v]) => `${k}: ${v}`).join(", ") || "—";
+      $("preview-out").replaceChildren(
+        el("div", { text: `Документов: ${sample.documents || 0} ` +
+                          `(в пуле кандидатов ${d.pool.candidates})` }),
+        el("div", { text: `Рефератов на документ: от ${sample.min_per_document || 0} ` +
+                          `до ${sample.max_per_document || 0} (в среднем ${sample.avg_per_document || 0})` }),
+        el("div", { text: "По моделям — " + byModel }));
+      return;
+    }
+    const s = d.sizes;
     const byClass = Object.entries(sample.by_class || {})
       .sort().map(([k, v]) => `${k}: ${v}`).join(", ") || "—";
     $("preview-out").replaceChildren(
@@ -82,10 +124,7 @@ async function createStudy() {
   try {
     const detail = await api("/api/expert-studies", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        label: $("label").value.trim() || null,
-        design: design(), experts: codes,
-      }),
+      body: JSON.stringify(studyRequestBody()),
     });
     await loadList();
     openDetail(detail.study.study_id);
@@ -115,9 +154,11 @@ async function loadList() {
 
 function rowFor(s) {
   const created = (s.created_at || "").replace("T", " ").slice(0, 19);
+  const kindLabel = s.kind === "ranking" ? "ранжирование" : "оценки 1–5";
   return el("tr", { class: "clickable", onclick: () => openDetail(s.study_id) }, [
     el("td", { text: "#" + s.study_id }),
-    el("td", { text: s.label || "—" }),
+    el("td", {}, [el("div", { text: s.label || "—" }),
+                  el("div", { class: "muted", style: "font-size:.78rem", text: kindLabel })]),
     el("td", {}, statusPill(s.status)),
     el("td", { text: String(s.items_count) }),
     el("td", { text: String(s.experts_count) }),
@@ -155,18 +196,33 @@ async function openDetail(id) {
   $("toggle-status").dataset.next = s.status === "closed" ? "open" : "closed";
 
   const sample = d.sample || {};
-  const roles = sample.by_role || {};
-  $("detail-summary").replaceChildren(el("div", { class: "kv" }, [
-    kvItem("Позиций", String(sample.items ?? s.items_count)),
-    kvItem("Ядро", String(roles.core ?? 0)),
-    kvItem("Добор классов", String(roles.strata ?? 0)),
-    kvItem("Якоря", String((roles.anchor_author ?? 0) + (roles.anchor_degenerate ?? 0))),
-    kvItem("Оценок", String(s.ratings_count)),
-  ]));
-  const byClass = Object.entries(sample.by_class || {}).sort();
-  if (byClass.length) {
-    $("detail-summary").append(el("div", { class: "terms" }, byClass.map(
-      ([cls, n]) => el("span", { class: "pill" }, [classPill(cls), " × " + n]))));
+  if (s.kind === "ranking") {
+    $("detail-summary").replaceChildren(el("div", { class: "kv" }, [
+      kvItem("Тип", "ранжирование рефератов"),
+      kvItem("Документов", String(sample.documents ?? s.items_count)),
+      kvItem("Рефератов на документ",
+             `${sample.min_per_document ?? "—"}–${sample.max_per_document ?? "—"}`),
+      kvItem("Упорядочений", String(s.ratings_count)),
+    ]));
+    const byModel = Object.entries(sample.by_model || {}).sort();
+    if (byModel.length) {
+      $("detail-summary").append(el("div", { class: "terms" }, byModel.map(
+        ([m, n]) => el("span", { class: "pill", text: `${m} × ${n}` }))));
+    }
+  } else {
+    const roles = sample.by_role || {};
+    $("detail-summary").replaceChildren(el("div", { class: "kv" }, [
+      kvItem("Позиций", String(sample.items ?? s.items_count)),
+      kvItem("Ядро", String(roles.core ?? 0)),
+      kvItem("Добор классов", String(roles.strata ?? 0)),
+      kvItem("Якоря", String((roles.anchor_author ?? 0) + (roles.anchor_degenerate ?? 0))),
+      kvItem("Оценок", String(s.ratings_count)),
+    ]));
+    const byClass = Object.entries(sample.by_class || {}).sort();
+    if (byClass.length) {
+      $("detail-summary").append(el("div", { class: "terms" }, byClass.map(
+        ([cls, n]) => el("span", { class: "pill" }, [classPill(cls), " × " + n]))));
+    }
   }
 
   const total = sample.items ?? s.items_count ?? 0;
@@ -244,6 +300,15 @@ async function writeTables() {
 function renderAnalysis(result) {
   $("analysis").hidden = false;
   $("an-notes").textContent = (result.notes || []).join(" ");
+  if (result.kind === "ranking") { renderRankingAnalysis(result); return; }
+
+  // Разделы, специфичные для rating (для ranking — скрыты).
+  $("h-agreement").textContent = "Таблица 4.x.1 — согласие экспертов";
+  $("h-correlations").textContent =
+    "Таблица 4.x.2 — согласованность метрик с экспертной оценкой";
+  $("sec-defects").hidden = false;
+  $("sec-scatter").hidden = false;
+  $("comparisons").hidden = false;
 
   // 4.x.1 — согласие экспертов.
   fillTable($("tbl-agreement"),
@@ -291,6 +356,32 @@ function renderAnalysis(result) {
       r.own_defect || "—", fmtNum(r.precision, 2), fmtNum(r.recall, 2)]));
 
   drawScatter(result.points || []);
+}
+
+// Анализ ранжирования: согласие экспертов (W) и воспроизведение порядка метрикой.
+function renderRankingAnalysis(result) {
+  $("sec-defects").hidden = true;       // недостатки/рисунок — только для rating
+  $("sec-scatter").hidden = true;
+  $("comparisons").hidden = true;
+  $("comparisons").replaceChildren();
+
+  const ag = result.agreement || {};
+  $("h-agreement").textContent = "Согласие экспертов (конкордация Кендалла W)";
+  fillTable($("tbl-agreement"),
+    ["Показатель", "Значение", "Документов", "Интерпретация"],
+    [["W Кендалла (среднее по документам)", fmtNum(ag.kendall_w_mean),
+      ag.n_documents ?? 0, ag.interpretation || "—"]]);
+
+  $("h-correlations").textContent =
+    "Согласованность метрик с экспертным порядком (по документам)";
+  fillTable($("tbl-correlations"),
+    ["Оценка", "ρ порядка (средн.)", "точность пар", "95% ДИ точности",
+     "докум. с ρ", "пар"],
+    (result.metrics || []).map((m) => [
+      m.metric, fmtNum(m.mean_rho),
+      m.pairwise_accuracy == null ? "—" : fmtNum(m.pairwise_accuracy, 3),
+      m.ci_low == null ? "—" : `[${fmtNum(m.ci_low, 2)}; ${fmtNum(m.ci_high, 2)}]`,
+      m.n_docs_rho ?? 0, m.n_pairs ?? 0]));
 }
 
 function fillTable(table, headers, rows) {

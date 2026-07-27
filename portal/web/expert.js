@@ -11,6 +11,7 @@ const SCALE_ENDS = { 1: "1 — плохо", 5: "5 — отлично" };
 
 let studyId = null;
 let expertCode = null;
+let kind = "rating";
 let criteria = [];
 let defects = [];
 let items = [];
@@ -84,6 +85,7 @@ async function start() {
                          encodeURIComponent(expertCode)); }
   catch (e) { $("chooser-msg").textContent = e.message; return; }
 
+  kind = work.kind || "rating";
   criteria = work.criteria || [];
   defects = work.defects || [];
   items = work.items || [];
@@ -95,6 +97,14 @@ async function start() {
   $("chooser").hidden = true;
   $("work").hidden = false;
   $("switch").hidden = false;
+  // Показываем блок нужного вида; инструкция — по типу.
+  $("rating-block").hidden = kind === "ranking";
+  $("ranking-block").hidden = kind !== "ranking";
+  if (kind === "ranking") {
+    $("instructions").textContent =
+      "К каждому документу дано несколько рефератов. Расставьте их от лучшего "
+      + "к худшему (перетаскиванием); равным по качеству поставьте одинаковый ранг.";
+  }
   index = firstUnrated();
   render();
 }
@@ -116,6 +126,11 @@ function writeStore(value) {
 function current() { return items[index]; }
 
 function isRated(item) {
+  if (kind === "ranking") {
+    const ranks = item.ranks || {};
+    const cands = item.candidates || [];
+    return cands.length > 0 && cands.every((c) => ranks[String(c.cand_id)] != null);
+  }
   const r = item.rating;
   return !!r && CRITERIA_KEYS.every((k) => r[k] != null);
 }
@@ -127,14 +142,27 @@ function firstUnrated() {
 
 function render() {
   const item = current();
-  const rating = item.rating || {};
 
-  $("counter").textContent = `Позиция ${index + 1} из ${items.length}`;
+  $("counter").textContent = (kind === "ranking" ? "Документ " : "Позиция ")
+    + `${index + 1} из ${items.length}`;
   const done = items.filter(isRated).length;
-  $("done-count").textContent = `оценено ${done} из ${items.length}`;
+  $("done-count").textContent =
+    `${kind === "ranking" ? "упорядочено" : "оценено"} ${done} из ${items.length}`;
   $("bar").style.width = Math.round(done / items.length * 100) + "%";
   $("pub-title").textContent = item.publication_title || "";
   $("original").textContent = item.original_text || "(текст документа недоступен)";
+  $("prev").disabled = index === 0;
+  $("next").disabled = index >= items.length - 1;
+  $("saved").textContent = "";
+  $("work-msg").textContent = "";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+
+  if (kind === "ranking") { renderRanking(item); return; }
+  renderRating(item);
+}
+
+function renderRating(item) {
+  const rating = item.rating || {};
   $("summary").textContent = item.summary_text || "";
 
   // Критерии — шкала 1–5.
@@ -167,11 +195,66 @@ function render() {
   ])));
 
   $("comment").value = rating.comment || "";
-  $("prev").disabled = index === 0;
-  $("next").disabled = index >= items.length - 1;
-  $("saved").textContent = "";
-  $("work-msg").textContent = "";
-  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ── Ранжирование: карточки рефератов с перетаскиванием ────────────────
+function renderRanking(item) {
+  const ranks = item.ranks || {};
+  const cands = item.candidates || [];
+  const list = $("ranking-list");
+  list.replaceChildren(...cands.map((c, i) => {
+    const value = ranks[String(c.cand_id)] ?? (i + 1);
+    const grip = el("div", { class: "rank-grip", title: "перетащить", text: "⠿" });
+    const field = el("div", { class: "rank-field" }, [
+      el("span", { text: "ранг" }),
+      el("input", { type: "number", min: "1", value: String(value),
+                    "data-cand": String(c.cand_id), onchange: onEdit }),
+    ]);
+    const card = el("div", { class: "rank-card", draggable: "true",
+                             "data-cand": String(c.cand_id) },
+                    [grip, el("div", { class: "body", text: c.summary_text || "" }), field]);
+    _wireDrag(card);
+    return card;
+  }));
+}
+
+let _dragCard = null;
+
+function _wireDrag(card) {
+  card.addEventListener("dragstart", () => {
+    _dragCard = card; card.classList.add("dragging");
+  });
+  card.addEventListener("dragend", () => {
+    card.classList.remove("dragging");
+    document.querySelectorAll(".rank-card.over").forEach((c) => c.classList.remove("over"));
+    renumberRanks();
+  });
+  card.addEventListener("dragover", (ev) => {
+    ev.preventDefault();
+    const list = $("ranking-list");
+    const after = _cardAfter(list, ev.clientY);
+    if (after == null) list.appendChild(_dragCard);
+    else list.insertBefore(_dragCard, after);
+  });
+}
+
+function _cardAfter(list, y) {
+  const cards = [...list.querySelectorAll(".rank-card:not(.dragging)")];
+  return cards.reduce((closest, child) => {
+    const box = child.getBoundingClientRect();
+    const offset = y - box.top - box.height / 2;
+    if (offset < 0 && offset > closest.offset) return { offset, node: child };
+    return closest;
+  }, { offset: -Infinity, node: null }).node;
+}
+
+// После перетаскивания ранг = позиция в списке (значение по умолчанию;
+// ничьи оператор при необходимости проставляет вручную поверх).
+function renumberRanks() {
+  [...$("ranking-list").querySelectorAll(".rank-card")].forEach((card, i) => {
+    card.querySelector("input").value = String(i + 1);
+  });
+  onEdit();
 }
 
 // ── Сбор и сохранение ─────────────────────────────────────────────────
@@ -186,13 +269,24 @@ function collect() {
   return rating;
 }
 
+function collectRanks() {
+  const ranks = {};
+  for (const inp of $("ranking-list").querySelectorAll("input[data-cand]")) {
+    const v = inp.value.trim();
+    if (v !== "") ranks[inp.dataset.cand] = Number(v);
+  }
+  return ranks;
+}
+
 // Автосохранение с дебаунсом: эксперт правит несколько полей подряд, слать
 // запрос на каждый клик незачем.
 function onEdit() {
   const item = current();
-  item.rating = collect();
+  if (kind === "ranking") item.ranks = collectRanks();
+  else item.rating = collect();
   const done = items.filter(isRated).length;
-  $("done-count").textContent = `оценено ${done} из ${items.length}`;
+  $("done-count").textContent =
+    `${kind === "ranking" ? "упорядочено" : "оценено"} ${done} из ${items.length}`;
   $("bar").style.width = Math.round(done / items.length * 100) + "%";
   $("saved").textContent = "сохранение…";
   clearTimeout(saveTimer);
@@ -201,17 +295,27 @@ function onEdit() {
 
 async function save() {
   const item = current();
-  const rating = item.rating || {};
   try {
-    await api(`/api/expert-studies/${studyId}/ratings`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        expert: expertCode, item_id: item.item_id,
-        coherence: rating.coherence, consistency: rating.consistency,
-        fluency: rating.fluency, relevance: rating.relevance,
-        defects: rating.defects || [], comment: rating.comment,
-      }),
-    });
+    if (kind === "ranking") {
+      await api(`/api/expert-studies/${studyId}/rankings`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expert: expertCode, item_id: item.item_id,
+          ranks: item.ranks || collectRanks(),
+        }),
+      });
+    } else {
+      const rating = item.rating || {};
+      await api(`/api/expert-studies/${studyId}/ratings`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expert: expertCode, item_id: item.item_id,
+          coherence: rating.coherence, consistency: rating.consistency,
+          fluency: rating.fluency, relevance: rating.relevance,
+          defects: rating.defects || [], comment: rating.comment,
+        }),
+      });
+    }
     $("saved").textContent = "сохранено";
   } catch (e) {
     $("saved").textContent = "";

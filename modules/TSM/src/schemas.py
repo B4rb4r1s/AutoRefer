@@ -156,3 +156,32 @@ class ValidationRequest(BaseModel):
     vote: str = Field(default="majority", description="majority | any")
     bootstrap: int = Field(default=2000, ge=0)
     seed: int = 0
+
+
+# ── /validation/analyze-ranking (ранжирование, § 4.3.4) ─────────────────
+class RankingCandidate(BaseModel):
+    """Реферат-кандидат набора: связь cand_id ↔ реферат (для подъёма метрик)."""
+    cand_id: int
+    abstract_id: int
+
+
+class RankingDocRanking(BaseModel):
+    """Упорядочение набора одним экспертом: {cand_id: ранг}, 1 — лучший."""
+    expert: str
+    ranks: dict[str, int] = Field(default_factory=dict)
+
+
+class RankingDocument(BaseModel):
+    """Документ с набором рефератов и упорядочениями экспертов."""
+    item_id: int
+    candidates: list[RankingCandidate]
+    rankings: list[RankingDocRanking] = Field(default_factory=list)
+
+
+class RankingAnalyzeRequest(BaseModel):
+    """Вход анализа ранжирования: документы, наборы и ранги (метрики — из БД)."""
+    profile_id: str
+    documents: list[RankingDocument]
+    method: str = Field(default="spearman", description="spearman | kendall")
+    bootstrap: int = Field(default=2000, ge=0)
+    seed: int = 0

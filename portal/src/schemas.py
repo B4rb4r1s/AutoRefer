@@ -194,10 +194,28 @@ class SampleDesign(BaseModel):
     seed: int = Field(default=0, description="зерно отбора и порядка предъявления (воспроизводимость)")
 
 
+class RankingDesign(BaseModel):
+    """Параметры отбора для ранжирования (kind='ranking').
+
+    Единица — документ с несколькими рефератами РАЗНЫХ моделей; эксперт
+    упорядочивает их от лучшего к худшему.
+    """
+    documents: int = Field(default=30, ge=1, description="сколько документов в выборке")
+    per_document: Optional[int] = Field(
+        default=None, ge=2,
+        description="сколько рефератов на документ; пусто — все доступные")
+    distinct_models: bool = Field(
+        default=True, description="в набор — только рефераты разных моделей")
+    source: Optional[str] = Field(default="480", description="фильтр корпуса")
+    seed: int = Field(default=0, description="зерно отбора и порядка предъявления")
+
+
 class ExpertStudyRequest(BaseModel):
     """Создание экспертного исследования: дизайн + состав экспертов."""
     label: Optional[str] = None
+    kind: str = Field(default="rating", description="rating — оценки 1–5; ranking — упорядочение")
     design: SampleDesign = Field(default_factory=SampleDesign)
+    ranking: RankingDesign = Field(default_factory=RankingDesign)
     experts: List[str] = Field(default_factory=list,
                                description="анонимные коды экспертов, напр. [\"Э1\",\"Э2\",\"Э3\"]")
     criteria: Optional[List[Dict[str, Any]]] = Field(
@@ -211,6 +229,7 @@ class ExpertStudyInfo(BaseModel):
     study_id: int
     label: Optional[str] = None
     status: str
+    kind: str = "rating"
     items_count: int = 0
     experts_count: int = 0
     ratings_count: int = 0
@@ -242,6 +261,19 @@ class ExpertRatingRequest(BaseModel):
     fluency: Optional[int] = Field(default=None, ge=1, le=5)
     relevance: Optional[int] = Field(default=None, ge=1, le=5)
     defects: List[str] = Field(default_factory=list)
+    comment: Optional[str] = None
+
+
+class ExpertRankingRequest(BaseModel):
+    """Упорядочение набора рефератов документа одним экспертом (ranking).
+
+    ``ranks`` — {cand_id: ранг}, 1 — лучший; одинаковый ранг двум кандидатам —
+    ничья (равное качество).
+    """
+    expert: str
+    item_id: int
+    ranks: Dict[int, int] = Field(default_factory=dict,
+                                  description="{cand_id: ранг}, 1 — лучший")
     comment: Optional[str] = None
 
 

@@ -40,6 +40,10 @@ MEAN_CRITERION = "mean"
 METRIC_KEYS = ("Q", "q_lex", "q_sem", "q_comp", "q_align", "ROUGE-L", "BERTScore")
 BASELINE_KEYS = ("ROUGE-L", "BERTScore")
 
+# Метрики, по значению которых ранжируются рефераты внутри документа (ranking).
+# Все монотонно растут с «пригодностью», поэтому больший ранг = лучший реферат.
+RANKING_METRICS = ("Q", "q_lex", "q_sem", "q_comp", "q_align", "ROUGE-L", "BERTScore")
+
 
 # ────────────────────────────────────────────────────────────────────────
 # Согласие экспертов (таблица 4.x.1)
@@ -478,3 +482,201 @@ def analyze(items: Sequence[dict], ratings: Sequence[dict],
         "experts": list(experts),
         "notes": notes,
     }
+
+
+# ────────────────────────────────────────────────────────────────────────
+# Ранжирование рефератов (kind='ranking')
+#
+# Единица — документ с несколькими рефератами; величина — совпадение ПОРЯДКА
+# предпочтений эксперта и порядка по метрике ВНУТРИ документа, усреднённое по
+# документам. Это ближе к сравнению систем реферирования, чем абсолютные оценки.
+# ────────────────────────────────────────────────────────────────────────
+
+def _rmean(xs) -> Optional[float]:
+    return round(float(np.mean(xs)), 4) if len(xs) else None
+
+
+def kendall_w(rank_rows: Sequence[Sequence[float]]) -> Optional[float]:
+    """Коэффициент конкордации Кендалла W по матрице «эксперт × объект».
+
+    Согласованность рангов нескольких экспертов: 1 — полное согласие, 0 —
+    независимые ранжирования. С поправкой на связанные ранги. Определён при
+    ≥2 экспертах и ≥2 объектах.
+    """
+    m = np.asarray(rank_rows, dtype=float)
+    if m.ndim != 2 or m.shape[0] < 2 or m.shape[1] < 2:
+        return None
+    p, n = m.shape                       # p экспертов, n объектов
+    col_sums = m.sum(axis=0)
+    s = float(((col_sums - col_sums.mean()) ** 2).sum())
+    correction = 0.0                     # поправка на связи: T = Σ(t³ − t)
+    for row in m:
+        _, counts = np.unique(row, return_counts=True)
+        correction += float(((counts ** 3) - counts).sum())
+    denom = p ** 2 * (n ** 3 - n) - p * correction
+    if denom <= 0:
+        return None
+    return max(0.0, min(1.0, 12.0 * s / denom))
+
+
+def _value_quality_ranks(values: Sequence[float]) -> list[float]:
+    """Ранги качества по значениям метрики (1 — лучший = наибольшее значение);
+    связанным значениям — средний ранг (как ничья у эксперта)."""
+    return list(stats.rankdata([-v for v in values], method="average"))
+
+
+def _consensus_ranks(rankings: Sequence[dict], cand_ids: Sequence[int]) -> dict:
+    """Консенсус экспертов: средний ранг каждого кандидата (1 — лучший)."""
+    consensus = {}
+    for cid in cand_ids:
+        key = str(cid)
+        ranks = [r["ranks"].get(key) for r in rankings
+                 if r.get("ranks") and r["ranks"].get(key) is not None]
+        if ranks:
+            consensus[cid] = float(np.mean(ranks))
+    return consensus
+
+
+def _expert_rank_matrix(rankings: Sequence[dict], cand_ids: Sequence[int]):
+    """Матрица «эксперт × кандидат» рангов (только эксперты, оценившие всех)."""
+    rows = []
+    for r in rankings:
+        ranks = r.get("ranks") or {}
+        if all(str(cid) in ranks for cid in cand_ids):
+            rows.append([ranks[str(cid)] for cid in cand_ids])
+    return rows
+
+
+def ranking_analyze(documents: Sequence[dict], *, method: str = "spearman",
+                    n_boot: int = 2000, seed: int = 0) -> dict:
+    """Согласованность метрик с экспертным ранжированием (§ 4.3.4, ranking).
+
+    ``documents`` — [{item_id, candidates:[{cand_id, auto:{Q,…,ROUGE-L,BERTScore}}],
+    rankings:[{expert, ranks:{cand_id: ранг}}]}]. Автоматические оценки уже
+    посчитаны (их подставляет TSM-эндпоинт из БД + профиль).
+    """
+    experts = sorted({r["expert"] for d in documents for r in d.get("rankings", [])})
+
+    w_values = []                        # согласие экспертов — W на документ
+    for doc in documents:
+        cand_ids = [c["cand_id"] for c in doc["candidates"]]
+        w = kendall_w(_expert_rank_matrix(doc.get("rankings", []), cand_ids))
+        if w is not None:
+            w_values.append(w)
+
+    metrics = [_ranking_metric_row(documents, metric, method, n_boot, seed)
+               for metric in RANKING_METRICS]
+
+    n_ranked = sum(1 for d in documents if d.get("rankings"))
+    notes = [
+        "Величина считается ВНУТРИ каждого документа (порядок предпочтений) и "
+        "усредняется по документам — это сравнение систем, а не абсолютных оценок.",
+        "ρ Спирмена определён при ≥3 рефератах в документе; попарная точность "
+        "работает и для пар из двух рефератов и устойчивее при малых наборах.",
+        "ROUGE-L и BERTScore — те же сырые метрики, из которых строится Q; "
+        "сравнение показывает вклад калибровки, а не независимость источников.",
+    ]
+    if n_ranked < 15:
+        notes.append(f"Документов с ранжированием мало (n={n_ranked}): "
+                     "опирайтесь на доверительные интервалы, а не на p-значения.")
+
+    return {
+        "kind": "ranking",
+        "n_documents": len(documents),
+        "n_documents_ranked": n_ranked,
+        "experts": experts,
+        "agreement": {"kendall_w_mean": _rmean(w_values),
+                      "n_documents": len(w_values),
+                      "interpretation": _interpret_w(_rmean(w_values))},
+        "metrics": metrics,
+        "method": method,
+        "notes": notes,
+    }
+
+
+def _interpret_w(w: Optional[float]) -> str:
+    if w is None:
+        return "нет данных (нужно ≥2 эксперта)"
+    if w >= 0.7:
+        return "высокое согласие экспертов"
+    if w >= 0.5:
+        return "умеренное согласие"
+    return "слабое согласие"
+
+
+def _ranking_metric_row(documents: Sequence[dict], metric: str, method: str,
+                        n_boot: int, seed: int) -> dict:
+    """Строка таблицы: как метрика воспроизводит порядок эксперта."""
+    per_doc_rho, agree, total = [], 0, 0
+    for doc in documents:
+        rho, ok, pairs = _document_agreement(doc, metric, method)
+        if rho is not None:
+            per_doc_rho.append(rho)
+        agree += ok
+        total += pairs
+    ci = _ranking_bootstrap(documents, metric, method, n_boot, seed)
+    return {
+        "metric": metric,
+        "mean_rho": _rmean(per_doc_rho),
+        "n_docs_rho": len(per_doc_rho),
+        "pairwise_accuracy": round(agree / total, 4) if total else None,
+        "n_pairs": total,
+        "ci_low": ci[0] if ci else None,
+        "ci_high": ci[1] if ci else None,
+    }
+
+
+def _document_agreement(doc: dict, metric: str,
+                        method: str) -> tuple[Optional[float], int, int]:
+    """Для одного документа: (ρ порядка [или None], согласных пар, всего пар)."""
+    rankings = doc.get("rankings") or []
+    cands = [c for c in doc["candidates"]
+             if (c.get("auto") or {}).get(metric) is not None]
+    consensus = _consensus_ranks(rankings, [c["cand_id"] for c in cands])
+    usable = [c for c in cands if c["cand_id"] in consensus]
+    if len(usable) < 2:
+        return None, 0, 0
+
+    values = [c["auto"][metric] for c in usable]
+    exp_ranks = [consensus[c["cand_id"]] for c in usable]
+
+    rho = None                           # порядок при ≥3 рефератах
+    if len(usable) >= 3:
+        metric_ranks = _value_quality_ranks(values)
+        r = (stats.kendalltau(metric_ranks, exp_ranks) if method == "kendall"
+             else stats.spearmanr(metric_ranks, exp_ranks))
+        rho = None if math.isnan(float(r[0])) else float(r[0])
+
+    agree = total = 0                    # попарная точность (ничьи исключены)
+    for i in range(len(usable)):
+        for j in range(i + 1, len(usable)):
+            exp_diff = exp_ranks[i] - exp_ranks[j]     # меньше ранг = лучше
+            val_diff = values[i] - values[j]           # больше значение = лучше
+            if exp_diff == 0 or val_diff == 0:
+                continue
+            total += 1
+            if (exp_diff < 0) == (val_diff > 0):
+                agree += 1
+    return rho, agree, total
+
+
+def _ranking_bootstrap(documents: Sequence[dict], metric: str, method: str,
+                       n_boot: int, seed: int) -> Optional[tuple[float, float]]:
+    """Бутстрэп-ДИ попарной точности ресэмплом ДОКУМЕНТОВ (единиц наблюдения)."""
+    docs = [d for d in documents if d.get("rankings")]
+    if n_boot <= 0 or len(docs) < 4:
+        return None
+    rng = np.random.default_rng(seed)
+    vals, n = [], len(docs)
+    for _ in range(n_boot):
+        agree = total = 0
+        for k in rng.integers(0, n, n):
+            _rho, ok, pairs = _document_agreement(docs[int(k)], metric, method)
+            agree += ok
+            total += pairs
+        if total:
+            vals.append(agree / total)
+    if len(vals) < max(1, n_boot // 10):
+        return None
+    return (round(float(np.percentile(vals, 2.5)), 4),
+            round(float(np.percentile(vals, 97.5)), 4))

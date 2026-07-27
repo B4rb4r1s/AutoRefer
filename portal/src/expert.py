@@ -216,6 +216,77 @@ def _max_abs_z(row: dict) -> float:
 # Порядок предъявления
 # ────────────────────────────────────────────────────────────────────────
 
+def build_ranking_sample(
+    pool: list[dict], *, documents: int = 30, per_document: Optional[int] = None,
+    distinct_models: bool = True, seed: int = 0,
+) -> list[dict]:
+    """Набор документов с рефератами для ранжирования (§ 4.3.4, ranking).
+
+    Единица — документ с несколькими рефератами РАЗНЫХ моделей: ранжирование
+    сравнивает системы, а не случайные повторы одной модели. ``pool`` — строки
+    `db.ranking_pool` (уже по одному на (документ, модель)).
+
+    - в набор идут документы, где ≥2 разных моделей;
+    - ``documents`` — сколько документов взять (случайно по seed);
+    - ``per_document`` — сколько рефератов на документ (None = все доступные;
+      N = случайно N из доступных по seed).
+
+    Возвращает [{publication_id, candidates:[referaты…]}] в порядке отбора.
+    """
+    rng = random.Random(seed)
+
+    by_doc: dict = {}
+    for row in pool:
+        by_doc.setdefault(row["publication_id"], []).append(row)
+
+    # Документы, пригодные для ранжирования: ≥2 кандидатов, а при distinct_models
+    # — ≥2 РАЗНЫХ моделей (pool и так даёт по одному на модель, но перестрахуемся).
+    eligible = []
+    for pub_id, cands in by_doc.items():
+        if distinct_models:
+            seen, unique = set(), []
+            for c in cands:
+                if c.get("model") not in seen:
+                    seen.add(c.get("model"))
+                    unique.append(c)
+            cands = unique
+        if len(cands) >= 2:
+            eligible.append((pub_id, cands))
+
+    eligible.sort(key=lambda t: t[0])          # детерминизм до перемешивания
+    rng.shuffle(eligible)
+    chosen = eligible[:documents]
+
+    result = []
+    for pub_id, cands in chosen:
+        picked = list(cands)
+        if per_document is not None and per_document < len(picked):
+            picked = rng.sample(picked, per_document)
+        # Не меньше двух: набор из одного реферата ранжировать нельзя.
+        if len(picked) < 2:
+            continue
+        result.append({"publication_id": pub_id, "candidates": picked})
+    return result
+
+
+def ranking_sample_stats(documents: list[dict]) -> dict:
+    """Сводка ranking-выборки для предпросмотра и провенанса."""
+    sizes = [len(d["candidates"]) for d in documents]
+    models: Counter = Counter()
+    for doc in documents:
+        for cand in doc["candidates"]:
+            if cand.get("model"):
+                models[cand["model"]] += 1
+    return {
+        "documents": len(documents),
+        "candidates_total": sum(sizes),
+        "avg_per_document": round(sum(sizes) / len(sizes), 2) if sizes else 0,
+        "min_per_document": min(sizes) if sizes else 0,
+        "max_per_document": max(sizes) if sizes else 0,
+        "by_model": dict(models),
+    }
+
+
 def expert_order(item_ids: list[int], seed: int, code: str) -> list[int]:
     """Своя перестановка позиций для эксперта (детерминирована seed+кодом)."""
     order = list(item_ids)

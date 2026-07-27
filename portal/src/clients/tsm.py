@@ -44,6 +44,10 @@ class HttpTSMClient(BaseHttpClient):
         """
         return self._post("/validation/analyze", payload)
 
+    def analyze_ranking(self, payload: dict) -> dict:
+        """Анализ ранжирования (§4.3.4): согласие экспертов (W) и порядок метрик."""
+        return self._post("/validation/analyze-ranking", payload)
+
 
 class DummyTSMClient:
     """Заглушка TSM: один готовый профиль, «мгновенная» калибровка."""
@@ -85,6 +89,16 @@ class DummyTSMClient:
             "n_items_correlated": 0,
             "experts": payload.get("experts") or [],
             "notes": ["заглушка портала — статистика не считалась"],
+        }
+
+    def analyze_ranking(self, payload: dict) -> dict:
+        """Заглушка анализа ранжирования: форма ответа без статистики."""
+        docs = payload.get("documents") or []
+        return {
+            "kind": "ranking", "profile_id": payload.get("profile_id"),
+            "n_documents": len(docs), "n_documents_ranked": 0,
+            "experts": [], "agreement": {"kendall_w_mean": None, "n_documents": 0},
+            "metrics": [], "notes": ["заглушка портала — статистика не считалась"],
         }
 
 

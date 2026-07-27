@@ -37,10 +37,13 @@ from .experiments import (inner_config, resolve_selection,
 from .results import (experiment_csv, runs_export_csv, study_provenance,
                       study_rows_to_csv, validation_csv, write_study_tables,
                       write_validation_tables)
-from .expert import (DEFAULT_CRITERIA, DEFAULT_DEFECTS, build_sample,
-                     expert_order, resolve_sizes, sample_stats)
-from .questionnaire import (ORIGINAL_MODES, apply_answers, parse_markdown,
-                            render_markdown)
+from .expert import (DEFAULT_CRITERIA, DEFAULT_DEFECTS, build_ranking_sample,
+                     build_sample, expert_order, ranking_sample_stats,
+                     resolve_sizes, sample_stats)
+from .questionnaire import (ORIGINAL_MODES, apply_answers,
+                            apply_ranking_answers, parse_markdown,
+                            parse_ranking_markdown, render_markdown,
+                            render_ranking_markdown)
 from .ingest import batch_dir, read_item_text
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       ExperimentDetail, ExperimentRequest, ExpertRatingRequest,
@@ -48,9 +51,9 @@ from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       HealthResponse, IngestCommitRequest, IngestDetail,
                       IngestScanRequest, LoadModelRequest, PublicationDetail,
                       PublicationList, PublicationsDeleteRequest, RunAccepted,
-                      QuestionnaireImport, RunInfo, RunList, RunRequest,
-                      RunsDeleteRequest, RunsSelection, ServicesResponse,
-                      StudyDetail, StudyRequest)
+                      ExpertRankingRequest, QuestionnaireImport, RunInfo,
+                      RunList, RunRequest, RunsDeleteRequest, RunsSelection,
+                      ServicesResponse, StudyDetail, StudyRequest)
 from .study import build_grid, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
                     run_ingest_commit_task, run_ingest_preview_task,
@@ -800,6 +803,7 @@ def _study_info(row: dict) -> ExpertStudyInfo:
     created = row.get("created_at")
     return ExpertStudyInfo(
         study_id=row["id"], label=row.get("label"), status=row["status"],
+        kind=row.get("kind") or "rating",
         items_count=row.get("items_count") or 0,
         experts_count=row.get("experts_count") or 0,
         ratings_count=row.get("ratings_count") or 0,
@@ -811,6 +815,17 @@ def _study_info(row: dict) -> ExpertStudyInfo:
           summary="Предпросмотр объёма выборки без записи в БД")
 def preview_expert_sample(request: ExpertStudyRequest):
     """Сколько позиций даст текущий дизайн и хватит ли материала в корпусе."""
+    if request.kind == "ranking":
+        rd = request.ranking
+        with _db() as db:
+            pool = db.ranking_pool(source=rd.source)
+            docs = build_ranking_sample(
+                pool, documents=rd.documents, per_document=rd.per_document,
+                distinct_models=rd.distinct_models, seed=rd.seed)
+        return {"kind": "ranking",
+                "pool": {"candidates": len(pool)},
+                "sample": ranking_sample_stats(docs)}
+
     d = request.design
     core_n, strata_n, anchors_n = resolve_sizes(d.core, d.strata, d.anchors, d.total)
     with _db() as db:
@@ -819,7 +834,8 @@ def preview_expert_sample(request: ExpertStudyRequest):
         items = build_sample(pool, authors, core=d.core, strata=d.strata,
                              anchors=d.anchors, total=d.total,
                              min_per_class=d.min_per_class, seed=d.seed)
-    return {"sizes": {"core": core_n, "strata": strata_n, "anchors": anchors_n,
+    return {"kind": "rating",
+            "sizes": {"core": core_n, "strata": strata_n, "anchors": anchors_n,
                       "total": core_n + strata_n + anchors_n},
             "pool": {"machine": len(pool), "author": len(authors)},
             "sample": sample_stats(items)}
@@ -834,6 +850,9 @@ def create_expert_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
     Каждое исследование независимо — своя случайная выборка, свои параметры и
     своя группа экспертов (можно провести пилот, затем основной опрос).
     """
+    if request.kind == "ranking":
+        return _create_ranking_study(request)
+
     d = request.design
     with _db() as db:
         pool = db.expert_sampling_pool(source=d.source)
@@ -856,9 +875,35 @@ def create_expert_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
             "sample": sample_stats(items),
             "portal_version": VERSION,
         }
-        study_id = db.create_expert_study(request.label, design)
+        study_id = db.create_expert_study(request.label, design, kind="rating")
         item_ids = db.add_expert_items(study_id, items)
         orders = {code: expert_order(item_ids, d.seed, code)
+                  for code in request.experts}
+        db.add_experts(study_id, request.experts, orders)
+    return get_expert_study(study_id)
+
+
+def _create_ranking_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
+    """Создать ranking-исследование: документы с наборами рефератов."""
+    rd = request.ranking
+    with _db() as db:
+        pool = db.ranking_pool(source=rd.source)
+        docs = build_ranking_sample(
+            pool, documents=rd.documents, per_document=rd.per_document,
+            distinct_models=rd.distinct_models, seed=rd.seed)
+        if not docs:
+            raise HTTPException(
+                status_code=400,
+                detail="Выборка пуста: нет документов с ≥2 рефератами разных "
+                       "моделей под заданный фильтр корпуса")
+        design = {
+            **rd.model_dump(mode="json"),
+            "sample": ranking_sample_stats(docs),
+            "portal_version": VERSION,
+        }
+        study_id = db.create_expert_study(request.label, design, kind="ranking")
+        item_ids = db.add_ranking_items(study_id, docs)
+        orders = {code: expert_order(item_ids, rd.seed, code)
                   for code in request.experts}
         db.add_experts(study_id, request.experts, orders)
     return get_expert_study(study_id)
@@ -905,15 +950,30 @@ def expert_worklist(study_id: int, expert: str = Query(...)):
         if study is None:
             raise HTTPException(status_code=404,
                                 detail=f"Исследование {study_id} не найдено")
-        rows = db.expert_worklist(study_id, expert)
-        if not rows and not db.expert_order_of(study_id, expert):
+        if not db.expert_order_of(study_id, expert):
             raise HTTPException(
                 status_code=404,
                 detail=f"Эксперт {expert!r} не числится в исследовании {study_id}")
+        if study.get("kind") == "ranking":
+            docs = db.ranking_worklist(study_id, expert)
+            return {
+                "study_id": study_id, "status": study["status"], "kind": "ranking",
+                "items": [{
+                    "item_id": d["item_id"],
+                    "publication_title": d.get("publication_title"),
+                    "original_text": d.get("original_text"),
+                    "candidates": [{"cand_id": c["cand_id"],
+                                    "summary_text": c["summary_text"]}
+                                   for c in d["candidates"]],
+                    "ranks": d.get("ranks") or {},
+                } for d in docs],
+            }
+        rows = db.expert_worklist(study_id, expert)
     design = study.get("design") or {}
     return {
         "study_id": study_id,
         "status": study["status"],
+        "kind": "rating",
         "criteria": design.get("criteria") or DEFAULT_CRITERIA,
         "defects": design.get("defects") or DEFAULT_DEFECTS,
         "items": [{
@@ -948,6 +1008,27 @@ def save_expert_rating(study_id: int, request: ExpertRatingRequest):
                     "consistency": request.consistency,
                     "fluency": request.fluency, "relevance": request.relevance},
             defects=request.defects, comment=request.comment)
+    if not saved:
+        raise HTTPException(status_code=404,
+                            detail="Неизвестный эксперт или позиция исследования")
+    return {"status": "ok", "item_id": request.item_id}
+
+
+@app.post("/api/expert-studies/{study_id}/rankings", tags=["expert"],
+          summary="Сохранить упорядочение набора (ranking)")
+def save_expert_ranking(study_id: int, request: ExpertRankingRequest):
+    """Записать ранги кандидатов документа (1 — лучший; ничьи допускаются)."""
+    with _db() as db:
+        study = db.get_expert_study(study_id)
+        if study is None:
+            raise HTTPException(status_code=404,
+                                detail=f"Исследование {study_id} не найдено")
+        if study["status"] == "closed":
+            raise HTTPException(status_code=409,
+                                detail="Исследование закрыто для правок")
+        saved = db.save_expert_ranking(
+            study_id, request.expert, request.item_id,
+            ranks=request.ranks, comment=request.comment)
     if not saved:
         raise HTTPException(status_code=404,
                             detail="Неизвестный эксперт или позиция исследования")
@@ -991,17 +1072,23 @@ def expert_questionnaire(
         if study is None:
             raise HTTPException(status_code=404,
                                 detail=f"Исследование {study_id} не найдено")
-        items = db.expert_worklist(study_id, expert)
-        if not items and not db.expert_order_of(study_id, expert):
+        if not db.expert_order_of(study_id, expert):
             raise HTTPException(
                 status_code=404,
                 detail=f"Эксперт {expert!r} не числится в исследовании {study_id}")
-    design = study.get("design") or {}
-    text = render_markdown(
-        study_id=study_id, expert_code=expert, items=items,
-        criteria=design.get("criteria") or DEFAULT_CRITERIA,
-        defects=design.get("defects") or DEFAULT_DEFECTS,
-        study_label=study.get("label"), original=original)
+        if study.get("kind") == "ranking":
+            docs = db.ranking_worklist(study_id, expert)
+            text = render_ranking_markdown(
+                study_id=study_id, expert_code=expert, items=docs,
+                study_label=study.get("label"))
+        else:
+            items = db.expert_worklist(study_id, expert)
+            design = study.get("design") or {}
+            text = render_markdown(
+                study_id=study_id, expert_code=expert, items=items,
+                criteria=design.get("criteria") or DEFAULT_CRITERIA,
+                defects=design.get("defects") or DEFAULT_DEFECTS,
+                study_label=study.get("label"), original=original)
     filename = f"anketa_study{study_id}_{expert}.md"
     return Response(
         content=text, media_type="text/markdown; charset=utf-8",
@@ -1017,7 +1104,10 @@ def import_expert_questionnaire(study_id: int, request: QuestionnaireImport):
     Исследование и эксперт берутся из служебных меток файла; несовпадение с
     адресом запроса — ошибка, иначе ответы легко уехали бы не туда.
     """
-    parsed = parse_markdown(request.markdown)
+    # Вид анкеты определяем по метке `<!-- kind: ranking -->` в файле.
+    is_ranking = "<!-- kind: ranking -->" in request.markdown
+    parsed = (parse_ranking_markdown(request.markdown) if is_ranking
+              else parse_markdown(request.markdown))
     if parsed["items_found"] == 0:
         raise HTTPException(
             status_code=422,
@@ -1047,7 +1137,16 @@ def import_expert_questionnaire(study_id: int, request: QuestionnaireImport):
         if study["status"] == "closed":
             raise HTTPException(status_code=409,
                                 detail="Исследование закрыто для правок")
-        result = apply_answers(db, study_id, expert, parsed["answers"])
+        study_ranking = study.get("kind") == "ranking"
+        if is_ranking != study_ranking:
+            raise HTTPException(
+                status_code=409,
+                detail="Тип анкеты не совпадает с типом исследования "
+                       f"({'ranking' if study_ranking else 'rating'})")
+        if is_ranking:
+            result = apply_ranking_answers(db, study_id, expert, parsed["answers"])
+        else:
+            result = apply_answers(db, study_id, expert, parsed["answers"])
     return {"study_id": study_id, "expert": expert,
             "items_in_file": parsed["items_found"],
             "filled": len(parsed["answers"]), **result}
@@ -1074,6 +1173,8 @@ def analyze_expert_study(
         if study is None:
             raise HTTPException(status_code=404,
                                 detail=f"Исследование {study_id} не найдено")
+        if study.get("kind") == "ranking":
+            return _analyze_ranking_study(db, study_id, profile_id, method, bootstrap)
         items = db.list_expert_items(study_id)
         ratings = db.expert_ratings(study_id)
         experts = [e["code"] for e in db.list_experts(study_id)]
@@ -1109,6 +1210,39 @@ def analyze_expert_study(
         "scope": scope, "method": method, "vote": vote, "bootstrap": bootstrap,
     }
     result = tsm_client.analyze_validation(payload)
+    result["study_id"] = study_id
+    return result
+
+
+def _analyze_ranking_study(db, study_id: int, profile_id: Optional[str],
+                           method: str, bootstrap: int) -> dict:
+    """Сборка данных ranking-исследования и отправка в TSM на анализ."""
+    docs = db.ranking_data(study_id)
+    if not docs:
+        raise HTTPException(status_code=400, detail="В исследовании нет документов")
+
+    if profile_id is None:
+        found = Counter(c["diagnosis"].get("profile_id")
+                        for d in docs for c in d["candidates"]
+                        if (c.get("diagnosis") or {}).get("profile_id"))
+        if not found:
+            raise HTTPException(
+                status_code=400,
+                detail="Не удалось определить профиль выборки — укажите profile_id")
+        profile_id = found.most_common(1)[0][0]
+
+    payload = {
+        "profile_id": profile_id, "method": method, "bootstrap": bootstrap,
+        "documents": [{
+            "item_id": d["item_id"],
+            "candidates": [{"cand_id": c["cand_id"],
+                            "abstract_id": c["abstract_id"]}
+                           for c in d["candidates"]],
+            "rankings": [{"expert": r["expert"], "ranks": r["ranks"]}
+                         for r in d["rankings"]],
+        } for d in docs],
+    }
+    result = tsm_client.analyze_ranking(payload)
     result["study_id"] = study_id
     return result
 

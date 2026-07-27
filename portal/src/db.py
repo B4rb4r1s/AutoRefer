@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import random
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -46,6 +47,7 @@ PORTAL_MIGRATIONS = [
     _DATA_DIR / "migrations" / "2026_07_portal_study.sql",
     _DATA_DIR / "migrations" / "2026_07_expert_validation.sql",
     _DATA_DIR / "migrations" / "2026_07_portal_ingest.sql",
+    _DATA_DIR / "migrations" / "2026_07_expert_ranking.sql",
 ]
 
 _RUN_COLUMNS = ("id, kind, parent_id, status, publication_id, config, result, "
@@ -644,11 +646,13 @@ class PortalDB(Database):
             return cur.fetchall()
 
     @_resilient
-    def create_expert_study(self, label: Optional[str], design: dict) -> int:
+    def create_expert_study(self, label: Optional[str], design: dict,
+                            kind: str = "rating") -> int:
         with self.cursor() as cur:
             cur.execute(
-                "INSERT INTO expert_studies (label, design) VALUES (%s, %s) "
-                "RETURNING id", (label, Jsonb(design)))
+                "INSERT INTO expert_studies (label, design, kind) "
+                "VALUES (%s, %s, %s) RETURNING id",
+                (label, Jsonb(design), kind))
             return cur.fetchone()["id"]
 
     @_resilient
@@ -703,7 +707,7 @@ class PortalDB(Database):
     def get_expert_study(self, study_id: int) -> Optional[dict]:
         with self.cursor(commit=False) as cur:
             cur.execute(
-                "SELECT id, label, status, design, created_at, closed_at "
+                "SELECT id, label, status, kind, design, created_at, closed_at "
                 "FROM expert_studies WHERE id = %s", (study_id,))
             return cur.fetchone()
 
@@ -713,14 +717,20 @@ class PortalDB(Database):
         with self.cursor(commit=False) as cur:
             cur.execute(
                 """
-                SELECT s.id, s.label, s.status, s.design, s.created_at, s.closed_at,
+                SELECT s.id, s.label, s.status, s.kind, s.design,
+                       s.created_at, s.closed_at,
                        (SELECT count(*) FROM expert_items i WHERE i.study_id = s.id)
                            AS items_count,
                        (SELECT count(*) FROM experts e WHERE e.study_id = s.id)
                            AS experts_count,
-                       (SELECT count(*) FROM expert_ratings r
+                       -- Оценок: rating-оценки + ranking-упорядочения (по виду
+                       -- заполнено что-то одно, поэтому сумма корректна).
+                       ((SELECT count(*) FROM expert_ratings r
                             JOIN experts e2 ON e2.id = r.expert_id
-                            WHERE e2.study_id = s.id) AS ratings_count
+                            WHERE e2.study_id = s.id)
+                        + (SELECT count(*) FROM expert_rankings rk
+                            JOIN experts e3 ON e3.id = rk.expert_id
+                            WHERE e3.study_id = s.id)) AS ratings_count
                 FROM expert_studies s
                 ORDER BY s.id DESC
                 LIMIT %s
@@ -753,8 +763,10 @@ class PortalDB(Database):
             cur.execute(
                 """
                 SELECT e.id, e.code, e.item_order,
-                       (SELECT count(*) FROM expert_ratings r
-                        WHERE r.expert_id = e.id) AS rated
+                       ((SELECT count(*) FROM expert_ratings r
+                         WHERE r.expert_id = e.id)
+                        + (SELECT count(*) FROM expert_rankings rk
+                           WHERE rk.expert_id = e.id)) AS rated
                 FROM experts e WHERE e.study_id = %s ORDER BY e.code
                 """, (study_id,))
             return cur.fetchall()
@@ -871,6 +883,203 @@ class PortalDB(Database):
                 WHERE id = %s RETURNING id
                 """, (status, status, study_id))
             return cur.fetchone() is not None
+
+    # ── Ранжирование (kind='ranking') ────────────────────────────────────
+
+    @_resilient
+    def ranking_pool(self, source: Optional[str] = None,
+                     limit: int = 100_000) -> list[dict]:
+        """Кандидаты для ранжирования: машинные рефераты с диагнозом, по одному
+        на (документ, модель).
+
+        Единица ranking — документ с несколькими рефератами РАЗНЫХ моделей.
+        Если модель прогоняли не раз, берётся последний прогон (max run_id).
+        Группировку по документам и отбор делает expert.build_ranking_sample.
+        """
+        conditions = ["r.status = 'done'",
+                      "r.result->>'abstract_id' IS NOT NULL",
+                      "r.result->>'class' IS NOT NULL",
+                      "r.publication_id IS NOT NULL"]
+        params: list = []
+        if source:
+            conditions.append("p.source = %s")
+            params.append(source)
+        where = " AND ".join(conditions)
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                f"""
+                SELECT DISTINCT ON (r.publication_id, r.result->>'model')
+                       (r.result->>'abstract_id')::int AS abstract_id,
+                       r.publication_id,
+                       r.id                            AS run_id,
+                       r.result->>'class'              AS stratum,
+                       (r.result->>'q')::float         AS q,
+                       r.result->'z'                   AS z,
+                       r.result->>'model'              AS model,
+                       r.config->>'backend'            AS backend,
+                       r.config->>'profile_id'         AS profile_id
+                FROM portal_runs r
+                LEFT JOIN publications p ON p.id = r.publication_id
+                WHERE {where}
+                ORDER BY r.publication_id, r.result->>'model', r.id DESC
+                LIMIT %s
+                """, params + [limit])
+            return cur.fetchall()
+
+    @_resilient
+    def add_ranking_items(self, study_id: int,
+                          documents: list[dict]) -> list[int]:
+        """Записать позиции-документы и их кандидатов; вернуть id позиций.
+
+        ``documents`` — [{publication_id, candidates:[{abstract_id, run_id,
+        model, q, z, class, backend}]}]; кандидатам присваивается slot по
+        порядку. Диагноз кандидата хранится, но эксперту не отдаётся.
+        """
+        item_ids = []
+        with self.cursor() as cur:
+            for doc in documents:
+                cur.execute(
+                    """
+                    INSERT INTO expert_items
+                        (study_id, abstract_id, publication_id, role)
+                    VALUES (%s, NULL, %s, 'ranking')
+                    RETURNING id
+                    """, (study_id, doc["publication_id"]))
+                item_id = cur.fetchone()["id"]
+                item_ids.append(item_id)
+                for slot, cand in enumerate(doc["candidates"]):
+                    cur.execute(
+                        """
+                        INSERT INTO expert_candidates
+                            (item_id, abstract_id, slot, run_id, diagnosis)
+                        VALUES (%s, %s, %s, %s, %s)
+                        """,
+                        (item_id, cand["abstract_id"], slot, cand.get("run_id"),
+                         Jsonb({"class": cand.get("stratum") or cand.get("class"),
+                                "q": cand.get("q"), "z": cand.get("z"),
+                                "model": cand.get("model"),
+                                "backend": cand.get("backend"),
+                                "profile_id": cand.get("profile_id")})))
+        return item_ids
+
+    @_resilient
+    def ranking_worklist(self, study_id: int, expert_code: str) -> list[dict]:
+        """Документы с наборами рефератов для ранжирования (слепо).
+
+        Кандидаты отдаются БЕЗ модели/диагноза, помеченные только своим id и
+        каноническим slot; порядок предъявления — свой у эксперта (перестановка
+        по expert_order_of). Уже сохранённые ранги подставляются.
+        """
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                """
+                SELECT i.id AS item_id, p.title AS publication_title,
+                       coalesce(p.clean_text, p.full_text) AS original_text,
+                       rk.ranks, rk.comment
+                FROM expert_items i
+                JOIN experts e ON e.study_id = i.study_id AND e.code = %s
+                LEFT JOIN publications p ON p.id = i.publication_id
+                LEFT JOIN expert_rankings rk
+                       ON rk.item_id = i.id AND rk.expert_id = e.id
+                WHERE i.study_id = %s
+                """, (expert_code, study_id))
+            items = {row["item_id"]: {**row, "candidates": []}
+                     for row in cur.fetchall()}
+            if items:
+                cur.execute(
+                    """
+                    SELECT c.id AS cand_id, c.item_id, c.slot, a.text AS summary_text
+                    FROM expert_candidates c
+                    JOIN abstracts a ON a.id = c.abstract_id
+                    WHERE c.item_id = ANY(%s)
+                    ORDER BY c.item_id, c.slot
+                    """, (list(items),))
+                for row in cur.fetchall():
+                    if row["item_id"] in items:
+                        items[row["item_id"]]["candidates"].append({
+                            "cand_id": row["cand_id"], "slot": row["slot"],
+                            "summary_text": row["summary_text"]})
+
+        order = self.expert_order_of(study_id, expert_code)
+        position = {item_id: idx for idx, item_id in enumerate(order)}
+        result = sorted(items.values(),
+                        key=lambda r: position.get(r["item_id"], 10**9))
+        # Свой порядок предъявления кандидатов внутри документа (слепота).
+        for row in result:
+            shuffled = list(row["candidates"])
+            random.Random(f"{study_id}:{expert_code}:{row['item_id']}").shuffle(shuffled)
+            row["candidates"] = shuffled
+        return result
+
+    @_resilient
+    def save_expert_ranking(self, study_id: int, expert_code: str, item_id: int,
+                            ranks: dict, comment: Optional[str]) -> bool:
+        """Сохранить/обновить упорядочение набора экспертом (idempotent).
+
+        ``ranks`` — {cand_id: ранг}; принимаются только кандидаты этой позиции.
+        """
+        with self.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM experts WHERE study_id = %s AND code = %s",
+                (study_id, expert_code))
+            expert = cur.fetchone()
+            if expert is None:
+                return False
+            cur.execute(
+                "SELECT 1 FROM expert_items WHERE id = %s AND study_id = %s",
+                (item_id, study_id))
+            if cur.fetchone() is None:
+                return False
+            cur.execute(
+                "SELECT id FROM expert_candidates WHERE item_id = %s", (item_id,))
+            valid = {row["id"] for row in cur.fetchall()}
+            clean = {str(cid): int(rank) for cid, rank in ranks.items()
+                     if int(cid) in valid and rank is not None}
+
+            cur.execute(
+                """
+                INSERT INTO expert_rankings (item_id, expert_id, ranks, comment)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (item_id, expert_id) DO UPDATE SET
+                    ranks = EXCLUDED.ranks, comment = EXCLUDED.comment,
+                    updated_at = CURRENT_TIMESTAMP
+                """, (item_id, expert["id"], Jsonb(clean), comment))
+            return True
+
+    @_resilient
+    def ranking_data(self, study_id: int) -> list[dict]:
+        """Позиции ranking с кандидатами (диагноз) и рангами экспертов — для анализа."""
+        with self.cursor(commit=False) as cur:
+            cur.execute(
+                """
+                SELECT c.id AS cand_id, c.item_id, c.abstract_id, c.diagnosis,
+                       i.publication_id
+                FROM expert_candidates c
+                JOIN expert_items i ON i.id = c.item_id
+                WHERE i.study_id = %s ORDER BY c.item_id, c.slot
+                """, (study_id,))
+            items: dict = {}
+            for row in cur.fetchall():
+                item = items.setdefault(row["item_id"], {
+                    "item_id": row["item_id"],
+                    "publication_id": row["publication_id"],
+                    "candidates": [], "rankings": []})
+                item["candidates"].append({
+                    "cand_id": row["cand_id"], "abstract_id": row["abstract_id"],
+                    "diagnosis": row["diagnosis"] or {}})
+
+            cur.execute(
+                """
+                SELECT rk.item_id, e.code AS expert_code, rk.ranks
+                FROM expert_rankings rk
+                JOIN experts e ON e.id = rk.expert_id
+                WHERE e.study_id = %s
+                """, (study_id,))
+            for row in cur.fetchall():
+                if row["item_id"] in items:
+                    items[row["item_id"]]["rankings"].append({
+                        "expert": row["expert_code"], "ranks": row["ranks"] or {}})
+        return list(items.values())
 
     @_resilient
     def delete_expert_study(self, study_id: int) -> bool:

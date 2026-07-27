@@ -226,6 +226,130 @@ def _parse_score(cell: str) -> Optional[int]:
     return int(match.group(0))
 
 
+# ────────────────────────────────────────────────────────────────────────
+# Анкета ранжирования (kind='ranking')
+# ────────────────────────────────────────────────────────────────────────
+
+_CAND_RE = re.compile(r"<!--\s*cand:\s*(\d+)\s*-->")
+_RANK_RE = re.compile(r"\*\*Ранг[^:]*:\*\*\s*(?P<rank>\d+)")
+
+
+def render_ranking_markdown(
+    *, study_id: int, expert_code: str, items: Sequence[dict],
+    study_label: Optional[str] = None,
+) -> str:
+    """Анкета ранжирования: на документ — набор рефератов с полем «Ранг».
+
+    ``items`` — из `db.ranking_worklist` (документы с кандидатами в порядке
+    предъявления этого эксперта; кандидаты помечены cand_id и slot, без модели
+    и оценки). Ранг проставляется числом (1 — лучший); одинаковые числа —
+    ничья (два реферата равного качества).
+    """
+    lines = [
+        f"<!-- study: {study_id} -->",
+        f"<!-- expert: {expert_code} -->",
+        f"<!-- kind: ranking -->",
+        "",
+        f"# Ранжирование рефератов — {study_label or f'исследование №{study_id}'}",
+        "",
+        f"**Эксперт:** {expert_code}  ",
+        f"**Документов:** {len(items)}",
+        "",
+        "## Как заполнять",
+        "",
+        "К каждому документу дано несколько рефератов. Проставьте им **ранг**: "
+        "`1` — лучший, дальше по убыванию качества. Если два реферата "
+        "неразличимы по качеству, поставьте им **одинаковый** ранг.",
+        "",
+        "Служебные пометки `<!-- cand: … -->` не трогайте — по ним ответы "
+        "возвращаются в систему.",
+        "",
+        "---",
+        "",
+    ]
+    for number, item in enumerate(items, start=1):
+        lines += _render_ranking_item(number, item)
+    lines += ["", "*Конец анкеты. Сохраните файл и верните его организатору.*", ""]
+    return "\n".join(lines)
+
+
+def _render_ranking_item(number: int, item: dict) -> list[str]:
+    ranks = item.get("ranks") or {}
+    title = item.get("publication_title") or "без названия"
+    lines = [f"<!-- item: {item['item_id']} -->",
+             f"## Документ {number}: {title}", ""]
+
+    text = (item.get("original_text") or "").strip()
+    if text:
+        shortened = text[:SHORT_LIMIT]
+        suffix = " …(текст сокращён)" if len(text) > SHORT_LIMIT else ""
+        lines += ["<details><summary>Текст документа</summary>", "",
+                  _quote(shortened + suffix), "", "</details>", ""]
+
+    for letter_index, cand in enumerate(item.get("candidates") or []):
+        label = chr(ord("А") + letter_index) if letter_index < 32 else str(letter_index + 1)
+        current = ranks.get(str(cand["cand_id"]))
+        lines += [
+            f"<!-- cand: {cand['cand_id']} -->",
+            f"### Реферат {label}", "",
+            _quote((cand.get("summary_text") or "").strip()), "",
+            f"**Ранг (1 — лучший):** {current if current is not None else ''}", "",
+        ]
+    lines += ["---", ""]
+    return lines
+
+
+def parse_ranking_markdown(text: str) -> dict:
+    """Разобрать заполненную ranking-анкету.
+
+    Возвращает ``{study_id, expert, answers}``; ``answers`` —
+    ``[{item_id, ranks:{cand_id: ранг}}]`` только для документов, где проставлен
+    хоть один ранг. Разбор опирается на метки item/cand, форматирование можно
+    править.
+    """
+    study_match = _STUDY_RE.search(text)
+    expert_match = _EXPERT_RE.search(text)
+
+    answers = []
+    for item_id, block in _split_items(text):
+        ranks = _parse_ranking_block(block)
+        if ranks:
+            answers.append({"item_id": item_id, "ranks": ranks})
+
+    return {
+        "study_id": int(study_match.group(1)) if study_match else None,
+        "expert": expert_match.group(1).strip() if expert_match else None,
+        "answers": answers,
+        "items_found": len(_split_items(text)),
+    }
+
+
+def _parse_ranking_block(block: str) -> dict:
+    """Ранги кандидатов документа: {cand_id: ранг} по меткам cand + полю «Ранг»."""
+    ranks = {}
+    cand_matches = list(_CAND_RE.finditer(block))
+    for index, match in enumerate(cand_matches):
+        cand_id = match.group(1)
+        start = match.end()
+        end = cand_matches[index + 1].start() if index + 1 < len(cand_matches) else len(block)
+        rank_match = _RANK_RE.search(block[start:end])
+        if rank_match:
+            ranks[cand_id] = int(rank_match.group("rank"))
+    return ranks
+
+
+def apply_ranking_answers(db, study_id: int, expert_code: str,
+                          answers: Iterable[dict]) -> dict:
+    """Записать разобранные упорядочения тем же путём, что и веб-интерфейс."""
+    applied = skipped = 0
+    for answer in answers:
+        ok = db.save_expert_ranking(study_id, expert_code, answer["item_id"],
+                                    ranks=answer.get("ranks") or {}, comment=None)
+        applied += 1 if ok else 0
+        skipped += 0 if ok else 1
+    return {"applied": applied, "skipped": skipped}
+
+
 def apply_answers(db, study_id: int, expert_code: str,
                   answers: Iterable[dict]) -> dict:
     """Записать разобранные ответы (тем же путём, что и веб-интерфейс)."""

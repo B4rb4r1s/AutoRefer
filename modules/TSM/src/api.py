@@ -21,6 +21,7 @@ from .schemas import (
     HealthResponse,
     ProfileSummary,
     QComponents,
+    RankingAnalyzeRequest,
     ValidationRequest,
 )
 
@@ -113,6 +114,67 @@ def diagnose_from_metrics(req: DiagnoseFromMetricsRequest) -> DiagnoseResponse:
                             components=QComponents(**components))
 
 
+def _auto_for_abstracts(profile, abstract_ids: list[int]) -> tuple[dict, int]:
+    """Автоматические оценки по рефератам: {abstract_id: {Q,…,ROUGE-L,BERTScore}}.
+
+    Метрики берутся из `similarity_metrics` (повторный BERTScore не нужен) и
+    нормализуются профилем. Рефераты без всех трёх сохранённых метрик
+    пропускаются (второе значение кортежа — их число).
+    """
+    stored = db.read_metrics_for_abstracts(settings.db_dsn, abstract_ids)
+    result, skipped = {}, 0
+    for abstract_id in abstract_ids:
+        metrics = stored.get(abstract_id) or {}
+        s_lex = metrics.get(settings.metric_name_lex)
+        s_sem = metrics.get(settings.metric_name_sem)
+        s_comp = metrics.get(settings.metric_name_comp)
+        if None in (s_lex, s_sem, s_comp):
+            skipped += 1
+            continue
+        _z, _cls, q, components = service.diagnose_from_metrics(
+            profile, s_lex, s_sem, s_comp)
+        result[abstract_id] = {"Q": q, **components,
+                               "ROUGE-L": s_lex, "BERTScore": s_sem}
+    return result, skipped
+
+
+@app.post("/validation/analyze-ranking", tags=["validation"],
+          summary="Ранжирование: согласие экспертов (W) и согласованность порядка")
+def validation_analyze_ranking(req: RankingAnalyzeRequest) -> dict:
+    """Насколько метрика воспроизводит экспертный порядок рефератов (§ 4.3.4).
+
+    Автоматические оценки кандидатов TSM считает сам из сохранённых метрик +
+    профиль. Кандидаты без метрик исключаются из своего документа.
+    """
+    profile = _load_or_404(req.profile_id)
+    all_ids = [c.abstract_id for d in req.documents for c in d.candidates]
+    try:
+        auto_by_abstract, skipped = _auto_for_abstracts(profile, all_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except service.ProfileNotCalibrated as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    documents = []
+    for doc in req.documents:
+        cands = [{"cand_id": c.cand_id,
+                  "auto": auto_by_abstract.get(c.abstract_id) or {}}
+                 for c in doc.candidates]
+        documents.append({
+            "item_id": doc.item_id, "candidates": cands,
+            "rankings": [r.model_dump() for r in doc.rankings]})
+
+    result = validation.ranking_analyze(
+        documents, method=req.method, n_boot=req.bootstrap, seed=req.seed)
+    result["profile_id"] = req.profile_id
+    result["candidates_without_metrics"] = skipped
+    if skipped:
+        result["notes"].append(
+            f"У {skipped} рефератов нет сохранённых метрик — они исключены "
+            "из своих наборов.")
+    return result
+
+
 @app.post("/validation/analyze", tags=["validation"],
           summary="Экспертная валидация: согласие экспертов и согласованность метрик")
 def validation_analyze(req: ValidationRequest) -> dict:
@@ -125,30 +187,17 @@ def validation_analyze(req: ValidationRequest) -> dict:
     """
     profile = _load_or_404(req.profile_id)
     try:
-        stored = db.read_metrics_for_abstracts(
-            settings.db_dsn, [i.abstract_id for i in req.items])
+        auto_by_abstract, skipped = _auto_for_abstracts(
+            profile, [i.abstract_id for i in req.items])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except service.ProfileNotCalibrated as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    items, skipped = [], 0
-    for item in req.items:
-        metrics = stored.get(item.abstract_id) or {}
-        s_lex = metrics.get(settings.metric_name_lex)
-        s_sem = metrics.get(settings.metric_name_sem)
-        s_comp = metrics.get(settings.metric_name_comp)
-        auto: dict = {}
-        if None not in (s_lex, s_sem, s_comp):
-            try:
-                _z, _cls, q, components = service.diagnose_from_metrics(
-                    profile, s_lex, s_sem, s_comp)
-            except service.ProfileNotCalibrated as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            auto = {"Q": q, **components,
-                    "ROUGE-L": s_lex, "BERTScore": s_sem}
-        else:
-            skipped += 1
-        items.append({"item_id": item.item_id, "role": item.role,
-                      "class": item.diag_class, "auto": auto})
+    items = [{"item_id": item.item_id, "role": item.role,
+              "class": item.diag_class,
+              "auto": auto_by_abstract.get(item.abstract_id) or {}}
+             for item in req.items]
 
     experts = req.experts or sorted({r.expert for r in req.ratings})
     result = validation.analyze(

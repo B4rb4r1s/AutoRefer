@@ -21,8 +21,8 @@ if str(_TSM_ROOT) not in sys.path:
 
 from src.validation import (analyze, agreement_table, benjamini_hochberg,  # noqa: E402
                             bootstrap_ci, correlation_table, defect_table,
-                            icc, krippendorff_alpha, rank_correlation,
-                            williams_test)
+                            icc, kendall_w, krippendorff_alpha,
+                            rank_correlation, ranking_analyze, williams_test)
 
 
 def _close(a, b, tol=1e-6):
@@ -277,6 +277,94 @@ def test_analyze_scope_core_vs_all():
     assert any("ядре" in n for n in core["notes"])
     assert any("ROUGE-L и BERTScore" in n for n in core["notes"])
     assert core["agreement"] and core["correlations"]["cells"] and core["defects"]["rows"]
+
+
+# ── Ранжирование (kind='ranking') ─────────────────────────────────────────
+
+def test_kendall_w_perfect_and_none():
+    # Два эксперта дают одинаковый порядок 4 объектов — полное согласие.
+    assert _close(kendall_w([[1, 2, 3, 4], [1, 2, 3, 4]]), 1.0)
+    # Встречный порядок при двух экспертах → W = 0 (суммы рангов равны).
+    assert _close(kendall_w([[1, 2, 3, 4], [4, 3, 2, 1]]), 0.0)
+    # Недостаточно данных.
+    assert kendall_w([[1, 2, 3]]) is None
+
+
+def test_kendall_w_hand_value():
+    """Три эксперта, объекты B<A<C у всех, но с перестановкой у третьего.
+
+    Ранги (объекты A,B,C): Э1 [2,1,3], Э2 [2,1,3], Э3 [1,2,3].
+    Суммы рангов: A=5, B=4, C=9; среднее 6; S=(5-6)²+(4-6)²+(9-6)²=1+4+9=14.
+    W = 12·14 / (3²·(3³−3)) = 168 / (9·24) = 168/216 = 0.7778.
+    """
+    w = kendall_w([[2, 1, 3], [2, 1, 3], [1, 2, 3]])
+    assert _close(w, 0.777778, 1e-5), w
+
+
+def _ranking_docs(metric_matches_expert=True):
+    """Три документа по три реферата; Q согласовано (или нет) с экспертом."""
+    docs = []
+    for d in range(3):
+        cands = []
+        for slot in range(3):
+            # Q убывает со slot; «истинно лучший» — slot 0.
+            q = 0.9 - 0.2 * slot
+            cands.append({"cand_id": d * 10 + slot,
+                          "auto": {"Q": q, "ROUGE-L": q if metric_matches_expert else 1 - q,
+                                   "BERTScore": 0.5}})
+        # Эксперты ранжируют по slot (1 — лучший), т.е. согласны с Q.
+        r1 = {str(d * 10 + s): s + 1 for s in range(3)}
+        r2 = {str(d * 10 + s): s + 1 for s in range(3)}
+        docs.append({"item_id": d, "candidates": cands,
+                     "rankings": [{"expert": "Э1", "ranks": r1},
+                                  {"expert": "Э2", "ranks": r2}]})
+    return docs
+
+
+def test_ranking_analyze_perfect_agreement():
+    result = ranking_analyze(_ranking_docs(True), n_boot=0)
+    assert result["kind"] == "ranking"
+    assert result["n_documents"] == 3 and result["n_documents_ranked"] == 3
+    assert result["experts"] == ["Э1", "Э2"]
+    # Эксперты дают одинаковый порядок → W = 1.
+    assert _close(result["agreement"]["kendall_w_mean"], 1.0)
+    q_row = next(m for m in result["metrics"] if m["metric"] == "Q")
+    # Q полностью воспроизводит порядок эксперта.
+    assert _close(q_row["mean_rho"], 1.0) and q_row["pairwise_accuracy"] == 1.0
+    assert q_row["n_pairs"] == 9          # 3 документа × 3 пары
+
+
+def test_ranking_analyze_disagreement():
+    result = ranking_analyze(_ranking_docs(metric_matches_expert=False), n_boot=0)
+    rouge = next(m for m in result["metrics"] if m["metric"] == "ROUGE-L")
+    # ROUGE в фикстуре обратна эксперту → согласие рушится.
+    assert rouge["pairwise_accuracy"] == 0.0
+    assert rouge["mean_rho"] < 0
+
+
+def test_ranking_pairwise_handles_pairs_of_two():
+    # Документы по ДВА реферата: ρ Спирмена не определён, но точность считается.
+    docs = [{"item_id": 0,
+             "candidates": [{"cand_id": 1, "auto": {"Q": 0.8}},
+                            {"cand_id": 2, "auto": {"Q": 0.4}}],
+             "rankings": [{"expert": "Э1", "ranks": {"1": 1, "2": 2}}]}]
+    result = ranking_analyze(docs, n_boot=0)
+    q_row = next(m for m in result["metrics"] if m["metric"] == "Q")
+    assert q_row["mean_rho"] is None           # пар из двух — ρ не определён
+    assert q_row["pairwise_accuracy"] == 1.0 and q_row["n_pairs"] == 1
+
+
+def test_ranking_ties_excluded_from_pairs():
+    # Эксперт признал два реферата равными (ничья) — пара исключается.
+    docs = [{"item_id": 0,
+             "candidates": [{"cand_id": 1, "auto": {"Q": 0.8}},
+                            {"cand_id": 2, "auto": {"Q": 0.4}},
+                            {"cand_id": 3, "auto": {"Q": 0.6}}],
+             "rankings": [{"expert": "Э1", "ranks": {"1": 1, "2": 1, "3": 2}}]}]
+    result = ranking_analyze(docs, n_boot=0)
+    q_row = next(m for m in result["metrics"] if m["metric"] == "Q")
+    # Пары (1,2) ничья у эксперта — исключена; остаются (1,3) и (2,3) = 2 пары.
+    assert q_row["n_pairs"] == 2
 
 
 def main() -> int:

@@ -50,20 +50,16 @@
     </div>
 
     <div class="card">
-      <div class="texts">
-        <div>
-          <h3>Документ <span class="muted" id="pub-title"></span></h3>
-          <div class="textbox" id="original"></div>
-        </div>
-        <div>
-          <h3>Реферат для оценки</h3>
-          <div class="textbox summary" id="summary"></div>
-        </div>
-      </div>
+      <h3>Документ <span class="muted" id="pub-title"></span></h3>
+      <div class="textbox" id="original"></div>
     </div>
 
-    <div class="card">
-      <h3>Оценка по критериям</h3>
+    <!-- Режим оценок 1–5 (rating) -->
+    <div class="card" id="rating-block">
+      <h3>Реферат для оценки</h3>
+      <div class="textbox summary" id="summary"></div>
+
+      <h3 style="margin-top:1rem">Оценка по критериям</h3>
       <div id="criteria"></div>
 
       <h3 style="margin-top:1.2rem">Замеченные недостатки</h3>
@@ -72,11 +68,22 @@
       <label style="margin-top:.8rem"><span>Комментарий (необязательно)</span>
         <textarea id="comment" rows="2"
                   placeholder="что именно не так, если есть что добавить"></textarea></label>
+    </div>
 
-      <div class="row" style="margin-top:1rem">
+    <!-- Режим ранжирования (ranking) -->
+    <div class="card" id="ranking-block" hidden>
+      <h3>Расставьте рефераты от лучшего к худшему</h3>
+      <p class="muted">Перетаскивайте карточки за область «⠿», лучший — вверху.
+      Ранг у каждой карточки заполняется по порядку автоматически; если два
+      реферата равны по качеству, поставьте им одинаковый ранг вручную.</p>
+      <div id="ranking-list"></div>
+    </div>
+
+    <div class="card">
+      <div class="row">
         <button id="prev">← Назад</button>
         <button class="primary" id="next">Далее →</button>
-        <button id="next-unrated">К первой неоценённой</button>
+        <button id="next-unrated">К первой незаполненной</button>
         <span id="work-msg" class="notice"></span>
       </div>
     </div>

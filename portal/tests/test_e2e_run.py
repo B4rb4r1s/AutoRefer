@@ -562,6 +562,97 @@ def test_expert_study_end_to_end():
         _CLEANUP["expert_studies"].remove(study_id)
 
 
+def _seed_ranking_pool(n_docs: int = 4, models=("m1", "m2", "m3")) -> None:
+    """Публикации с несколькими машинными рефератами РАЗНЫХ моделей + прогоны.
+
+    Для ranking нужен пул, где у документа ≥2 модели; dummy-клиенты abstract_id
+    не пишут, поэтому засеваем напрямую (реферат + завершённый прогон с диагнозом).
+    """
+    db = PortalDB(DSN)
+    try:
+        for i in range(n_docs):
+            pub_id = db.add_publication(
+                title=f"e2e-ranking {i}",
+                full_text="Текст документа для ранжирования рефератов. " * 6,
+                source="portal")
+            _CLEANUP["pubs"].append(pub_id)
+            for j, model in enumerate(models):
+                abstract_id = db.add_abstract(pub_id, "machine",
+                                              f"Реферат {model} документа {i}.")
+                run_id = db.create_run(
+                    "single", {"profile_id": "p", "backend": "dummy"},
+                    publication_id=pub_id)
+                _CLEANUP["runs"].append(run_id)
+                db.finish_run(run_id, {
+                    "summary": f"Реферат {model}.", "class": "c1",
+                    "q": 0.9 - 0.1 * j, "z": {"lex": 0.1, "sem": -0.2, "comp": 0.0},
+                    "model": model, "abstract_id": abstract_id, "iterations": 1})
+    finally:
+        db.close()
+
+
+def test_ranking_study_end_to_end():
+    _seed_ranking_pool(4)
+    with TestClient(app) as client:
+        # Предпросмотр набора ranking-типа.
+        preview = client.post("/api/expert-studies/preview", json={
+            "kind": "ranking",
+            "ranking": {"documents": 10, "source": "portal", "seed": 3}})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["kind"] == "ranking"
+        assert preview.json()["sample"]["documents"] >= 1
+
+        # Создание ranking-исследования.
+        resp = client.post("/api/expert-studies", json={
+            "label": "e2e-ранжирование", "kind": "ranking",
+            "ranking": {"documents": 4, "source": "portal", "seed": 3,
+                        "per_document": 3},
+            "experts": ["Э1", "Э2"]})
+        assert resp.status_code == 201, resp.text
+        detail = resp.json()
+        study_id = detail["study"]["study_id"]
+        _CLEANUP["expert_studies"].append(study_id)
+        assert detail["study"]["kind"] == "ranking"
+
+        # Слепая выдача: набор рефератов документа, без модели/оценки.
+        work = client.get(f"/api/expert-studies/{study_id}/worklist",
+                          params={"expert": "Э1"}).json()
+        assert work["kind"] == "ranking" and work["items"]
+        doc = work["items"][0]
+        assert len(doc["candidates"]) >= 2
+        leaked = {"model", "q", "diagnosis", "class"}
+        assert not (leaked & set(doc["candidates"][0])), doc["candidates"][0]
+
+        # Сохранение упорядочения: ранги 1..m (с ничьёй).
+        cand_ids = [c["cand_id"] for c in doc["candidates"]]
+        ranks = {cid: idx + 1 for idx, cid in enumerate(cand_ids)}
+        ranks[cand_ids[1]] = 1                    # ничья первых двух
+        rate = client.post(f"/api/expert-studies/{study_id}/rankings", json={
+            "expert": "Э1", "item_id": doc["item_id"], "ranks": ranks})
+        assert rate.status_code == 200, rate.text
+
+        # Ранги вернулись при повторном открытии.
+        back = client.get(f"/api/expert-studies/{study_id}/worklist",
+                          params={"expert": "Э1"}).json()
+        saved = next(d for d in back["items"] if d["item_id"] == doc["item_id"])
+        assert saved["ranks"][str(cand_ids[0])] == 1
+
+        # Анкета ranking выгружается и загружается обратно.
+        anketa = client.get(f"/api/expert-studies/{study_id}/questionnaire.md",
+                            params={"expert": "Э2"})
+        assert anketa.status_code == 200
+        assert "<!-- kind: ranking -->" in anketa.text
+        md = anketa.text.replace("**Ранг (1 — лучший):** ", "**Ранг (1 — лучший):** 1", 1)
+        imported = client.post(f"/api/expert-studies/{study_id}/import",
+                               json={"markdown": md})
+        assert imported.status_code == 200, imported.text
+
+        # Анализ ranking проходит через мост (статистику считает TSM).
+        analysis = client.post(f"/api/expert-studies/{study_id}/analysis")
+        assert analysis.status_code == 200, analysis.text
+        assert analysis.json().get("kind") == "ranking"
+
+
 def test_calibration_end_to_end():
     with TestClient(app) as client:
         resp = client.post("/api/calibrations", json={
