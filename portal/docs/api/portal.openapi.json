@@ -1616,6 +1616,57 @@
         }
       }
     },
+    "/api/expert-studies/{study_id}/rankings": {
+      "post": {
+        "tags": [
+          "expert"
+        ],
+        "summary": "Сохранить упорядочение набора (ranking)",
+        "description": "Записать ранги кандидатов документа (1 — лучший; ничьи допускаются).",
+        "operationId": "save_expert_ranking_api_expert_studies__study_id__rankings_post",
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Study Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpertRankingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/expert-studies/{study_id}/questionnaire.md": {
       "get": {
         "tags": [
@@ -2592,6 +2643,44 @@
         "title": "ExperimentRequest",
         "description": "Эксперимент = конфигурация §4, применённая к подвыборке корпуса."
       },
+      "ExpertRankingRequest": {
+        "properties": {
+          "expert": {
+            "type": "string",
+            "title": "Expert"
+          },
+          "item_id": {
+            "type": "integer",
+            "title": "Item Id"
+          },
+          "ranks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Ranks",
+            "description": "{cand_id: ранг}, 1 — лучший"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expert",
+          "item_id"
+        ],
+        "title": "ExpertRankingRequest",
+        "description": "Упорядочение набора рефератов документа одним экспертом (ranking).\n\n``ranks`` — {cand_id: ранг}, 1 — лучший; одинаковый ранг двум кандидатам —\nничья (равное качество)."
+      },
       "ExpertRatingRequest": {
         "properties": {
           "expert": {
@@ -2728,6 +2817,11 @@
             "type": "string",
             "title": "Status"
           },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "rating"
+          },
           "items_count": {
             "type": "integer",
             "title": "Items Count",
@@ -2781,8 +2875,17 @@
             ],
             "title": "Label"
           },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "rating — оценки 1–5; ranking — упорядочение",
+            "default": "rating"
+          },
           "design": {
             "$ref": "#/components/schemas/SampleDesign"
+          },
+          "ranking": {
+            "$ref": "#/components/schemas/RankingDesign"
           },
           "experts": {
             "items": {
@@ -2942,6 +3045,27 @@
               }
             ],
             "title": "Think"
+          },
+          "num_ctx": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num Ctx"
           },
           "profile_id": {
             "anyOf": [
@@ -3571,6 +3695,58 @@
         "title": "QuestionnaireImport",
         "description": "Загрузка заполненной анкеты: текст файла целиком."
       },
+      "RankingDesign": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Documents",
+            "description": "сколько документов в выборке",
+            "default": 30
+          },
+          "per_document": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 2.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Document",
+            "description": "сколько рефератов на документ; пусто — все доступные"
+          },
+          "distinct_models": {
+            "type": "boolean",
+            "title": "Distinct Models",
+            "description": "в набор — только рефераты разных моделей",
+            "default": true
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "фильтр корпуса",
+            "default": "480"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "description": "зерно отбора и порядка предъявления",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "RankingDesign",
+        "description": "Параметры отбора для ранжирования (kind='ranking').\n\nЕдиница — документ с несколькими рефератами РАЗНЫХ моделей; эксперт\nупорядочивает их от лучшего к худшему."
+      },
       "RunAccepted": {
         "properties": {
           "run_id": {
@@ -3695,6 +3871,19 @@
             ],
             "title": "Think",
             "description": "размышление reasoning-модели: null — по умолчанию KGS, false/true — задать"
+          },
+          "num_ctx": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 512.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num Ctx",
+            "description": "контекстное окно: null — максимум модели, иначе токены"
           },
           "terms": {
             "$ref": "#/components/schemas/TermsSource"

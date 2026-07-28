@@ -78,6 +78,12 @@ class RunConfig(BaseModel):
     think: Optional[bool] = Field(
         default=None,
         description="размышление reasoning-модели: null — по умолчанию KGS, false/true — задать")
+    # Контекстное окно Ollama (num_ctx): null — максимум модели (по умолчанию);
+    # иначе явное значение в токенах (4096/8192/…). Важно для длинных статей:
+    # маленькое окно молча обрезает вход. Параметр генерации, ось §9.
+    num_ctx: Optional[int] = Field(
+        default=None, ge=512,
+        description="контекстное окно: null — максимум модели, иначе токены")
 
     # Источник терминов (KWE) — используется при use_keywords=True.
     terms: TermsSource = Field(default_factory=TermsSource)
@@ -142,6 +148,8 @@ class FactorialDesign(BaseModel):
     # и облачные технологии, в т.ч. одну модель через разные бэкенды.
     model_backend: Optional[List[str]] = None
     think: Optional[List[Optional[bool]]] = None
+    # Уровни контекстного окна: null — максимум модели, иначе токены (4096/…).
+    num_ctx: Optional[List[Optional[int]]] = None
     profile_id: Optional[List[str]] = None
     terms_method: Optional[List[str]] = None
     t_max: Optional[List[int]] = None

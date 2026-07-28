@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const RUNNING = new Set(["pending", "running"]);
 const SUMMARY_COLS = [
   ["backend", "Бэкенд"],
-  ["model", "Модель"], ["think", "Размышл."], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
+  ["model", "Модель"], ["think", "Размышл."], ["num_ctx", "Окно"], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
   ["share_c1", "доля c1"], ["mean_z_lex", "z̄ lex"], ["mean_z_sem", "z̄ sem"],
   ["mean_z_comp", "z̄ comp"], ["mean_iterations", "итер.̄"],
   ["share_early_stop", "ранний стоп"],
@@ -30,7 +30,7 @@ async function init() {
   $("resume-btn").addEventListener("click", resumeStudy);
   $("tables-btn").addEventListener("click", writeTables);
   // Живой пересчёт размера сетки при любой правке осей.
-  document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods").forEach(
+  document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods, #ax-num_ctx").forEach(
     (b) => b.addEventListener("change", updateGridSize));
   for (const id of ["base-backend", "ax-use_keywords", "ax-use_feedback", "ax-revise",
     "ax-think", "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
@@ -175,6 +175,9 @@ function collectDesign() {
   const s = csvNums("ax-target_words", (x) => parseInt(x, 10)).filter((n) => !isNaN(n));
   if (s.length) design.target_words = s;
   if ($("ax-think").value === "vary") design.think = [false, true];
+  // Окно контекста: отмеченные значения ("" → null=максимум, иначе токены).
+  const ctxs = checkedValues($("ax-num_ctx"));
+  if (ctxs.length) design.num_ctx = ctxs.map((v) => (v === "" ? null : parseInt(v, 10)));
   return design;
 }
 

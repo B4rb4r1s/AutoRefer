@@ -96,6 +96,13 @@
         <option value="">по умолчанию</option>
         <option value="false">выключить</option>
         <option value="true">включить</option></select></label>
+      <label><span>Контекстное окно (Ollama)<span class="hint" tabindex="0"
+        data-tip="Сколько токенов модель «видит» (вход + выход). Ollama по умолчанию берёт лишь ~4К независимо от модели и МОЛЧА обрезает длинную статью на входе. «Максимум модели» — использовать полное окно (рекомендуется для полных статей; больше окно — больше VRAM).">?</span></span><select id="num_ctx">
+        <option value="">максимум модели</option>
+        <option value="4096">4096</option>
+        <option value="8192">8192</option>
+        <option value="16384">16384</option>
+        <option value="32768">32768</option></select></label>
       <label><span>Инструкция ι<span class="hint" tabindex="0"
         data-tip="Системная инструкция — стиль и требования к реферату (нейтральный, с акцентом на термины, сжатый и т.п.). Задаёт «роль» модели.">?</span></span><select id="instruction"></select></label>
       <label><span>Формат терминов f<span class="hint" tabindex="0"

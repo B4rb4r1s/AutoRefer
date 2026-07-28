@@ -116,6 +116,15 @@ def test_think_axis():
     assert config_signature(grid[0]) != config_signature(grid[1])
 
 
+def test_num_ctx_axis():
+    # Контекстное окно — ось (None=максимум + явные значения → отдельные конфигурации).
+    grid = build_grid(_base(), {"num_ctx": [None, 8192, 32768]})
+    assert len(grid) == 3
+    assert {c["num_ctx"] for c in grid} == {None, 8192, 32768}
+    # Разные окна дают разные сигнатуры (None=макс отличается от чисел).
+    assert len({config_signature(c) for c in grid}) == 3
+
+
 def test_build_grid_theta_and_terms_axes():
     grid = build_grid(_base(), {"k": [5, 10], "terms_method": ["dep_tree", "yake"]})
     assert len(grid) == 4
@@ -171,7 +180,7 @@ def test_study_layout_and_extra_tables():
         # items.csv: заголовок + 4 строки (2 конфигурации × 2 документа).
         items = (sdir / "items.csv").read_text(encoding="utf-8").strip().splitlines()
         assert len(items) == 5, items[:2]
-        assert items[0].startswith("study_id,experiment_id,config_sig,backend,model,think,mode")
+        assert items[0].startswith("study_id,experiment_id,config_sig,backend,model,think,num_ctx,mode")
         assert "E4" in items[1] or "E4" in items[3]      # режим виден в строке
 
         # configs.csv: манифест конфигурация → файл эксперимента.
@@ -277,7 +286,7 @@ def test_run_study_full_grid():
         summary_json = Path(tmp) / f"study_{study_id}" / "summary.json"
         assert summary_json.exists()
         csv_path = Path(tmp) / f"study_{study_id}" / "summary.csv"
-        assert "model,think,mode,n,mean_q" in csv_path.read_text(encoding="utf-8")
+        assert "model,think,num_ctx,mode,n,mean_q" in csv_path.read_text(encoding="utf-8")
 
     study = db.runs[study_id]
     assert study["status"] == "done"
@@ -350,15 +359,16 @@ def test_summary_separates_backends_of_same_model():
 
 
 def test_table_exports_shape():
-    rows = [{"backend": "openrouter", "model": "m1", "think": "выкл", "mode": "E4",
+    rows = [{"backend": "openrouter", "model": "m1", "think": "выкл",
+             "num_ctx": "макс", "mode": "E4",
              "n": 3, "mean_q": 0.9, "share_c1": 1.0,
              "mean_z_lex": 0.1, "mean_z_sem": -0.2, "mean_z_comp": 0.05,
              "mean_iterations": 1.0, "share_early_stop": 1.0}]
     csv = study_rows_to_csv(rows)
-    assert csv.startswith("backend,model,think,mode,n,mean_q")
-    assert "openrouter,m1,выкл,E4,3,0.9,1.0" in csv
+    assert csv.startswith("backend,model,think,num_ctx,mode,n,mean_q")
+    assert "openrouter,m1,выкл,макс,E4,3,0.9,1.0" in csv
     latex = study_rows_to_latex(rows)
-    assert "\\begin{tabular}" in latex and "openrouter & m1 & выкл & E4" in latex
+    assert "\\begin{tabular}" in latex and "openrouter & m1 & выкл & макс & E4" in latex
 
 
 def main() -> int:

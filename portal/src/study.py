@@ -38,9 +38,10 @@ logger = logging.getLogger("portal.study")
 # Оси перебора (бриф §9). Ключ — имя оси, значение — куда уровень ложится в
 # RunConfig. Уровни задаёт оператор; ось без уровней в переборе не участвует.
 FLAG_AXES = ("use_keywords", "use_feedback", "revise")
-# think — размышление reasoning-модели (уровни false/true/None); ось генерации,
-# отдельная от режима, чтобы измерить её влияние на Q (не часть канонического θ).
-FIELD_AXES = ("model", "backend", "t_max", "profile_id", "think")
+# think — размышление reasoning-модели (уровни false/true/None); num_ctx —
+# контекстное окно Ollama (уровни 4096/…/None=максимум модели). Обе — оси
+# генерации, отдельные от режима и не часть канонического θ; влияют на Q.
+FIELD_AXES = ("model", "backend", "t_max", "profile_id", "think", "num_ctx")
 THETA_AXES = ("instruction", "fmt", "k", "temperature", "target_words")
 # Ось ПАР «бэкенд · модель» (уровень — строка "backend|model"). Нужна потому,
 # что независимые оси model × backend дают невалидные комбинации (локальный
@@ -301,9 +302,11 @@ def study_summary(db, study_id: int) -> dict:
         r = item.get("result") or {}
         model = cfg.get("model") or r.get("model") or "—"
         backend = cfg.get("backend") or r.get("backend") or "—"
-        # think входит в ключ намеренно: цель оси — сравнить reasoning вкл/выкл.
+        # think/num_ctx входят в ключ намеренно: цель осей — сравнить reasoning
+        # вкл/выкл и размеры контекстного окна по их влиянию на Q.
         think = _think_label(cfg.get("think"))
-        key = (backend, model, think, mode_label(cfg))
+        ctx = _ctx_label(cfg.get("num_ctx"))
+        key = (backend, model, think, ctx, mode_label(cfg))
         g = groups.setdefault(key, {
             "q": [], "iters": [], "early": 0, "n": 0,
             "classes": {}, "z": {"lex": [], "sem": [], "comp": []}})
@@ -323,10 +326,11 @@ def study_summary(db, study_id: int) -> dict:
                 g["z"][axis].append(z[axis])
 
     rows = []
-    for (backend, model, think, mode), g in sorted(groups.items()):
+    for (backend, model, think, ctx, mode), g in sorted(groups.items()):
         n = g["n"]
         rows.append({
-            "backend": backend, "model": model, "think": think, "mode": mode, "n": n,
+            "backend": backend, "model": model, "think": think, "num_ctx": ctx,
+            "mode": mode, "n": n,
             "mean_q": _mean(g["q"]),
             "share_c1": round(g["classes"].get("c1", 0) / n, 4) if n else None,
             "mean_z_lex": _mean(g["z"]["lex"]),
@@ -350,6 +354,11 @@ def _think_label(value) -> str:
     if value is None:
         return "—"
     return "вкл" if value else "выкл"
+
+
+def _ctx_label(value) -> str:
+    """Метка оси контекстного окна: «макс» (None) либо размер в токенах."""
+    return "макс" if value is None else str(value)
 
 
 def _mean(xs) -> float | None:

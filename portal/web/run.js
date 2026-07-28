@@ -299,6 +299,7 @@ function collectConfig() {
     model: strOrNull("model"),
     backend: strOrNull("backend"),
     think: triBool("think"),          // "" → null (дефолт KGS), false, true
+    num_ctx: numOrNull("num_ctx"),    // "" → null (максимум модели), иначе токены
     theta0: collectTheta0(),
     t_max: $("use_feedback").checked ? numOrNull("t_max") : null,
     terms: { method: $("method").value || "dep_tree",

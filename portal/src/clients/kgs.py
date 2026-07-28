@@ -54,6 +54,7 @@ class HttpKGSClient(BaseHttpClient):
         model: Optional[str] = None,
         backend: Optional[str] = None,
         think: Optional[bool] = None,
+        num_ctx: Optional[int] = None,
         publication_id: Optional[int] = None,
     ) -> dict:
         return self._post("/summarize", _drop_none({
@@ -64,6 +65,7 @@ class HttpKGSClient(BaseHttpClient):
             "model": model,
             "backend": backend,
             "think": think,
+            "num_ctx": num_ctx,
             "publication_id": publication_id,
         }))
 
@@ -80,6 +82,7 @@ class HttpKGSClient(BaseHttpClient):
         model: Optional[str] = None,
         backend: Optional[str] = None,
         think: Optional[bool] = None,
+        num_ctx: Optional[int] = None,
         publication_id: Optional[int] = None,
     ) -> dict:
         return self._post("/iterate", _drop_none({
@@ -94,6 +97,7 @@ class HttpKGSClient(BaseHttpClient):
             "model": model,
             "backend": backend,
             "think": think,
+            "num_ctx": num_ctx,
             "publication_id": publication_id,
         }))
 
@@ -137,7 +141,8 @@ class DummyKGSClient:
         return {"status": "ok", "model": model, "backend": backend or "dummy"}
 
     def summarize(self, original_text, keywords, profile_id, theta=None,
-                  model=None, backend=None, think=None, publication_id=None) -> dict:
+                  model=None, backend=None, think=None, num_ctx=None,
+                  publication_id=None) -> dict:
         return {
             "summary": _dummy_summary(original_text),
             "class": "c1", "q": 0.9, "z": dict(_DUMMY_Z),
@@ -147,7 +152,8 @@ class DummyKGSClient:
 
     def iterate(self, original_text, keywords, profile_id, use_keywords=None,
                 use_feedback=None, revise=None, theta0=None, t_max=None,
-                model=None, backend=None, think=None, publication_id=None) -> dict:
+                model=None, backend=None, think=None, num_ctx=None,
+                publication_id=None) -> dict:
         theta = {"instruction": "INSTR_NEUTRAL", "fmt": "FMT_LIST",
                  "k": 15, "temperature": 0.3, "target_words": None}
         record = {
@@ -168,6 +174,7 @@ class DummyKGSClient:
                 "revise": bool(revise) if revise is not None else False,
                 "t_max": t_max or 1,
                 "think": think,
+                "num_ctx": num_ctx,
             },
             "model": model or "dummy-model",
             "abstract_id": None, "trajectory_file": None,

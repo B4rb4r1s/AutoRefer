@@ -66,6 +66,21 @@
         <option value="vary">варьировать (выкл/вкл)</option></select></label>
     </div>
 
+    <h3 style="margin-top:.8rem">Контекстное окно (num_ctx)<span class="hint" tabindex="0"
+      data-tip="Ось размера окна Ollama. Отметьте несколько значений — сравнить их влияние на Q (отдельные строки сводки). Ничего не отмечено → максимум модели (по умолчанию). Больше окно — полнее статья на входе, но больше VRAM.">?</span></h3>
+    <div class="terms" id="ax-num_ctx">
+      <label style="display:inline-flex; gap:.3rem; align-items:center">
+        <input type="checkbox" value="" data-check="1"> максимум модели</label>
+      <label style="display:inline-flex; gap:.3rem; align-items:center">
+        <input type="checkbox" value="4096" data-check="1"> 4096</label>
+      <label style="display:inline-flex; gap:.3rem; align-items:center">
+        <input type="checkbox" value="8192" data-check="1"> 8192</label>
+      <label style="display:inline-flex; gap:.3rem; align-items:center">
+        <input type="checkbox" value="16384" data-check="1"> 16384</label>
+      <label style="display:inline-flex; gap:.3rem; align-items:center">
+        <input type="checkbox" value="32768" data-check="1"> 32768</label>
+    </div>
+
     <h3 style="margin-top:1rem">Модели генерации
       <span class="muted">(отмеченные — уровни оси «бэкенд · модель»)</span></h3>
     <div id="ax-models"></div>

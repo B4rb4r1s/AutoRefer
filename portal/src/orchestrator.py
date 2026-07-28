@@ -168,6 +168,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             model=cfg.model,
             backend=cfg.backend,
             think=cfg.think,
+            num_ctx=cfg.num_ctx,
             publication_id=publication_id,
         )
         timings["generate_s"] = round(perf_counter() - started, 3)
@@ -196,6 +197,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
         model=cfg.model,
         backend=cfg.backend,
         think=cfg.think,
+        num_ctx=cfg.num_ctx,
         publication_id=publication_id,
     )
     timings["generate_s"] = round(perf_counter() - started, 3)
