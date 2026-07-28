@@ -140,6 +140,27 @@ class _RetryingGenerator:
         # через decoding["think"] (ось исследования). Для реферирования обычно
         # выключено — иначе ответ уходит в отдельный канал/бюджет размышления.
         self.enable_thinking = settings.enable_thinking
+        # Эскалация лимита токенов при обрыве по длине с пустым ответом.
+        self.length_escalate_factor = settings.gen_length_escalate_factor
+        self.length_escalate_tries = settings.gen_length_escalate_tries
+        self.length_escalate_cap = settings.gen_length_escalate_cap
+
+    def _escalated_limits(self, base_limit: int) -> list[int]:
+        """Последовательность лимитов токенов: базовый, затем ×factor до капа.
+
+        Используется бэкендами, когда пустой ответ вызван обрывом по длине
+        (done_reason/finish_reason=length): повтор с тем же бюджетом бесполезен,
+        а повышение даёт модели дойти до ответа. Кап — не ниже базового лимита.
+        """
+        cap = max(base_limit, self.length_escalate_cap)
+        limits = [base_limit]
+        cur = base_limit
+        for _ in range(self.length_escalate_tries):
+            if cur >= cap:
+                break
+            cur = min(int(cur * self.length_escalate_factor), cap)
+            limits.append(cur)
+        return limits
 
     def _effective_think(self, decoding: dict) -> bool:
         """Итоговое решение о размышлении: запрос перекрывает дефолт конфига."""
@@ -313,14 +334,14 @@ class OllamaGenerator(_RetryingGenerator):
         """No-op: модель загружает сам Ollama (по запросу / `ollama pull`)."""
         return self
 
-    def _options(self, decoding: dict) -> dict:
+    def _options(self, decoding: dict, num_predict: Optional[int] = None) -> dict:
         max_new, _ = self._resolve_length(decoding)  # у Ollama нет нижнего порога
         opts = {
             "temperature": float(decoding.get("temperature", 0.3)),
             "top_p": float(decoding.get("top_p", 0.9)),
             "top_k": int(decoding.get("top_k", 40)),
             "repeat_penalty": float(decoding.get("repetition_penalty", 1.1)),
-            "num_predict": max_new,
+            "num_predict": int(num_predict) if num_predict else max_new,
         }
         if self.seed is not None:
             opts["seed"] = int(self.seed)
@@ -362,16 +383,32 @@ class OllamaGenerator(_RetryingGenerator):
             f"Ollama: пустой ответ — {hint}; done_reason={done!r}. "
             f"Отключите размышление (think=false) или увеличьте num_predict.")
 
+    @staticmethod
+    def _truncated_empty(data: dict) -> bool:
+        """Пустой content из-за обрыва по длине (есть смысл поднять бюджет)."""
+        msg = data.get("message") or {}
+        content = _strip_think(msg.get("content") or "")
+        return not content and data.get("done_reason") == "length"
+
     def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
-        payload = {
-            "model": self.id,
-            "messages": messages,
-            "stream": False,
-            "think": self._effective_think(decoding),   # reasoning вкл/выкл
-            "options": self._options(decoding),
-            "keep_alive": self.keep_alive,
-        }
-        return self._extract(self._post_chat(payload))
+        think = self._effective_think(decoding)
+        base_limit, _ = self._resolve_length(decoding)
+        data = None
+        # Пустой ответ из-за обрыва по длине → повышаем num_predict и повторяем
+        # (обычный повтор с тем же бюджетом бесполезен: анализ снова его съест).
+        for limit in self._escalated_limits(base_limit):
+            payload = {
+                "model": self.id,
+                "messages": messages,
+                "stream": False,
+                "think": think,                          # reasoning вкл/выкл
+                "options": self._options(decoding, num_predict=limit),
+                "keep_alive": self.keep_alive,
+            }
+            data = self._post_chat(payload)
+            if not self._truncated_empty(data):
+                break
+        return self._extract(data)
 
 
 class OpenAICompatGenerator(_RetryingGenerator):
@@ -418,7 +455,8 @@ class OpenAICompatGenerator(_RetryingGenerator):
             h["X-Title"] = self.title
         return h
 
-    def _body(self, messages: List[Dict[str, str]], decoding: dict) -> dict:
+    def _body(self, messages: List[Dict[str, str]], decoding: dict,
+              max_tokens: Optional[int] = None) -> dict:
         max_new, _ = self._resolve_length(decoding)   # нижнего порога у API нет
         body = {
             "model": self.id,
@@ -426,7 +464,7 @@ class OpenAICompatGenerator(_RetryingGenerator):
             "stream": False,
             "temperature": float(decoding.get("temperature", 0.3)),
             "top_p": float(decoding.get("top_p", 0.9)),
-            "max_tokens": max_new,
+            "max_tokens": int(max_tokens) if max_tokens else max_new,
         }
         seed = decoding.get("seed")
         if seed is not None:
@@ -461,8 +499,17 @@ class OpenAICompatGenerator(_RetryingGenerator):
             f"OpenAI-совместимый API: пустой ответ — {hint}; "
             f"finish_reason={finish!r}. Отключите размышление или увеличьте max_tokens.")
 
-    def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
-        body = self._body(messages, decoding)
+    @staticmethod
+    def _truncated_empty(data: dict) -> bool:
+        """Пустой content из-за обрыва по длине (finish_reason=length)."""
+        try:
+            choice = data["choices"][0]
+        except (KeyError, IndexError, TypeError):
+            return False
+        content = _strip_think((choice.get("message") or {}).get("content") or "")
+        return not content and choice.get("finish_reason") == "length"
+
+    def _post(self, body: dict) -> dict:
         resp = httpx.post(
             f"{self.url}/chat/completions", json=body,
             headers=self._headers(), timeout=self.timeout_s)
@@ -476,7 +523,17 @@ class OpenAICompatGenerator(_RetryingGenerator):
         if resp.status_code != 200:
             raise GenerationError(
                 f"OpenAI-совместимый API вернул {resp.status_code}: {resp.text[:200]}")
-        return self._extract(resp.json())
+        return resp.json()
+
+    def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
+        base_limit, _ = self._resolve_length(decoding)
+        data = None
+        # Пустой ответ из-за обрыва по длине → повышаем max_tokens и повторяем.
+        for limit in self._escalated_limits(base_limit):
+            data = self._post(self._body(messages, decoding, max_tokens=limit))
+            if not self._truncated_empty(data):
+                break
+        return self._extract(data)
 
 
 _BACKENDS = ("dummy", "transformers", "ollama", "openrouter")

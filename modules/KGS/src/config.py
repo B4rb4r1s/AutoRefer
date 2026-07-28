@@ -176,6 +176,15 @@ class Settings(BaseSettings):
     gen_lang_min_ratio: float = 0.3    # мин. доля кириллицы для gen_lang="ru"
     generation_timeout_s: Optional[float] = None  # → generate(max_time=...)
 
+    # Обрыв по длине (done_reason=length) с ПУСТЫМ content: бюджета токенов не
+    # хватило до ответа — типично для reasoning-моделей (gpt-oss и т.п.), где
+    # анализ съедает num_predict. Тогда генератор повышает лимит и повторяет
+    # (в отличие от обычного повтора с тем же бюджетом — тот бесполезен). Кап —
+    # верхний предел num_predict/max_tokens при эскалации.
+    gen_length_escalate_factor: float = 2.0
+    gen_length_escalate_tries: int = 3
+    gen_length_escalate_cap: int = 4096
+
     def decoding_params(self, temperature: float) -> dict:
         """Базовый набор параметров декодирования; τ управляется циклом (θ)."""
         return {

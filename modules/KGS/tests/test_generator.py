@@ -167,6 +167,44 @@ def test_ollama_options_mapping():
     assert "min_new_tokens" not in opts and "num_beams" not in opts
 
 
+def test_escalated_limits():
+    g = OllamaGenerator(settings, "m")   # дефолт: factor 2, tries 3, cap 4096
+    assert g._escalated_limits(500) == [500, 1000, 2000, 4000]
+    assert g._escalated_limits(3000)[-1] <= 4096      # кап ограничивает рост
+    assert g._escalated_limits(5000) == [5000]        # выше капа — без роста
+
+
+def test_ollama_escalates_num_predict_on_length():
+    # Пустой content + done_reason=length → повышаем num_predict и повторяем.
+    g = OllamaGenerator(settings, "m")
+    seen = []
+
+    def fake_post(payload):
+        np = payload["options"]["num_predict"]
+        seen.append(np)
+        if np < 1000:                                 # маленький бюджет → обрыв
+            return {"message": {"content": ""}, "done_reason": "length"}
+        return {"message": {"content": "Готовый реферат на русском языке."},
+                "done_reason": "stop"}
+
+    g._post_chat = fake_post
+    out = g._raw_generate([{"role": "user", "content": "x"}], {"target_words": 150})
+    assert "реферат" in out
+    assert len(seen) >= 2 and seen[0] < seen[1]       # эскалация состоялась
+
+
+def test_ollama_escalation_exhausted_raises():
+    # Если и на капе пусто по длине — информативная ошибка (не бесконечный цикл).
+    g = OllamaGenerator(settings, "m")
+    g._post_chat = lambda payload: {"message": {"content": ""}, "done_reason": "length"}
+    try:
+        g._raw_generate([{"role": "user", "content": "x"}], {"target_words": 150})
+    except GenerationError as exc:
+        assert "length" in str(exc)
+    else:
+        raise AssertionError("ожидался GenerationError после исчерпания эскалации")
+
+
 def test_ollama_extract():
     assert OllamaGenerator._extract(
         {"message": {"role": "assistant", "content": "  реферат  "}}
