@@ -167,6 +167,28 @@ def test_ollama_options_mapping():
     assert "min_new_tokens" not in opts and "num_beams" not in opts
 
 
+def test_ollama_num_ctx_explicit_and_max():
+    g = OllamaGenerator(settings, "m")
+    g._fetch_max_ctx = lambda: 32768          # эмуляция /api/show
+    # Явное значение — как задано.
+    assert g._options({"num_ctx": 8192})["num_ctx"] == 8192
+    # None → максимум модели (кэшируется).
+    assert g._options({})["num_ctx"] == 32768
+    assert g._options({"num_ctx": None})["num_ctx"] == 32768
+
+
+def test_ollama_num_ctx_fallback_and_cap():
+    # /api/show недоступен → fallback из конфига.
+    g = OllamaGenerator(_settings_with(KGS_OLLAMA_NUM_CTX_FALLBACK="4096"), "m")
+    g._fetch_max_ctx = lambda: None
+    assert g._options({})["num_ctx"] == 4096
+    # Cap ограничивает даже «максимум».
+    g2 = OllamaGenerator(_settings_with(KGS_OLLAMA_NUM_CTX_CAP="16384"), "m")
+    g2._fetch_max_ctx = lambda: 131072
+    assert g2._options({})["num_ctx"] == 16384
+    assert g2._options({"num_ctx": 8192})["num_ctx"] == 8192   # ниже капа — как есть
+
+
 def test_escalated_limits():
     g = OllamaGenerator(settings, "m")   # дефолт: factor 2, tries 3, cap 4096
     assert g._escalated_limits(500) == [500, 1000, 2000, 4000]

@@ -493,6 +493,18 @@
             ],
             "title": "Think"
           },
+          "num_ctx": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 512.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num Ctx"
+          },
           "publication_id": {
             "anyOf": [
               {
@@ -847,6 +859,18 @@
               }
             ],
             "title": "Think"
+          },
+          "num_ctx": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 512.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num Ctx"
           },
           "publication_id": {
             "anyOf": [

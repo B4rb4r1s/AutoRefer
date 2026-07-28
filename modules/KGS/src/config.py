@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     ollama_timeout_s: float = 300.0
     ollama_pull_timeout_s: float = 1800.0      # скачивание весов через /load_model
     ollama_seed: Optional[int] = None          # для детерминизма (опц.)
+    # Контекстное окно num_ctx. КРИТИЧНО для длинных статей: Ollama по умолчанию
+    # берёт лишь ~2048–4096 токенов НЕЗАВИСИМО от модели и МОЛЧА обрезает вход —
+    # реферат строится по огрызку. Поэтому окно задаём явно. В запросе num_ctx:
+    # None → максимум модели (резолвится через /api/show, кэшируется); иначе
+    # явное значение (4096/8192/…). Всё вход+выход считается в окне.
+    ollama_num_ctx_fallback: int = 8192        # если /api/show без context_length
+    ollama_num_ctx_cap: Optional[int] = None   # верхний предел даже для «максимума» (VRAM)
+    ollama_show_timeout_s: float = 10.0        # таймаут /api/show (резолв максимума)
 
     # ── Облачный OpenAI-совместимый бэкенд (OpenRouter и др.) ────────────
     # backend="openrouter" — генерация во внешнем API по схеме OpenAI

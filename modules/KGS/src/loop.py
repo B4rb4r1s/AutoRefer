@@ -49,14 +49,17 @@ def _describe_action(old: Theta, new: Theta, diag_class: str) -> str:
     return ", ".join(parts)
 
 
-def _decoding_for(theta: Theta, think: bool | None = None) -> dict:
+def _decoding_for(theta: Theta, think: bool | None = None,
+                  num_ctx: int | None = None) -> dict:
     """Параметры декодирования: базовые из конфига + τ и целевая длина из θ.
 
-    ``think`` (reasoning вкл/выкл) — параметр генерации на запрос (не часть θ);
-    None → генератор возьмёт дефолт конфига (enable_thinking)."""
+    ``think`` (reasoning вкл/выкл) и ``num_ctx`` (контекстное окно Ollama) —
+    параметры генерации на запрос, не часть θ; None → генератор берёт дефолт
+    (enable_thinking для think, максимум модели для num_ctx)."""
     dec = settings.decoding_params(theta.temperature)
     dec["target_words"] = theta.target_words or default_length_for(theta.instruction)
     dec["think"] = think
+    dec["num_ctx"] = num_ctx
     return dec
 
 
@@ -86,7 +89,8 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         else:
             messages = build_prompt(theta, run.original_text, keywords)
         _t = perf_counter()
-        summary = generator.generate(messages, _decoding_for(theta, run.think))
+        summary = generator.generate(
+            messages, _decoding_for(theta, run.think, run.num_ctx))
         gen_s = perf_counter() - _t
 
         # 2. Диагностика в TSM (единственный источник метрики).
@@ -160,6 +164,7 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             "model": getattr(generator, "id", None),
             "backend": getattr(generator, "backend", None),
             "think": run.think,
+            "num_ctx": run.num_ctx,
             "q_early_stop": settings.q_early_stop,
         },
         model=getattr(generator, "id", "unknown"),

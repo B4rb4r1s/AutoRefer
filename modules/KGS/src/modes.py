@@ -38,6 +38,7 @@ class ResolvedRun:
     model_id: Optional[str] = None
     backend: Optional[str] = None    # бэкенд генерации (None → дефолт сервиса)
     think: Optional[bool] = None     # размышление (reasoning); None → дефолт конфига
+    num_ctx: Optional[int] = None    # контекстное окно Ollama; None → максимум модели
     publication_id: Optional[int] = None
     mode: Optional[str] = None       # для отчёта resolved (если запуск по пресету)
 
@@ -127,6 +128,7 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         model_id=request.model,
         backend=request.backend,
         think=request.think,
+        num_ctx=request.num_ctx,
         publication_id=request.publication_id,
         mode=request.mode,
     )

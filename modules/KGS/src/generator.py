@@ -302,8 +302,11 @@ class TransformersGenerator(_RetryingGenerator):
         self._ensure_loaded()
         tok, model = self._tokenizer, self._model
         prompt = self._build_prompt(tok, messages, decoding)
+        # Явно заданное окно ограничивает усечение входа; None → max_seq_len.
+        num_ctx = decoding.get("num_ctx")
+        max_len = int(num_ctx) if num_ctx else self.max_seq_len
         inputs = tok(
-            prompt, return_tensors="pt", truncation=True, max_length=self.max_seq_len,
+            prompt, return_tensors="pt", truncation=True, max_length=max_len,
         ).to(model.device)
         with torch.no_grad():
             out = model.generate(**inputs, **self._gen_kwargs(decoding))
@@ -329,10 +332,44 @@ class OllamaGenerator(_RetryingGenerator):
         self.keep_alive = settings.ollama_keep_alive
         self.timeout_s = settings.ollama_timeout_s
         self.seed = settings.ollama_seed
+        # Контекстное окно: fallback/cap/таймаут резолва максимума модели.
+        self.num_ctx_fallback = settings.ollama_num_ctx_fallback
+        self.num_ctx_cap = settings.ollama_num_ctx_cap
+        self.show_timeout_s = settings.ollama_show_timeout_s
+        self._max_ctx: Optional[int] = None          # кэш максимума модели
 
     def load(self) -> "OllamaGenerator":
         """No-op: модель загружает сам Ollama (по запросу / `ollama pull`)."""
         return self
+
+    def _fetch_max_ctx(self) -> Optional[int]:
+        """Максимальное контекстное окно модели из /api/show (model_info)."""
+        try:
+            resp = httpx.post(f"{self.url}/api/show", json={"name": self.id},
+                              timeout=self.show_timeout_s)
+            if resp.status_code != 200:
+                return None
+            info = resp.json().get("model_info") or {}
+            for key, val in info.items():             # напр. qwen2.context_length
+                if key.endswith("context_length") and val:
+                    return int(val)
+        except Exception:                              # noqa: BLE001 — сеть/формат
+            return None
+        return None
+
+    def _model_max_ctx(self) -> int:
+        """Максимум окна модели (кэш); при недоступности /api/show — fallback."""
+        if self._max_ctx is None:
+            self._max_ctx = self._fetch_max_ctx() or self.num_ctx_fallback
+        return self._max_ctx
+
+    def _resolve_num_ctx(self, decoding: dict) -> int:
+        """Окно из запроса: None → максимум модели; иначе явное. Ограничено cap."""
+        requested = decoding.get("num_ctx")
+        ctx = int(requested) if requested else self._model_max_ctx()
+        if self.num_ctx_cap:
+            ctx = min(ctx, int(self.num_ctx_cap))
+        return ctx
 
     def _options(self, decoding: dict, num_predict: Optional[int] = None) -> dict:
         max_new, _ = self._resolve_length(decoding)  # у Ollama нет нижнего порога
@@ -342,6 +379,7 @@ class OllamaGenerator(_RetryingGenerator):
             "top_k": int(decoding.get("top_k", 40)),
             "repeat_penalty": float(decoding.get("repetition_penalty", 1.1)),
             "num_predict": int(num_predict) if num_predict else max_new,
+            "num_ctx": self._resolve_num_ctx(decoding),   # окно вход+выход
         }
         if self.seed is not None:
             opts["seed"] = int(self.seed)

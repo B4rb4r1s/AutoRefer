@@ -90,6 +90,9 @@ class SummarizeRequest(BaseModel):
     # Размышление (reasoning) модели: None → дефолт конфига (enable_thinking),
     # True/False — перекрыть на запрос. Параметр генерации, НЕ часть θ.
     think: Optional[bool] = None
+    # Контекстное окно (num_ctx, Ollama): None → максимум модели; иначе явное
+    # значение в токенах. Вход+выход в окне (длинную статью не обрезать на входе).
+    num_ctx: Optional[int] = Field(default=None, ge=512)
     publication_id: Optional[int] = None             # для записи реферата в БД
 
 
@@ -130,6 +133,8 @@ class IterateRequest(BaseModel):
     backend: Optional[Backend] = None                # бэкенд (None → дефолт сервиса)
     # Размышление (reasoning): None → дефолт конфига; True/False — на запрос.
     think: Optional[bool] = None
+    # Контекстное окно (num_ctx, Ollama): None → максимум модели; иначе явное.
+    num_ctx: Optional[int] = Field(default=None, ge=512)
     publication_id: Optional[int] = None
 
 
