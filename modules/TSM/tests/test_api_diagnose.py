@@ -113,6 +113,23 @@ def test_profiles_listing_includes_built():
     assert "p_test" in ids
 
 
+def test_target_comp_mean_flips_compression_class():
+    # Реферат на среднем сжатии; подменяем целевое среднее.
+    base = {"s_lex": float(PROFILE.mu.lex), "s_sem": float(PROFILE.mu.sem),
+            "s_comp": float(PROFILE.mu.comp), "profile_id": "p_test"}
+    # Цель ВЫШЕ фактического сжатия (реферат короче цели) → c6 «избыточное сжатие».
+    r6 = client.post("/diagnose/from-metrics", json={
+        **base, "target_comp_mean": float(PROFILE.mu.comp) + 4 * TRUE_SD[2]})
+    assert r6.status_code == 200 and r6.json()["class"] == "c6", r6.text
+    # Цель НИЖЕ (реферат длиннее цели) → c5 «недостаточное сжатие».
+    r5 = client.post("/diagnose/from-metrics", json={
+        **base, "target_comp_mean": float(PROFILE.mu.comp) - 4 * TRUE_SD[2]})
+    assert r5.status_code == 200 and r5.json()["class"] == "c5", r5.text
+    # Без подмены — целевая зона c1.
+    r1 = client.post("/diagnose/from-metrics", json=base)
+    assert r1.status_code == 200 and r1.json()["class"] == "c1", r1.text
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

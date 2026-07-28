@@ -41,6 +41,11 @@ class DiagnoseRequest(BaseModel):
     profile_id: str
     publication_id: Optional[int] = None
     abstract_id: Optional[int] = None
+    # Целевая длина реферата (в СЛОВАХ), заданная оператором при генерации.
+    # Если указана — ось сжатия нормируется относительно ЦЕЛИ, а не корпуса:
+    #   μ_comp = target_words / слов(оригинал),  σ_comp — из калибровки.
+    # Тогда реферат короче цели → z_comp<0 → «избыточное сжатие» (см. service).
+    target_words: Optional[int] = Field(default=None, gt=0)
 
 
 class QComponents(BaseModel):
@@ -69,6 +74,9 @@ class DiagnoseFromMetricsRequest(BaseModel):
     s_sem: float
     s_comp: float
     profile_id: str
+    # Опциональная подмена среднего оси сжатия (целевая длина/длина оригинала).
+    # Если задано — z_comp = (s_comp − target_comp_mean) / σ_comp (σ из профиля).
+    target_comp_mean: Optional[float] = Field(default=None, gt=0)
 
 
 # ── /calibrate ──────────────────────────────────────────────────────────

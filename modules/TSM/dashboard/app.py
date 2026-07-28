@@ -151,6 +151,12 @@ tab_manual = dcc.Tab(label="Ручной анализ", value="tab-manual", chil
                  style={"width": "100%", "height": "120px"}),
     dcc.Textarea(id="ta-summ", placeholder="Реферат (СР)",
                  style={"width": "100%", "height": "80px"}),
+    html.Div([
+        html.Span("Целевая длина (слов):", style=_LBL),
+        _num("in-target-words", None, min=1, step=1),
+        html.Span(" — если задана, сжатие оценивается относительно цели, а не корпуса",
+                  style={"fontSize": "11px", "color": "#888", "marginLeft": "6px"}),
+    ], style={"marginTop": "6px", "display": "flex", "alignItems": "center"}),
     html.Button("Вычислить диагноз", id="btn-manual", n_clicks=0,
                 style={"marginTop": "6px"}),
     html.Div(id="div-manual", style={"marginTop": "10px"}),
@@ -438,8 +444,9 @@ def fill_profiles(_tab):
               Input("btn-manual", "n_clicks"),
               State("dd-profile-manual", "value"),
               State("ta-orig", "value"), State("ta-summ", "value"),
+              State("in-target-words", "value"),
               State("store-metrics", "data"), prevent_initial_call=True)
-def manual_compute(_n, profile_id, orig, summ, metrics_json):
+def manual_compute(_n, profile_id, orig, summ, target_words, metrics_json):
     empty = go.Figure()
     if not profile_id:
         return html.Div("Выберите профиль.", style={"color": "#c00"}), empty
@@ -447,7 +454,9 @@ def manual_compute(_n, profile_id, orig, summ, metrics_json):
         return html.Div("Заполните ОТ и СР.", style={"color": "#c00"}), empty
     try:
         profile = load_profile(settings.profiles_dir, profile_id)
-        metrics, z, cls, q, _components = service.diagnose_texts(profile, orig, summ)
+        tw = int(target_words) if target_words else None
+        metrics, z, cls, q, _components = service.diagnose_texts(
+            profile, orig, summ, target_words=tw)
     except Exception as exc:  # noqa: BLE001
         return html.Div(f"Ошибка: {exc}", style={"color": "#c00"}), empty
     color = styling.CLASS_COLORS.get(cls, "#333")

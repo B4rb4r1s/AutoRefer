@@ -78,6 +78,29 @@ def compression_ratio_chars(original_text: str, summary_text: str) -> float:
     return len(summary_text.strip()) / len_src
 
 
+def compression_ratio_words(original_text: str, summary_text: str) -> float:
+    """Отношение длин реферата и оригинала в СЛОВАХ (той же токенизацией)."""
+    n_src = len(_tokens(original_text))
+    if n_src == 0:
+        return 0.0
+    return len(_tokens(summary_text)) / n_src
+
+
+def compression_ratio(original_text: str, summary_text: str,
+                      unit: str = "chars") -> float:
+    """Коэффициент сжатия в заданных единицах ('chars' | 'words')."""
+    if unit == "words":
+        return compression_ratio_words(original_text, summary_text)
+    if unit == "chars":
+        return compression_ratio_chars(original_text, summary_text)
+    raise ValueError(f"неизвестная единица сжатия: {unit!r} (ожидается 'chars'|'words')")
+
+
+def word_count(text: str) -> int:
+    """Число слов той же токенизацией, что и метрики (для целевого сжатия)."""
+    return len(_tokens(text))
+
+
 def _resolve_num_layers(model_type: str) -> int | None:
     """Слой для BERTScore: тюнингованный из карты bert_score, иначе последний."""
     try:
@@ -202,5 +225,5 @@ def compute_metrics(original_text: str, summary_text: str) -> RawMetrics:
     return RawMetrics(
         lex=rouge_l_precision(original_text, summary_text, settings.lemmatize),
         sem=bertscore_f1(original_text, summary_text),
-        comp=compression_ratio_chars(original_text, summary_text),
+        comp=compression_ratio(original_text, summary_text, settings.compression_unit),
     )

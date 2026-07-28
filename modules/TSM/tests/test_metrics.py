@@ -69,6 +69,21 @@ def test_compute_metrics_assembles_rawmetrics(monkeypatch=None):
     assert 0.0 < m.comp < 1.0                  # реферат короче оригинала
 
 
+def test_compression_words_and_dispatch():
+    orig = "один два три четыре пять шесть семь восемь девять десять"   # 10 слов
+    summ = "один два три четыре пять"                                    # 5 слов
+    assert abs(M.compression_ratio_words(orig, summ) - 0.5) < 1e-9
+    assert abs(M.compression_ratio(orig, summ, "words") - 0.5) < 1e-9
+    assert M.compression_ratio(orig, summ, "chars") == M.compression_ratio_chars(orig, summ)
+    assert M.word_count(orig) == 10
+    try:
+        M.compression_ratio(orig, summ, "tokens")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("ожидался ValueError на неизвестной единице сжатия")
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

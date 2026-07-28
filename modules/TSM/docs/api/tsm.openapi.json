@@ -174,6 +174,94 @@
         }
       }
     },
+    "/validation/analyze-ranking": {
+      "post": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Ранжирование: согласие экспертов (W) и согласованность порядка",
+        "description": "Насколько метрика воспроизводит экспертный порядок рефератов (§ 4.3.4).\n\nАвтоматические оценки кандидатов TSM считает сам из сохранённых метрик +\nпрофиль. Кандидаты без метрик исключаются из своего документа.",
+        "operationId": "validation_analyze_ranking_validation_analyze_ranking_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankingAnalyzeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Validation Analyze Ranking Validation Analyze Ranking Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/validation/analyze": {
+      "post": {
+        "tags": [
+          "validation"
+        ],
+        "summary": "Экспертная валидация: согласие экспертов и согласованность метрик",
+        "description": "Три таблицы § 4.3.4 по присланной выборке и экспертным оценкам.\n\nАвтоматические оценки TSM собирает сам: берёт сохранённые базовые метрики\nиз `similarity_metrics` и нормализует их профилем — повторно считать\nBERTScore не нужно. Позиции без сохранённых метрик в корреляции не входят\n(их число видно в поле `n` каждой ячейки).",
+        "operationId": "validation_analyze_validation_analyze_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Validation Analyze Validation Analyze Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/calibrate": {
       "post": {
         "tags": [
@@ -235,6 +323,11 @@
               }
             ],
             "title": "Tag"
+          },
+          "h_lex": {
+            "type": "number",
+            "title": "H Lex",
+            "default": 1.0
           },
           "h_sem": {
             "type": "number",
@@ -346,6 +439,18 @@
           "profile_id": {
             "type": "string",
             "title": "Profile Id"
+          },
+          "target_comp_mean": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Comp Mean"
           }
         },
         "type": "object",
@@ -395,6 +500,18 @@
               }
             ],
             "title": "Abstract Id"
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words"
           }
         },
         "type": "object",
@@ -432,6 +549,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RawMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QComponents"
               },
               {
                 "type": "null"
@@ -541,6 +668,143 @@
         ],
         "title": "ProfileSummary"
       },
+      "QComponents": {
+        "properties": {
+          "q_lex": {
+            "type": "number",
+            "title": "Q Lex"
+          },
+          "q_sem": {
+            "type": "number",
+            "title": "Q Sem"
+          },
+          "q_comp": {
+            "type": "number",
+            "title": "Q Comp"
+          },
+          "q_align": {
+            "type": "number",
+            "title": "Q Align"
+          }
+        },
+        "type": "object",
+        "required": [
+          "q_lex",
+          "q_sem",
+          "q_comp",
+          "q_align"
+        ],
+        "title": "QComponents",
+        "description": "Покомпонентные вклады в Q (бриф §2): Q = ¼·(q_lex+q_sem+q_comp+q_align)."
+      },
+      "RankingAnalyzeRequest": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/RankingDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "description": "spearman | kendall",
+            "default": "spearman"
+          },
+          "bootstrap": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Bootstrap",
+            "default": 2000
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "documents"
+        ],
+        "title": "RankingAnalyzeRequest",
+        "description": "Вход анализа ранжирования: документы, наборы и ранги (метрики — из БД)."
+      },
+      "RankingCandidate": {
+        "properties": {
+          "cand_id": {
+            "type": "integer",
+            "title": "Cand Id"
+          },
+          "abstract_id": {
+            "type": "integer",
+            "title": "Abstract Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cand_id",
+          "abstract_id"
+        ],
+        "title": "RankingCandidate",
+        "description": "Реферат-кандидат набора: связь cand_id ↔ реферат (для подъёма метрик)."
+      },
+      "RankingDocRanking": {
+        "properties": {
+          "expert": {
+            "type": "string",
+            "title": "Expert"
+          },
+          "ranks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Ranks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expert"
+        ],
+        "title": "RankingDocRanking",
+        "description": "Упорядочение набора одним экспертом: {cand_id: ранг}, 1 — лучший."
+      },
+      "RankingDocument": {
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "title": "Item Id"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/RankingCandidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "rankings": {
+            "items": {
+              "$ref": "#/components/schemas/RankingDocRanking"
+            },
+            "type": "array",
+            "title": "Rankings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "candidates"
+        ],
+        "title": "RankingDocument",
+        "description": "Документ с набором рефератов и упорядочениями экспертов."
+      },
       "RawMetrics": {
         "properties": {
           "lex": {
@@ -597,6 +861,185 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ValidationItem": {
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "title": "Item Id"
+          },
+          "abstract_id": {
+            "type": "integer",
+            "title": "Abstract Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "default": "core"
+          },
+          "class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "abstract_id"
+        ],
+        "title": "ValidationItem",
+        "description": "Позиция экспертной выборки: реферат и его роль в дизайне."
+      },
+      "ValidationRating": {
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "title": "Item Id"
+          },
+          "expert": {
+            "type": "string",
+            "title": "Expert"
+          },
+          "coherence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coherence"
+          },
+          "consistency": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consistency"
+          },
+          "fluency": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fluency"
+          },
+          "relevance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relevance"
+          },
+          "defects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Defects"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "expert"
+        ],
+        "title": "ValidationRating",
+        "description": "Оценка позиции одним экспертом (шкалы 1–5 + отмеченные недостатки)."
+      },
+      "ValidationRequest": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationRating"
+            },
+            "type": "array",
+            "title": "Ratings"
+          },
+          "experts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experts"
+          },
+          "defect_map": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Defect Map",
+            "description": "код недостатка → диагностический класс, напр. {\"copying\": \"c2\"}"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "description": "core — случайное ядро | all — вся выборка",
+            "default": "core"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "description": "spearman | kendall",
+            "default": "spearman"
+          },
+          "vote": {
+            "type": "string",
+            "title": "Vote",
+            "description": "majority | any",
+            "default": "majority"
+          },
+          "bootstrap": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Bootstrap",
+            "default": 2000
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "items",
+          "ratings"
+        ],
+        "title": "ValidationRequest",
+        "description": "Вход анализа: выборка, оценки и соответствие «недостаток → класс».\n\nАвтоматические оценки TSM берёт сам: сохранённые метрики из БД + профиль.\nPortal их не считает и не присылает."
       },
       "ZScores": {
         "properties": {

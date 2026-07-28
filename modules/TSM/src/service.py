@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from . import metrics as M
 from . import q_kernel as qk
 from .profile import CalibrationProfile
@@ -32,8 +34,14 @@ def _nu_dict(profile: CalibrationProfile) -> dict[str, dict[str, float]]:
 
 def diagnose_from_metrics(
     profile: CalibrationProfile, s_lex: float, s_sem: float, s_comp: float,
+    mu_comp_override: Optional[float] = None,
 ) -> tuple[ZScores, str, float, dict[str, float]]:
     """Нормализовать метрики по профилю, классифицировать, посчитать Q.
+
+    `mu_comp_override` — целевое среднее оси сжатия (целевая длина/длина
+    оригинала). Если задано, `μ_comp` профиля НЕ используется для z_comp: берётся
+    цель, а разброс σ_comp — из калибровки. Так реферат короче цели даёт z_comp<0
+    → «избыточное сжатие», а не сравнение со «стилем авторов» корпуса.
 
     Возвращает и покомпонентные вклады (q_lex, q_sem, q_comp, q_align): они
     нужны экспертной валидации (§4.3.4) — какая ось ближе к какому критерию
@@ -43,9 +51,10 @@ def diagnose_from_metrics(
     """
     _require_calibrated(profile)
     mu, sg, hp = profile.mu, profile.sigma, profile.hyperparams
+    mu_comp = mu.comp if mu_comp_override is None else mu_comp_override
     z_lex = qk.z_score(s_lex, mu.lex, sg.lex)
     z_sem = qk.z_score(s_sem, mu.sem, sg.sem)
-    z_comp = qk.z_score(s_comp, mu.comp, sg.comp)
+    z_comp = qk.z_score(s_comp, mu_comp, sg.comp)
     q, components = qk.quality(z_lex, z_sem, z_comp,
                                hp.h_lex, hp.h_sem, hp.h_comp, hp.beta)
     cls = qk.classify(z_lex, z_sem, z_comp, _nu_dict(profile))
@@ -54,13 +63,27 @@ def diagnose_from_metrics(
 
 def diagnose_texts(
     profile: CalibrationProfile, original_text: str, summary_text: str,
+    target_words: Optional[int] = None,
 ) -> tuple[RawMetrics, ZScores, str, float, dict[str, float]]:
-    """Посчитать метрики (конвенцией профиля) и поставить диагноз."""
+    """Посчитать метрики (конвенцией профиля) и поставить диагноз.
+
+    `target_words` — заданная оператором целевая длина реферата. Если указана,
+    ось сжатия нормируется относительно цели: μ_comp = target_words/слов(оригинал).
+    Сжатие считается в единицах профиля (`compression_unit`).
+    """
     _require_calibrated(profile)
     conv = profile.metric_convention
     s_lex = M.rouge_l_precision(original_text, summary_text, conv.lemmatization)
     s_sem = M.bertscore_f1(original_text, summary_text, encoder=conv.encoder)
-    s_comp = M.compression_ratio_chars(original_text, summary_text)
+    s_comp = M.compression_ratio(original_text, summary_text, conv.compression_unit)
     metrics = RawMetrics(lex=s_lex, sem=s_sem, comp=s_comp)
-    z, cls, q, components = diagnose_from_metrics(profile, s_lex, s_sem, s_comp)
+
+    mu_comp_override = None
+    if target_words:
+        n_words = M.word_count(original_text)
+        if n_words > 0:
+            mu_comp_override = target_words / n_words
+
+    z, cls, q, components = diagnose_from_metrics(
+        profile, s_lex, s_sem, s_comp, mu_comp_override=mu_comp_override)
     return metrics, z, cls, q, components

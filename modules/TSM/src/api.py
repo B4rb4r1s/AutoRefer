@@ -87,7 +87,8 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
     profile = _load_or_404(req.profile_id)
     try:
         metrics, z, cls, q, components = service.diagnose_texts(
-            profile, req.original_text, req.summary_text)
+            profile, req.original_text, req.summary_text,
+            target_words=req.target_words)
     except service.ProfileNotCalibrated as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -107,7 +108,8 @@ def diagnose_from_metrics(req: DiagnoseFromMetricsRequest) -> DiagnoseResponse:
     profile = _load_or_404(req.profile_id)
     try:
         z, cls, q, components = service.diagnose_from_metrics(
-            profile, req.s_lex, req.s_sem, req.s_comp)
+            profile, req.s_lex, req.s_sem, req.s_comp,
+            mu_comp_override=req.target_comp_mean)
     except service.ProfileNotCalibrated as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return DiagnoseResponse(z=z, diag_class=cls, q=q, metrics=None,

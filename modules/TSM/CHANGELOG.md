@@ -3,6 +3,16 @@
 Формат: краткие записи по фазам (бриф §8). TSM пишется заново, чисто;
 старый код — только справка (`.old/TSM/`).
 
+## [0.5.2] — ось сжатия: целевая длина + фикс единиц
+
+- Фикс бага: `service.diagnose_texts`/`compute_metrics` уважают `compression_unit`
+  профиля (раньше хардкод `chars`). Добавлены `metrics.compression_ratio_words`,
+  `compression_ratio(unit)`, `word_count`.
+- Опция целевой длины: `μ_comp = target_words/слов(оригинал)`, σ_comp из калибровки.
+  Контракт (опц.): `/diagnose` `target_words`, `/diagnose/from-metrics` `target_comp_mean`;
+  `diagnose_from_metrics(mu_comp_override=)`. UI: поле «Целевая длина» в «Ручном анализе».
+- Обратно совместимо (поля необязательны). Тесты metrics 8/8, api 7/7.
+
 ## [0.5.1] — дашборд: доработки UI
 
 - Раздельные кнопки «Калибровать»/«Показать модели»; «колонок» вне параметров калибровки.
