@@ -3,6 +3,18 @@
 Краткие сводки изменений после каждого обновления (что создано / отредактировано).
 Прежний changelog сохранён в `.old/CHANGELOG.md`.
 
+## 2026-07-28 · KGS — форвардинг целевой длины в TSM /diagnose (замыкает фикс TSM)
+
+- Диагностика проверки после фикса TSM «summary target size»: **портальная
+  сторона в порядке** (θ.target_words доходит до KGS; /diagnose портал не зовёт;
+  /calibrate и /profiles не менялись; тесты портала 110 passed). Найден разрыв
+  на стыке **KGS → TSM**: цикл KGS звал `/diagnose` без `target_words`, поэтому
+  фикс TSM в боевом пайплайне не срабатывал.
+- Правка KGS (аддитивная): `tsm_client.diagnose(...)` получил параметр
+  `target_words`; `loop.py` передаёт `theta.target_words` текущей итерации;
+  DummyTSMClient нормирует ось сжатия от цели (как TSM). Тесты KGS 75/75.
+  Подробности — `modules/KGS/CHANGELOG.md`.
+
 ## 2026-07-21 · KGS/Portal — контекстное окно num_ctx (ось + параметр)
 
 - **Найдено тихое обрезание входа.** KGS не задавал Ollama `num_ctx` → Ollama

@@ -45,6 +45,7 @@ class TSMClient(Protocol):
         profile_id: str,
         publication_id: Optional[int] = None,
         abstract_id: Optional[int] = None,
+        target_words: Optional[int] = None,
     ) -> DiagnoseResult: ...
 
 
@@ -74,6 +75,7 @@ class HttpTSMClient:
         profile_id: str,
         publication_id: Optional[int] = None,
         abstract_id: Optional[int] = None,
+        target_words: Optional[int] = None,
     ) -> DiagnoseResult:
         payload = {
             "original_text": original_text,
@@ -85,6 +87,11 @@ class HttpTSMClient:
         if publication_id is not None and abstract_id is not None:
             payload["publication_id"] = publication_id
             payload["abstract_id"] = abstract_id
+        # Целевая длина реферата (заданная оператором): TSM нормирует ось сжатия
+        # относительно цели, а не корпусного среднего (иначе короткий реферат
+        # при большой цели ошибочно классифицируется как «недостаточное сжатие»).
+        if target_words is not None:
+            payload["target_words"] = target_words
         try:
             resp = httpx.post(
                 f"{self.base_url}/diagnose", json=payload, timeout=self.timeout_s,
@@ -123,6 +130,7 @@ class DummyTSMClient:
         profile_id: str,
         publication_id: Optional[int] = None,
         abstract_id: Optional[int] = None,
+        target_words: Optional[int] = None,
     ) -> DiagnoseResult:
         orig = _tokens(original_text)
         summ = _tokens(summary_text)
@@ -134,7 +142,10 @@ class DummyTSMClient:
         lex = len(ss & so) / max(len(ss), 1)
         jac = len(ss & so) / max(len(ss | so), 1)
 
-        z_comp = (comp - self.MU_COMP) / self.SG_COMP
+        # Как в TSM: при заданной цели ось сжатия нормируется относительно неё
+        # (цель/длина оригинала), иначе — от фиксированного «корпусного» среднего.
+        mu_comp = self.MU_COMP if target_words is None else target_words / n_orig
+        z_comp = (comp - mu_comp) / self.SG_COMP
         z_lex = (lex - self.MU_LEX) / self.SG_LEX
         z_sem = (jac - self.MU_SEM) / self.SG_SEM
 

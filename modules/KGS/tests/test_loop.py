@@ -39,7 +39,9 @@ class ScriptedTSM:
         self.i = 0
 
     def diagnose(self, original_text, summary_text, profile_id,
-                 publication_id=None, abstract_id=None) -> DiagnoseResult:
+                 publication_id=None, abstract_id=None,
+                 target_words=None) -> DiagnoseResult:
+        self.last_target_words = target_words        # для проверки проброса цели
         cls, q = self.steps[min(self.i, len(self.steps) - 1)]
         self.i += 1
         return DiagnoseResult(z=ZScores(lex=0.0, sem=0.0, comp=0.0), diag_class=cls, q=q)
@@ -92,6 +94,19 @@ def test_target_stop():
     assert resp.stop_reason == STOP_TARGET
     assert resp.reached_target is True
     assert resp.total_iterations == 2 and resp.best_iteration == 1
+
+
+def test_target_words_forwarded_to_tsm():
+    # Заданная оператором цель доходит до TSM (нормировка сжатия от цели, а не
+    # от корпусного среднего): реферат короче цели → «избыточное сжатие».
+    tsm = ScriptedTSM([("c1", 0.95)])
+    run_loop(DummyGenerator(), tsm,
+             _run(use_feedback=False, theta0=Theta(target_words=250)))
+    assert tsm.last_target_words == 250
+    # Без явной цели — не подставляем (TSM останется на корпусном среднем).
+    tsm2 = ScriptedTSM([("c1", 0.95)])
+    run_loop(DummyGenerator(), tsm2, _run(use_feedback=False))
+    assert tsm2.last_target_words is None
 
 
 def test_stagnation_stop():

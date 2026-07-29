@@ -93,9 +93,12 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             messages, _decoding_for(theta, run.think, run.num_ctx))
         gen_s = perf_counter() - _t
 
-        # 2. Диагностика в TSM (единственный источник метрики).
+        # 2. Диагностика в TSM (единственный источник метрики). Передаём целевую
+        # длину текущей итерации: TSM нормирует ось сжатия относительно цели
+        # (реферат короче цели → «избыточное сжатие», а не «недостаточное»).
         _t = perf_counter()
-        diag = tsm_client.diagnose(run.original_text, summary, run.profile_id)
+        diag = tsm_client.diagnose(run.original_text, summary, run.profile_id,
+                                   target_words=theta.target_words)
         diag_s = perf_counter() - _t
 
         # 3. Запись итерации в траекторию H.
