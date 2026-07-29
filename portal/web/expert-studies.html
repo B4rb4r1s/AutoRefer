@@ -38,9 +38,17 @@
         <option value="rating">оценки 1–5 (по критериям)</option>
         <option value="ranking">ранжирование рефератов документа</option></select></label>
       <label><span>Название</span><input type="text" id="label" placeholder="напр. основной опрос"></label>
-      <label><span>source (корпус)</span><input type="text" id="source" value="480"></label>
+      <label><span>Источник выборки</span><select id="scope">
+        <option value="corpus">корпус (по source)</option>
+        <option value="study">факторное исследование</option></select></label>
+      <label id="source-wrap"><span>source (корпус)</span><input type="text" id="source" value="480"></label>
+      <label id="study-wrap" hidden><span>исследование</span>
+        <select id="study-select"><option value="">— загрузка —</option></select></label>
       <label><span>seed (воспроизводимость)</span><input type="number" id="seed" value="0"></label>
     </div>
+    <label class="row" style="margin-top:.5rem; gap:.4rem">
+      <input type="checkbox" id="full"><span>полное исследование — взять все
+      документы и рефераты целиком (без сэмплирования и якорей)</span></label>
 
     <!-- Параметры rating-исследования -->
     <div id="rating-params">

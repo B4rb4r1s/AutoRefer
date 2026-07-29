@@ -49,6 +49,7 @@ def _pick_dsn() -> str | None:
 def run_checks(dsn: str) -> None:
     db = PortalDB(dsn)
     created: list[int] = []
+    pubs: list[int] = []
     try:
         db.ensure_schema()
         db.ensure_schema()          # идемпотентность
@@ -116,13 +117,60 @@ def run_checks(dsn: str) -> None:
         assert db.get_run(hang_id)["status"] == "interrupted"
         assert db.get_run(run_id)["status"] == "done"   # done не тронут
 
+        # ── экспертный пул со scope по факторному исследованию (§9) ────
+        _check_expert_pool_scoping(db, created, pubs)
+
         print(f"OK: слой portal_runs жив (DSN {dsn})")
     finally:
         if created:
             with db.cursor() as cur:
                 cur.execute("DELETE FROM portal_runs WHERE id = ANY(%s)",
                             (created,))
+        if pubs:
+            with db.cursor() as cur:      # каскад уносит созданные abstracts
+                cur.execute("DELETE FROM publications WHERE id = ANY(%s)", (pubs,))
         db.close()
+
+
+def _check_expert_pool_scoping(db, created: list, pubs: list) -> None:
+    """Пулы отбора экспертной выборки ограничиваются одним исследованием."""
+    cfg = {"profile_id": "p", "backend": "ollama"}
+
+    def _machine_run(kind, pub, model, parent_id=None):
+        aid = db.add_abstract(pub, "machine", f"реферат {model}", model_id=None)
+        rid = db.create_run(kind, cfg, publication_id=pub, parent_id=parent_id)
+        created.append(rid)
+        db.finish_run(rid, {"abstract_id": aid, "class": "c1", "q": 0.9,
+                            "model": model, "z": {"lex": .1, "sem": -.2, "comp": .05}})
+        return aid
+
+    pub = db.add_publication(title="scope-тест", full_text="текст " * 30,
+                             source="portal-test")
+    pubs.append(pub)
+
+    # Исслед, study → experiment → 2 элемента (модели m1, m2 на одном документе).
+    study_id = db.create_run("study", cfg); created.append(study_id)
+    exp_id = db.create_run("experiment", cfg, parent_id=study_id); created.append(exp_id)
+    a1 = _machine_run("experiment_item", pub, "m1", parent_id=exp_id)
+    a2 = _machine_run("experiment_item", pub, "m2", parent_id=exp_id)
+    # Посторонний одиночный прогон по тому же документу — НЕ из исследования.
+    a3 = _machine_run("single", pub, "m3")
+
+    # rating-пул: со scope — только рефераты исследования; без — включая посторонний.
+    scoped = {r["abstract_id"] for r in db.expert_sampling_pool(study_id=study_id)}
+    assert scoped == {a1, a2}, scoped
+    allpool = {r["abstract_id"] for r in db.expert_sampling_pool()}
+    assert {a1, a2, a3} <= allpool
+
+    # ranking-пул: со scope — ровно модели исследования (m1, m2) на документе.
+    rank = db.ranking_pool(study_id=study_id)
+    assert {r["abstract_id"] for r in rank} == {a1, a2}
+    assert {r["model"] for r in rank} == {"m1", "m2"}
+
+    # авторский пул со scope — только публикации исследования (пусто, если нет автора).
+    db.add_abstract(pub, "author", "авторский реферат", model_id=None)
+    authors = db.expert_author_pool(study_id=study_id)
+    assert {r["publication_id"] for r in authors} == {pub}
 
 
 def main() -> int:

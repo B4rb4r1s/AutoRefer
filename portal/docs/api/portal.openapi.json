@@ -3736,6 +3736,24 @@
             "description": "фильтр корпуса",
             "default": "480"
           },
+          "study_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Id",
+            "description": "ограничить кандидатов выходами факторного исследования (§9); при заданном — source не применяется"
+          },
+          "full": {
+            "type": "boolean",
+            "title": "Full",
+            "description": "взять все документы и всех кандидатов исследования целиком",
+            "default": false
+          },
           "seed": {
             "type": "integer",
             "title": "Seed",
@@ -4217,6 +4235,24 @@
             "title": "Source",
             "description": "фильтр корпуса (publications.source)",
             "default": "480"
+          },
+          "study_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Id",
+            "description": "ограничить выборку выходами факторного исследования (§9); при заданном — source не применяется"
+          },
+          "full": {
+            "type": "boolean",
+            "title": "Full",
+            "description": "взять весь пул целиком, без сэмплирования и якорей (для анкеты по всему исследованию)",
+            "default": false
           },
           "seed": {
             "type": "integer",

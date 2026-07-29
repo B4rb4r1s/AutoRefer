@@ -165,6 +165,24 @@ def test_sample_stats_summary():
     assert sum(stats["by_class"].values()) > 0
 
 
+# ── Полный режим (анкета по всему исследованию) ───────────────────────────
+
+def test_full_mode_takes_entire_pool():
+    pool = _pool()
+    items = build_sample(pool, _authors(), full=True)
+    # Все машинные рефераты как позиции роли «full»; якоря/страты не берутся.
+    assert len(items) == len(pool)
+    assert {i["role"] for i in items} == {"full"}
+    assert {i["abstract_id"] for i in items} == {r["abstract_id"] for r in pool}
+
+
+def test_full_mode_dedups_by_abstract():
+    pool = _pool()
+    dup = dict(pool[0])                       # тот же abstract_id второй раз
+    items = build_sample(pool + [dup], [], full=True)
+    assert len(items) == len(pool)            # дубль исключён
+
+
 # ── Порядок предъявления ──────────────────────────────────────────────────
 
 def test_expert_order_differs_and_is_deterministic():

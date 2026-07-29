@@ -97,6 +97,7 @@ def build_sample(
     total: Optional[int] = None,
     min_per_class: int = 10,
     seed: int = 0,
+    full: bool = False,
 ) -> list[dict]:
     """Собрать выборку: случайное ядро + добор редких классов + якоря.
 
@@ -104,7 +105,22 @@ def build_sample(
     `db.expert_sampling_pool`); ``author_pool`` — авторские рефераты корпуса.
     Возвращает список позиций с полями role/stratum/abstract_id/… в порядке
     отбора; дубли по abstract_id исключены.
+
+    ``full`` — взять ВЕСЬ пул без сэмплирования и якорей (роль ``full``):
+    удобно для небольшого исследования, где эксперт оценивает все рефераты
+    прогона целиком. ``author_pool`` и размеры частей при этом не используются.
     """
+    if full:
+        seen: set[int] = set()
+        items = []
+        for row in pool:
+            aid = row["abstract_id"]
+            if aid in seen:
+                continue
+            seen.add(aid)
+            items.append(dict(row, role="full"))
+        return items
+
     core_n, strata_n, anchors_n = resolve_sizes(core, strata, anchors, total)
     rng = random.Random(seed)
 
@@ -218,7 +234,7 @@ def _max_abs_z(row: dict) -> float:
 
 def build_ranking_sample(
     pool: list[dict], *, documents: int = 30, per_document: Optional[int] = None,
-    distinct_models: bool = True, seed: int = 0,
+    distinct_models: bool = True, seed: int = 0, full: bool = False,
 ) -> list[dict]:
     """Набор документов с рефератами для ранжирования (§ 4.3.4, ranking).
 
@@ -230,6 +246,9 @@ def build_ranking_sample(
     - ``documents`` — сколько документов взять (случайно по seed);
     - ``per_document`` — сколько рефератов на документ (None = все доступные;
       N = случайно N из доступных по seed).
+
+    ``full`` — взять ВСЕ пригодные документы и ВСЕ их рефераты (без выбора
+    подвыборки): для полного ранжирования небольшого исследования целиком.
 
     Возвращает [{publication_id, candidates:[referaты…]}] в порядке отбора.
     """
@@ -254,13 +273,16 @@ def build_ranking_sample(
             eligible.append((pub_id, cands))
 
     eligible.sort(key=lambda t: t[0])          # детерминизм до перемешивания
-    rng.shuffle(eligible)
-    chosen = eligible[:documents]
+    if full:
+        chosen = eligible                      # все документы, все рефераты
+    else:
+        rng.shuffle(eligible)
+        chosen = eligible[:documents]
 
     result = []
     for pub_id, cands in chosen:
         picked = list(cands)
-        if per_document is not None and per_document < len(picked):
+        if not full and per_document is not None and per_document < len(picked):
             picked = rng.sample(picked, per_document)
         # Не меньше двух: набор из одного реферата ранжировать нельзя.
         if len(picked) < 2:

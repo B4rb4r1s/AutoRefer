@@ -811,30 +811,47 @@ def _study_info(row: dict) -> ExpertStudyInfo:
         created_at=created.isoformat() if created is not None else None)
 
 
+def _scope_label(study_id, source, full) -> str:
+    """Человекочитаемый источник выборки — для предпросмотра/провенанса."""
+    base = f"исследование #{study_id}" if study_id is not None \
+        else (f"корпус source={source}" if source else "весь корпус")
+    return base + (" · полностью" if full else "")
+
+
+def _scope_hint(study_id) -> str:
+    return (f"в исследовании #{study_id}" if study_id is not None
+            else "под заданный фильтр корпуса")
+
+
 @app.post("/api/expert-studies/preview", tags=["expert"],
           summary="Предпросмотр объёма выборки без записи в БД")
 def preview_expert_sample(request: ExpertStudyRequest):
     """Сколько позиций даст текущий дизайн и хватит ли материала в корпусе."""
     if request.kind == "ranking":
         rd = request.ranking
+        src = None if rd.study_id is not None else rd.source
         with _db() as db:
-            pool = db.ranking_pool(source=rd.source)
+            pool = db.ranking_pool(source=src, study_id=rd.study_id)
             docs = build_ranking_sample(
                 pool, documents=rd.documents, per_document=rd.per_document,
-                distinct_models=rd.distinct_models, seed=rd.seed)
+                distinct_models=rd.distinct_models, seed=rd.seed, full=rd.full)
         return {"kind": "ranking",
+                "scope": _scope_label(rd.study_id, src, rd.full),
                 "pool": {"candidates": len(pool)},
                 "sample": ranking_sample_stats(docs)}
 
     d = request.design
+    src = None if d.study_id is not None else d.source
     core_n, strata_n, anchors_n = resolve_sizes(d.core, d.strata, d.anchors, d.total)
     with _db() as db:
-        pool = db.expert_sampling_pool(source=d.source)
-        authors = db.expert_author_pool(source=d.source)
+        pool = db.expert_sampling_pool(source=src, study_id=d.study_id)
+        authors = ([] if d.full
+                   else db.expert_author_pool(source=src, study_id=d.study_id))
         items = build_sample(pool, authors, core=d.core, strata=d.strata,
                              anchors=d.anchors, total=d.total,
-                             min_per_class=d.min_per_class, seed=d.seed)
+                             min_per_class=d.min_per_class, seed=d.seed, full=d.full)
     return {"kind": "rating",
+            "scope": _scope_label(d.study_id, src, d.full),
             "sizes": {"core": core_n, "strata": strata_n, "anchors": anchors_n,
                       "total": core_n + strata_n + anchors_n},
             "pool": {"machine": len(pool), "author": len(authors)},
@@ -854,17 +871,19 @@ def create_expert_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
         return _create_ranking_study(request)
 
     d = request.design
+    src = None if d.study_id is not None else d.source
     with _db() as db:
-        pool = db.expert_sampling_pool(source=d.source)
-        authors = db.expert_author_pool(source=d.source)
+        pool = db.expert_sampling_pool(source=src, study_id=d.study_id)
+        authors = ([] if d.full
+                   else db.expert_author_pool(source=src, study_id=d.study_id))
         items = build_sample(pool, authors, core=d.core, strata=d.strata,
                              anchors=d.anchors, total=d.total,
-                             min_per_class=d.min_per_class, seed=d.seed)
+                             min_per_class=d.min_per_class, seed=d.seed, full=d.full)
         if not items:
             raise HTTPException(
                 status_code=400,
                 detail="Выборка пуста: нет завершённых прогонов с диагнозом "
-                       "под заданный фильтр корпуса")
+                       + _scope_hint(d.study_id))
 
         design = {
             **d.model_dump(mode="json"),
@@ -886,16 +905,17 @@ def create_expert_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
 def _create_ranking_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
     """Создать ranking-исследование: документы с наборами рефератов."""
     rd = request.ranking
+    src = None if rd.study_id is not None else rd.source
     with _db() as db:
-        pool = db.ranking_pool(source=rd.source)
+        pool = db.ranking_pool(source=src, study_id=rd.study_id)
         docs = build_ranking_sample(
             pool, documents=rd.documents, per_document=rd.per_document,
-            distinct_models=rd.distinct_models, seed=rd.seed)
+            distinct_models=rd.distinct_models, seed=rd.seed, full=rd.full)
         if not docs:
             raise HTTPException(
                 status_code=400,
                 detail="Выборка пуста: нет документов с ≥2 рефератами разных "
-                       "моделей под заданный фильтр корпуса")
+                       "моделей " + _scope_hint(rd.study_id))
         design = {
             **rd.model_dump(mode="json"),
             "sample": ranking_sample_stats(docs),

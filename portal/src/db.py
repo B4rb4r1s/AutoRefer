@@ -48,6 +48,7 @@ PORTAL_MIGRATIONS = [
     _DATA_DIR / "migrations" / "2026_07_expert_validation.sql",
     _DATA_DIR / "migrations" / "2026_07_portal_ingest.sql",
     _DATA_DIR / "migrations" / "2026_07_expert_ranking.sql",
+    _DATA_DIR / "migrations" / "2026_07_expert_full.sql",
 ]
 
 _RUN_COLUMNS = ("id, kind, parent_id, status, publication_id, config, result, "
@@ -576,20 +577,41 @@ class PortalDB(Database):
     # Экспертная валидация метрики (§ 4.3.4)
     # ────────────────────────────────────────────────────────────────────
 
+    # Прогоны-элементы конкретного факторного исследования (§9): элементы
+    # (experiment_item) лежат под экспериментами-конфигурациями, а те — под
+    # исследованием. Ограничивает экспертный пул ровно выходами одного study.
+    _STUDY_ITEM_RUNS = (
+        "r.parent_id IN (SELECT id FROM portal_runs "
+        "WHERE parent_id = %s AND kind = 'experiment')")
+    # Публикации, входящие в исследование (для авторских якорей в scope study).
+    _STUDY_PUBLICATIONS = (
+        "p.id IN (SELECT DISTINCT publication_id FROM portal_runs "
+        "WHERE parent_id IN (SELECT id FROM portal_runs "
+        "WHERE parent_id = %s AND kind = 'experiment') "
+        "AND publication_id IS NOT NULL)")
+
     @_resilient
     def expert_sampling_pool(self, source: Optional[str] = None,
+                             study_id: Optional[int] = None,
                              limit: int = 100_000) -> list[dict]:
         """Пул машинных рефератов с готовым диагнозом — основа для отбора.
 
         Берём завершённые прогоны портала: их результат уже содержит класс, Q,
         вектор z и модель, поэтому повторная диагностика не нужна. Один реферат
         (abstract_id) попадает в пул один раз — берётся последний прогон.
+
+        ``study_id`` — ограничить пул выходами одного факторного исследования
+        (§9): его документы и рефераты моделей этого прогона, без примеси
+        соседних/прошлых прогонов того же источника.
         """
         conditions = ["r.status = 'done'",
                       "r.result ? 'abstract_id'",
                       "r.result->>'abstract_id' IS NOT NULL",
                       "r.result->>'class' IS NOT NULL"]
         params: list = []
+        if study_id is not None:
+            conditions.append(self._STUDY_ITEM_RUNS)
+            params.append(study_id)
         if source:
             conditions.append("p.source = %s")
             params.append(source)
@@ -619,10 +641,17 @@ class PortalDB(Database):
 
     @_resilient
     def expert_author_pool(self, source: Optional[str] = None,
+                           study_id: Optional[int] = None,
                            limit: int = 100_000) -> list[dict]:
-        """Авторские рефераты корпуса — кандидаты в опорные якоря."""
+        """Авторские рефераты корпуса — кандидаты в опорные якоря.
+
+        ``study_id`` — только публикации, входящие в это исследование.
+        """
         conditions = ["a.abstract_type = 'author'", "length(trim(a.text)) > 0"]
         params: list = []
+        if study_id is not None:
+            conditions.append(self._STUDY_PUBLICATIONS)
+            params.append(study_id)
         if source:
             conditions.append("p.source = %s")
             params.append(source)
@@ -888,6 +917,7 @@ class PortalDB(Database):
 
     @_resilient
     def ranking_pool(self, source: Optional[str] = None,
+                     study_id: Optional[int] = None,
                      limit: int = 100_000) -> list[dict]:
         """Кандидаты для ранжирования: машинные рефераты с диагнозом, по одному
         на (документ, модель).
@@ -895,12 +925,18 @@ class PortalDB(Database):
         Единица ranking — документ с несколькими рефератами РАЗНЫХ моделей.
         Если модель прогоняли не раз, берётся последний прогон (max run_id).
         Группировку по документам и отбор делает expert.build_ranking_sample.
+
+        ``study_id`` — ограничить кандидатов выходами одного факторного
+        исследования (§9): на документ попадут ровно модели этого прогона.
         """
         conditions = ["r.status = 'done'",
                       "r.result->>'abstract_id' IS NOT NULL",
                       "r.result->>'class' IS NOT NULL",
                       "r.publication_id IS NOT NULL"]
         params: list = []
+        if study_id is not None:
+            conditions.append(self._STUDY_ITEM_RUNS)
+            params.append(study_id)
         if source:
             conditions.append("p.source = %s")
             params.append(source)

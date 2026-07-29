@@ -21,8 +21,13 @@ async function init() {
   $("write-tables").addEventListener("click", writeTables);
   $("import-anketa").addEventListener("click", importAnketa);
   $("kind").addEventListener("change", toggleKind);
+  $("scope").addEventListener("change", toggleScope);
+  $("full").addEventListener("change", toggleFull);
   toggleKind();
-  await loadList();
+  await Promise.all([loadStudies(), loadList()]);
+  applyUrlPrefill();          // deep-link из страницы «Исследования»
+  toggleScope();
+  toggleFull();
 }
 
 // Тип исследования переключает набор параметров отбора.
@@ -33,11 +38,65 @@ function toggleKind() {
   $("preview-out").textContent = "";
 }
 
+// Источник выборки: корпус (по source) либо конкретное факторное исследование.
+function toggleScope() {
+  const study = $("scope").value === "study";
+  $("source-wrap").hidden = study;
+  $("study-wrap").hidden = !study;
+  $("preview-out").textContent = "";
+}
+
+// Полный режим — вся выборка целиком: параметры сэмплирования не нужны.
+function toggleFull() {
+  const full = $("full").checked;
+  for (const id of ["core", "strata", "anchors", "total", "min_per_class",
+    "rk-documents", "rk-per-document"]) {
+    $(id).disabled = full;
+  }
+  $("preview-out").textContent = "";
+}
+
+// Список факторных исследований для селектора источника.
+async function loadStudies() {
+  try {
+    const d = await api("/api/runs?kind=study&limit=200");
+    const opts = (d.items || []).map((s) =>
+      el("option", { value: s.run_id,
+        text: `#${s.run_id} · ${s.status}` +
+              (s.result && s.result.items_done != null
+                ? ` · ${s.result.items_done} рефератов` : "") }));
+    $("study-select").replaceChildren(
+      el("option", { value: "", text: "— выберите исследование —" }), ...opts);
+  } catch (e) {
+    $("study-select").replaceChildren(el("option", { value: "", text: "(нет БД)" }));
+  }
+}
+
+// Префилл из URL: /expert-studies?study=<id>&full=1&kind=ranking
+function applyUrlPrefill() {
+  const q = new URLSearchParams(location.search);
+  const study = q.get("study");
+  if (!study) return;
+  $("scope").value = "study";
+  $("study-select").value = study;
+  if (q.get("full") === "1") $("full").checked = true;
+  const kind = q.get("kind");
+  if (kind === "rating" || kind === "ranking") $("kind").value = kind;
+  toggleKind();
+}
+
+function scopeStudyId() {
+  return $("scope").value === "study" && $("study-select").value
+    ? Number($("study-select").value) : null;
+}
+
 function studyRequestBody() {
   const codes = expertCodes();
   const label = $("label").value.trim() || null;
   const source = $("source").value.trim() || null;
   const seed = Number($("seed").value) || 0;
+  const study_id = scopeStudyId();
+  const full = $("full").checked;
   if ($("kind").value === "ranking") {
     const per = $("rk-per-document").value.trim();
     return {
@@ -46,7 +105,7 @@ function studyRequestBody() {
         documents: Number($("rk-documents").value) || 30,
         per_document: per === "" ? null : Number(per),
         distinct_models: $("rk-distinct").checked,
-        source, seed,
+        source, study_id, full, seed,
       },
     };
   }
@@ -72,7 +131,9 @@ function design() {
     core: num("core") ?? 70, strata: num("strata") ?? 20,
     anchors: num("anchors") ?? 10, total: num("total"),
     min_per_class: num("min_per_class") ?? 10,
-    source: $("source").value.trim() || null, seed: num("seed") ?? 0,
+    source: $("source").value.trim() || null,
+    study_id: scopeStudyId(), full: $("full").checked,
+    seed: num("seed") ?? 0,
   };
 }
 

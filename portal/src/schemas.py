@@ -199,6 +199,14 @@ class SampleDesign(BaseModel):
                                  description="общий объём; включает пропорциональное масштабирование")
     min_per_class: int = Field(default=10, ge=1, description="целевая наполненность каждого класса")
     source: Optional[str] = Field(default="480", description="фильтр корпуса (publications.source)")
+    study_id: Optional[int] = Field(
+        default=None,
+        description="ограничить выборку выходами факторного исследования (§9); "
+                    "при заданном — source не применяется")
+    full: bool = Field(
+        default=False,
+        description="взять весь пул целиком, без сэмплирования и якорей "
+                    "(для анкеты по всему исследованию)")
     seed: int = Field(default=0, description="зерно отбора и порядка предъявления (воспроизводимость)")
 
 
@@ -215,6 +223,13 @@ class RankingDesign(BaseModel):
     distinct_models: bool = Field(
         default=True, description="в набор — только рефераты разных моделей")
     source: Optional[str] = Field(default="480", description="фильтр корпуса")
+    study_id: Optional[int] = Field(
+        default=None,
+        description="ограничить кандидатов выходами факторного исследования (§9); "
+                    "при заданном — source не применяется")
+    full: bool = Field(
+        default=False,
+        description="взять все документы и всех кандидатов исследования целиком")
     seed: int = Field(default=0, description="зерно отбора и порядка предъявления")
 
 

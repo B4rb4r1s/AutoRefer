@@ -315,6 +315,16 @@ async function refreshDetail() {
   $("resume-btn").dataset.id = study.run_id;
   $("tables-btn").dataset.id = study.run_id;
 
+  // Кнопки экспертной анкеты по всему исследованию (обе — с полным режимом):
+  // ведут на страницу expert-studies с преднастройкой (study + full + kind).
+  const hasResults = (r.items_done || 0) > 0;
+  const expertLink = (kind) =>
+    `/expert-studies?study=${study.run_id}&full=1&kind=${kind}`;
+  $("expert-rating-btn").hidden = !hasResults;
+  $("expert-rating-btn").href = expertLink("rating");
+  $("expert-ranking-btn").hidden = !hasResults;
+  $("expert-ranking-btn").href = expertLink("ranking");
+
   clearTimeout(detailTimer);
   if (RUNNING.has(study.status)) detailTimer = setTimeout(refreshDetail, 2000);
 }

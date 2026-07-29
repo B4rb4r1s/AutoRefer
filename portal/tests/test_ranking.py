@@ -83,6 +83,16 @@ def test_ranking_stats():
     assert set(stats["by_model"]) <= {"m1", "m2", "m3"}
 
 
+def test_ranking_full_takes_all_docs_and_candidates():
+    # full: все пригодные документы (≥2 моделей) и ВСЕ их кандидаты, порядок
+    # детерминирован (по publication_id), documents/per_document игнорируются.
+    docs = build_ranking_sample(_pool(), documents=1, per_document=2,
+                                seed=7, full=True)
+    assert [d["publication_id"] for d in docs] == [1, 2]   # оба, по возрастанию
+    doc1 = next(d for d in docs if d["publication_id"] == 1)
+    assert len(doc1["candidates"]) == 3          # все три модели, лимит не применён
+
+
 # ── Анкета ранжирования ─────────────────────────────────────────────────
 
 def _worklist_items():
