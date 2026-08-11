@@ -76,6 +76,13 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
     keywords = run.keywords if run.use_keywords else []
     t_max = run.t_max if run.use_feedback else 1
 
+    # Целевая длина для ОЦЕНКИ — исходная, заданная оператором (θ₀). Политика
+    # меняет theta.target_words только для УПРАВЛЕНИЯ генерацией; качество (Q) и
+    # класс всегда меряются относительно того, что запросил оператор, иначе
+    # реферат нужной (исходной) длины на поздней итерации оценивался бы
+    # относительно раздутой политикой цели.
+    eval_target_words = run.theta0.target_words
+
     trajectory: list[IterationRecord] = []
     class_history: list[str] = []
     best_q, best_idx = -1.0, 0
@@ -93,12 +100,13 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             messages, _decoding_for(theta, run.think, run.num_ctx))
         gen_s = perf_counter() - _t
 
-        # 2. Диагностика в TSM (единственный источник метрики). Передаём целевую
-        # длину текущей итерации: TSM нормирует ось сжатия относительно цели
-        # (реферат короче цели → «избыточное сжатие», а не «недостаточное»).
+        # 2. Диагностика в TSM (единственный источник метрики). На ось сжатия
+        # передаём ИСХОДНУЮ цель оператора (θ₀), а не «уплывшую» политикой
+        # theta.target_words: генерацию политика раздувает намеренно, но оценка
+        # должна оставаться относительно запрошенной оператором длины.
         _t = perf_counter()
         diag = tsm_client.diagnose(run.original_text, summary, run.profile_id,
-                                   target_words=theta.target_words)
+                                   target_words=eval_target_words)
         diag_s = perf_counter() - _t
 
         # 3. Запись итерации в траекторию H.

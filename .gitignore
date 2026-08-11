@@ -30,6 +30,7 @@ venv/
 .env.*
 !.env.example
 data/load_*_progress.json
+data/expertize
 __pycache__/
 *.pyc
 *.pyo

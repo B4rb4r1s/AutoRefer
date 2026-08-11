@@ -37,11 +37,13 @@ class ScriptedTSM:
     def __init__(self, steps):
         self.steps = steps
         self.i = 0
+        self.target_words_seen = []                  # цель на каждой диагностике
 
     def diagnose(self, original_text, summary_text, profile_id,
                  publication_id=None, abstract_id=None,
                  target_words=None) -> DiagnoseResult:
         self.last_target_words = target_words        # для проверки проброса цели
+        self.target_words_seen.append(target_words)
         cls, q = self.steps[min(self.i, len(self.steps) - 1)]
         self.i += 1
         return DiagnoseResult(z=ZScores(lex=0.0, sem=0.0, comp=0.0), diag_class=cls, q=q)
@@ -107,6 +109,23 @@ def test_target_words_forwarded_to_tsm():
     tsm2 = ScriptedTSM([("c1", 0.95)])
     run_loop(DummyGenerator(), tsm2, _run(use_feedback=False))
     assert tsm2.last_target_words is None
+
+
+def test_eval_target_is_original_not_drifted():
+    # Политика раздувает target_words для ГЕНЕРАЦИИ, но ОЦЕНКА (Q/класс) всегда
+    # идёт от ИСХОДНОЙ цели оператора (θ₀), а не от уплывшего theta.target_words.
+    def _inflating(theta, cls, z, hist):
+        return theta.model_copy(update={"target_words": (theta.target_words or 0) + 100})
+    orig = loopmod.apply_policy
+    loopmod.apply_policy = _inflating
+    try:
+        tsm = ScriptedTSM([("c6", 0.2), ("c6", 0.5)])
+        run_loop(DummyGenerator(), tsm, _run(t_max=2, theta0=Theta(target_words=300)))
+    finally:
+        loopmod.apply_policy = orig
+    # θ уплыла (300→400→…), но каждая диагностика — относительно исходных 300.
+    assert len(tsm.target_words_seen) >= 2
+    assert set(tsm.target_words_seen) == {300}, tsm.target_words_seen
 
 
 def test_stagnation_stop():
