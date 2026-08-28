@@ -65,6 +65,7 @@
     <button data-tab="compare">Сравнение методов</button>
     <button data-tab="batch">Пакетная обработка</button>
     <button data-tab="eval">Оценка методов</button>
+    <button data-tab="ablation">Абляция</button>
   </div>
 
   <!-- ================= Извлечение ================= -->
@@ -193,6 +194,79 @@
       <div class="hint" id="e_files" style="margin-top:8px"></div>
     </div>
   </section>
+
+  <!-- ================= Абляция ================= -->
+  <section id="tab-ablation" hidden>
+    <div class="card">
+      <div class="hint">Поочерёдно отключаем компоненты алгоритма и смотрим
+        вклад каждого. Семантическое слияние в абляции выключено.</div>
+      <div style="display:flex; gap:10px; align-items:center; margin-top:10px; flex-wrap:wrap">
+        <b>Конфигурации</b>
+        <button class="mini" id="a_preset">Канонические 4</button>
+        <button class="mini" id="a_add">+ конфигурация</button>
+      </div>
+      <div style="overflow-x:auto; margin-top:8px">
+        <table id="a_cfg_table">
+          <tr><th>название</th><th>обход дерева</th><th>одиночные</th>
+            <th>n-граммы</th><th>нормализация</th><th></th></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <b>Качественный прогон (по тексту)</b>
+      <div class="hint">Один текст через все конфигурации — какие термины
+        появляются/исчезают.</div>
+      <textarea id="a_text" placeholder="Вставьте текст…" style="margin-top:8px"></textarea>
+      <button class="mini" id="a_sample" style="margin-top:6px">Образец текста</button>
+      <div class="row" style="margin-top:8px">
+        <div style="max-width:130px"><label for="a_qtopk">top_k</label>
+          <input id="a_qtopk" type="number" min="1" value="15"></div>
+      </div>
+      <button class="act" id="a_qrun">Прогнать на тексте</button>
+      <span class="status" id="a_qstatus"></span>
+      <div class="grid" id="a_qresult" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <b>Количественное исследование (по корпусу)</b>
+      <div class="hint">Метрики против авторских КС по подвыборке БД; фоновая
+        задача. Для пробы используйте limit.</div>
+      <div class="row" style="margin-top:8px">
+        <div><label for="a_source">source</label><input id="a_source" value="480"></div>
+        <div><label for="a_tag">tag (опц.)</label><input id="a_tag"></div>
+        <div><label for="a_limit">limit (опц.)</label><input id="a_limit" type="number" min="1" placeholder="вся выборка"></div>
+        <div><label for="a_topk">top_k</label><input id="a_topk" type="number" min="1" value="20"></div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="a_match">Режим совпадения</label>
+          <select id="a_match">
+            <option value="lemma" selected>lemma — по леммам</option>
+            <option value="exact">exact — точное</option>
+            <option value="partial">partial — частичное</option>
+          </select>
+        </div>
+        <div><label for="a_k">k (через запятую)</label><input id="a_k" value="5, 10, 20"></div>
+        <div><label for="a_dsn">DSN (опц.)</label><input id="a_dsn" placeholder="postgresql://…"></div>
+      </div>
+      <div class="flags" style="margin-top:10px">
+        <label><input type="checkbox" id="a_csv" checked> экспорт CSV</label>
+        <label><input type="checkbox" id="a_mdx"> Markdown</label>
+        <label><input type="checkbox" id="a_texx"> LaTeX</label>
+      </div>
+      <button class="act" id="a_run" disabled>Запустить исследование</button>
+      <span class="status" id="a_status"></span>
+    </div>
+
+    <div class="card" id="a_task_card" hidden>
+      <div class="hint" id="a_progress" style="margin-bottom:8px"></div>
+      <div class="bar" style="max-width:320px"><div id="a_bar" style="width:0%"></div></div>
+      <div class="note" id="a_err" hidden></div>
+      <div style="overflow-x:auto; margin-top:10px"><table id="a_table"></table></div>
+      <div class="hint" id="a_files" style="margin-top:8px"></div>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -219,7 +293,7 @@ function download(name, text, mime) {
 /* ---------------- вкладки ---------------- */
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
-  ['extract','compare','batch','eval'].forEach(t => $('tab-' + t).hidden = (t !== b.dataset.tab));
+  ['extract','compare','batch','eval','ablation'].forEach(t => $('tab-' + t).hidden = (t !== b.dataset.tab));
 });
 
 /* ---------------- статус и методы ---------------- */
@@ -247,6 +321,10 @@ function updateButtons() {
   $('cmp_run').disabled = ![...document.querySelectorAll('#cmp_methods input:checked')].length;
   const bChecked = [...document.querySelectorAll('#b_methods input:checked')].map(i => i.value);
   $('b_run').disabled = !bChecked.length || (bChecked.includes('dep_tree') && !MODELS_LOADED);
+  // Абляция всегда использует основной метод (dep_tree)
+  const aReady = MODELS_LOADED && ABL_CONFIGS.length > 0;
+  if ($('a_run')) $('a_run').disabled = !aReady;
+  if ($('a_qrun')) $('a_qrun').disabled = !aReady;
 }
 async function boot() {
   try { $('version').textContent = 'v' + (await api('/info')).version; } catch (e) {}
@@ -480,6 +558,137 @@ $('e_run').onclick = async () => {
   } catch (e) { $('e_status').textContent = 'ошибка: ' + e.message; }
   $('e_run').disabled = false;
 };
+
+/* ---------------- абляция ---------------- */
+// Состояние конфигураций: {name, dep, single, ngram, norm}
+let ABL_CONFIGS = [];
+const ABL_PRESETS = [
+  {name: 'Полная', dep: true, single: true, ngram: true, norm: true},
+  {name: 'Без обхода дерева', dep: false, single: true, ngram: true, norm: true},
+  {name: 'Без нормализации', dep: true, single: true, ngram: true, norm: false},
+  {name: 'Только дерево', dep: true, single: false, ngram: false, norm: true},
+];
+
+function renderConfigs() {
+  const flags = [['dep', 'обход дерева'], ['single', 'одиночные'],
+                 ['ngram', 'n-граммы'], ['norm', 'нормализация']];
+  let html = '<tr><th>название</th>' + flags.map(f => `<th>${f[1]}</th>`).join('') + '<th></th></tr>';
+  ABL_CONFIGS.forEach((c, i) => {
+    html += `<tr><td><input value="${esc(c.name)}" data-i="${i}" data-f="name" style="min-width:150px"></td>` +
+      flags.map(f => `<td class="num"><input type="checkbox" data-i="${i}" data-f="${f[0]}" ${c[f[0]] ? 'checked' : ''}></td>`).join('') +
+      `<td><button class="mini" data-del="${i}">✕</button></td></tr>`;
+  });
+  $('a_cfg_table').innerHTML = html;
+  $('a_cfg_table').querySelectorAll('input').forEach(el => el.onchange = () => {
+    const c = ABL_CONFIGS[+el.dataset.i];
+    c[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
+  });
+  $('a_cfg_table').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    ABL_CONFIGS.splice(+b.dataset.del, 1); renderConfigs(); updateButtons();
+  });
+  updateButtons();
+}
+$('a_preset').onclick = () => { ABL_CONFIGS = ABL_PRESETS.map(c => ({...c})); renderConfigs(); };
+$('a_add').onclick = () => {
+  ABL_CONFIGS.push({name: 'конфигурация ' + (ABL_CONFIGS.length + 1),
+                    dep: true, single: true, ngram: true, norm: true});
+  renderConfigs();
+};
+$('a_sample').onclick = () => { $('a_text').value = SAMPLE; };
+
+function cfgToApi(c) {
+  return {name: c.name, use_dep_candidates: c.dep, use_single_candidates: c.single,
+          use_ngram_candidates: c.ngram, normalize_phrases: c.norm};
+}
+function cfgParams(c) {
+  return {use_dep_candidates: c.dep, use_single_candidates: c.single,
+          use_ngram_candidates: c.ngram, normalize_phrases: c.norm,
+          use_semantic_merging: false};
+}
+
+// Качественный прогон: один текст через все конфигурации (через /extract)
+$('a_qrun').onclick = async () => {
+  const text = $('a_text').value.trim();
+  if (!text) { $('a_qstatus').textContent = 'введите текст'; return; }
+  if (!ABL_CONFIGS.length) { $('a_qstatus').textContent = 'нет конфигураций'; return; }
+  $('a_qrun').disabled = true;
+  $('a_qstatus').textContent = `прогон ${ABL_CONFIGS.length} конфигураций…`;
+  $('a_qresult').innerHTML = '';
+  try {
+    const topK = +$('a_qtopk').value;
+    for (const c of ABL_CONFIGS) {
+      const res = await api('/extract', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text, method: 'dep_tree', top_k: topK, params: cfgParams(c)})});
+      const kws = res.keywords || [];
+      const rows = kws.map((k, i) =>
+        `<tr><td class="num">${i + 1}</td><td>${esc(k.normalized_surface_form || k.surface_form)}</td><td class="num">${k.score.toFixed(3)}</td></tr>`).join('');
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<b>${esc(c.name)}</b><div class="hint">${kws.length} терм.</div>` +
+        `<table><tr><th>#</th><th>термин</th><th class="num">score</th></tr>${rows}</table>`;
+      $('a_qresult').appendChild(card);
+    }
+    $('a_qstatus').textContent = '';
+  } catch (e) { $('a_qstatus').textContent = 'ошибка: ' + e.message; }
+  updateButtons();
+};
+
+// Количественное исследование: фоновая задача /ablation
+let ablTimer = null;
+$('a_run').onclick = async () => {
+  const exp = [];
+  if ($('a_csv').checked) exp.push('csv');
+  if ($('a_mdx').checked) exp.push('markdown');
+  if ($('a_texx').checked) exp.push('latex');
+  const body = {
+    configs: ABL_CONFIGS.map(cfgToApi),
+    source: $('a_source').value || null, tag: $('a_tag').value || null,
+    limit: $('a_limit').value ? +$('a_limit').value : null,
+    top_k: +$('a_topk').value, match_mode: $('a_match').value,
+    k_values: $('a_k').value.split(',').map(s => parseInt(s.trim())).filter(n => n > 0),
+    export: exp, dsn: $('a_dsn').value || null,
+  };
+  $('a_status').textContent = 'запуск…';
+  try {
+    const {task_id} = await api('/ablation', {method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    $('a_status').textContent = '';
+    $('a_task_card').hidden = false;
+    pollAblation(task_id);
+  } catch (e) { $('a_status').textContent = 'ошибка: ' + e.message; }
+};
+
+async function pollAblation(task_id) {
+  clearTimeout(ablTimer);
+  let t;
+  try { t = await api('/ablation/' + task_id); } catch (e) { return; }
+  const pct = t.total ? Math.round(100 * t.processed / t.total) : 0;
+  const cur = t.current ? ` · ${t.current.config} / публ. ${t.current.publication_id}` : '';
+  $('a_progress').innerHTML = `<span class="${{done:'ok',failed:'err',cancelled:'warn'}[t.status] || ''}">${t.status}</span>` +
+    ` · ${t.processed}/${t.total} (докум.: ${t.num_documents})${cur}`;
+  $('a_bar').style.width = pct + '%';
+  $('a_err').hidden = !t.error;
+  $('a_err').textContent = t.error || '';
+  if (t.results && t.results.length) {
+    const ks = t.k_values;
+    let html = '<tr><th>конфигурация</th><th>докум.</th>' +
+      ks.map(k => `<th class="num">P@${k}</th><th class="num">R@${k}</th><th class="num">F1@${k}</th>`).join('') +
+      '<th class="num">MAP</th><th class="num">Coverage</th></tr>';
+    t.results.forEach((r, i) => {
+      html += `<tr${i === 0 ? ' class="best"' : ''}><td>${esc(r.method)}` +
+        (r.isolates ? ` <span class="hint">(${esc(r.isolates)})</span>` : '') + `</td>` +
+        `<td class="hint">${r.docs_covered}/${r.num_documents}</td>` +
+        ks.map(k => `<td class="num">${r.precision_at_k[k].toFixed(3)}</td><td class="num">${r.recall_at_k[k].toFixed(3)}</td><td class="num">${r.f1_at_k[k].toFixed(3)}</td>`).join('') +
+        `<td class="num">${r.map.toFixed(3)}</td><td class="num">${r.coverage.toFixed(3)}</td></tr>`;
+    });
+    $('a_table').innerHTML = html;
+    $('a_files').textContent = t.export_files.length ? 'Файлы: ' + t.export_files.join(' · ') : '';
+  }
+  if (['pending', 'running'].includes(t.status)) ablTimer = setTimeout(() => pollAblation(task_id), 2000);
+}
+
+ABL_CONFIGS = ABL_PRESETS.map(c => ({...c}));  // старт с канонических 4
+renderConfigs();
 
 boot();
 pollBatches();

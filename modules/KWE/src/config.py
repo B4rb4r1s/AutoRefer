@@ -48,6 +48,17 @@ class ExtractionConfig(BaseModel):
         default='preserve',
         description="Число головы: preserve — как в тексте; singular — ед. число")
 
+    # Стратегии генерации кандидатов (для абляционного исследования §4).
+    # Дефолты = текущее поведение (все включены). Управляются независимо:
+    # use_dep_candidates отделён от use_dependency_parsing — можно отключить
+    # генерацию по дереву, оставив парсер для нормализации формы.
+    use_dep_candidates: bool = Field(
+        default=True, description="Кандидаты обходом дерева зависимостей")
+    use_single_candidates: bool = Field(
+        default=True, description="Кандидаты — одиночные существительные")
+    use_ngram_candidates: bool = Field(
+        default=True, description="Кандидаты — n-граммы по POS-шаблонам")
+
     # Parsing options
     ## Dependency parsing
     use_dependency_parsing: bool = Field(default=True, description="Use dependency parsing")

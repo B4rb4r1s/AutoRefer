@@ -14,10 +14,15 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from . import __version__
+from .ablation import CANONICAL_PRESETS, Configuration, AblationRunner
 from .batch import BatchRunner
 from .extractors import DEFAULT_METHOD, MethodUnavailableError, build_registry
 from .evaluation import MatchMode, evaluate_from_db, export_summary
 from .kwe_types import (
+    AblationListResponse,
+    AblationRequest,
+    AblationStartResponse,
+    AblationStatus,
     BatchListResponse,
     BatchRequest,
     BatchStartResponse,
@@ -88,6 +93,10 @@ registry = build_registry(_service)
 
 # Пакетная обработка корпуса из БД (бриф §5): фоновые задачи в памяти процесса
 batch_runner = BatchRunner(registry)
+
+# Абляционное исследование основного метода (бриф §4): фоновые задачи,
+# прогоняет dep_tree с наборами оверрайдов и считает метрики.
+ablation_runner = AblationRunner(_service)
 
 
 def _validate_methods(methods: list) -> None:
@@ -278,6 +287,75 @@ async def cancel_batch(task_id: str):
                             detail=f"Задача уже завершена ({task.status})")
     batch_runner.cancel(task_id)
     return BatchStatus(**task.to_status())
+
+
+@app.post("/ablation", response_model=AblationStartResponse, status_code=202,
+          tags=["ablation"],
+          summary="Запустить абляционное исследование",
+          description="Прогоняет основной метод (dep_tree) с наборами "
+                      "оверрайдов (стратегии генерации кандидатов, "
+                      "нормализация формы) над подвыборкой корпуса и считает "
+                      "метрики против авторских КС. По умолчанию — 4 "
+                      "канонических конфигурации. Выполняется в фоне; "
+                      "статус и таблица — `GET /ablation/{task_id}`. "
+                      "Семантическое слияние в абляции отключено.",
+          responses={422: {"description": "Некорректные параметры"},
+                     503: {"description": "Сервис ещё инициализируется"}})
+async def start_ablation(request: AblationRequest):
+    _service()  # dep_tree требует инициализированного пайплайна (503)
+    try:
+        match_mode = MatchMode(request.match_mode)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Неизвестный режим совпадения '{request.match_mode}'")
+    if request.configs:
+        configs = [Configuration(
+            name=c.name, isolates=c.isolates,
+            overrides={"use_dep_candidates": c.use_dep_candidates,
+                       "use_single_candidates": c.use_single_candidates,
+                       "use_ngram_candidates": c.use_ngram_candidates,
+                       "normalize_phrases": c.normalize_phrases})
+            for c in request.configs]
+    else:
+        configs = CANONICAL_PRESETS
+    task = ablation_runner.start(
+        configs=configs, source=request.source, tag=request.tag,
+        limit=request.limit, top_k=request.top_k, match_mode=match_mode,
+        k_values=request.k_values, export=request.export, dsn=request.dsn)
+    return AblationStartResponse(task_id=task.task_id, status=task.status)
+
+
+@app.get("/ablation", response_model=AblationListResponse, tags=["ablation"],
+         summary="Список задач абляции")
+async def list_ablations():
+    return AblationListResponse(
+        tasks=[AblationStatus(**t.to_status()) for t in ablation_runner.list()])
+
+
+@app.get("/ablation/{task_id}", response_model=AblationStatus, tags=["ablation"],
+         summary="Статус, прогресс и таблица результатов",
+         responses={404: {"description": "Задача не найдена"}})
+async def ablation_status(task_id: str):
+    task = ablation_runner.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Задача {task_id} не найдена")
+    return AblationStatus(**task.to_status())
+
+
+@app.post("/ablation/{task_id}/cancel", response_model=AblationStatus,
+          tags=["ablation"], summary="Отменить задачу",
+          responses={404: {"description": "Задача не найдена"},
+                     409: {"description": "Задача уже завершена"}})
+async def cancel_ablation(task_id: str):
+    task = ablation_runner.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Задача {task_id} не найдена")
+    if task.status in ("done", "failed", "cancelled"):
+        raise HTTPException(status_code=409,
+                            detail=f"Задача уже завершена ({task.status})")
+    ablation_runner.cancel(task_id)
+    return AblationStatus(**task.to_status())
 
 
 @app.post("/evaluation", response_model=EvaluationResponse, tags=["evaluation"],

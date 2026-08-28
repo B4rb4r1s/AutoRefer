@@ -331,6 +331,156 @@
         }
       }
     },
+    "/ablation": {
+      "get": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Список задач абляции",
+        "operationId": "list_ablations_ablation_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AblationListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Запустить абляционное исследование",
+        "description": "Прогоняет основной метод (dep_tree) с наборами оверрайдов (стратегии генерации кандидатов, нормализация формы) над подвыборкой корпуса и считает метрики против авторских КС. По умолчанию — 4 канонических конфигурации. Выполняется в фоне; статус и таблица — `GET /ablation/{task_id}`. Семантическое слияние в абляции отключено.",
+        "operationId": "start_ablation_ablation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AblationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AblationStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры"
+          },
+          "503": {
+            "description": "Сервис ещё инициализируется"
+          }
+        }
+      }
+    },
+    "/ablation/{task_id}": {
+      "get": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Статус, прогресс и таблица результатов",
+        "operationId": "ablation_status_ablation__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AblationStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Задача не найдена"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ablation/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Отменить задачу",
+        "operationId": "cancel_ablation_ablation__task_id__cancel_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AblationStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Задача не найдена"
+          },
+          "409": {
+            "description": "Задача уже завершена"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/evaluation": {
       "post": {
         "tags": [
@@ -394,6 +544,431 @@
   },
   "components": {
     "schemas": {
+      "AblationConfigInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Название строки в таблице результатов"
+          },
+          "use_dep_candidates": {
+            "type": "boolean",
+            "title": "Use Dep Candidates",
+            "description": "Генерация кандидатов обходом дерева",
+            "default": true
+          },
+          "use_single_candidates": {
+            "type": "boolean",
+            "title": "Use Single Candidates",
+            "description": "Кандидаты — одиночные существительные",
+            "default": true
+          },
+          "use_ngram_candidates": {
+            "type": "boolean",
+            "title": "Use Ngram Candidates",
+            "description": "Кандидаты — n-граммы",
+            "default": true
+          },
+          "normalize_phrases": {
+            "type": "boolean",
+            "title": "Normalize Phrases",
+            "description": "Нормализация формы к им. падежу",
+            "default": true
+          },
+          "isolates": {
+            "type": "string",
+            "title": "Isolates",
+            "description": "Что изолирует (для таблицы)",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "AblationConfigInput",
+        "description": "Одна конфигурация абляции: имя + переключатели компонентов."
+      },
+      "AblationConfigResult": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "description": "Имя конфигурации"
+          },
+          "isolates": {
+            "type": "string",
+            "title": "Isolates",
+            "default": ""
+          },
+          "num_documents": {
+            "type": "integer",
+            "title": "Num Documents"
+          },
+          "docs_covered": {
+            "type": "integer",
+            "title": "Docs Covered"
+          },
+          "precision_at_k": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Precision At K"
+          },
+          "recall_at_k": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Recall At K"
+          },
+          "f1_at_k": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "F1 At K"
+          },
+          "map": {
+            "type": "number",
+            "title": "Map"
+          },
+          "coverage": {
+            "type": "number",
+            "title": "Coverage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "num_documents",
+          "docs_covered",
+          "precision_at_k",
+          "recall_at_k",
+          "f1_at_k",
+          "map",
+          "coverage"
+        ],
+        "title": "AblationConfigResult",
+        "description": "Метрики одной конфигурации (макроусреднение по выборке)."
+      },
+      "AblationListResponse": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/AblationStatus"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "title": "AblationListResponse"
+      },
+      "AblationRequest": {
+        "properties": {
+          "configs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AblationConfigInput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configs",
+            "description": "Конфигурации; по умолчанию — 4 канонических пресета"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Фильтр source",
+            "default": "480"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Фильтр tag"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit",
+            "description": "Только первые N публикаций выборки"
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K",
+            "description": "Терминов на документ",
+            "default": 20
+          },
+          "match_mode": {
+            "type": "string",
+            "title": "Match Mode",
+            "description": "Режим совпадения: exact|lemma|partial",
+            "default": "lemma"
+          },
+          "k_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "K Values",
+            "default": [
+              5,
+              10,
+              20
+            ]
+          },
+          "export": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Export",
+            "description": "Форматы: csv|markdown|latex",
+            "default": [
+              "csv"
+            ]
+          },
+          "dsn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dsn",
+            "description": "Явный DSN (строго)"
+          }
+        },
+        "type": "object",
+        "title": "AblationRequest",
+        "description": "Запуск абляционного исследования (бриф §4, фон).",
+        "examples": [
+          {
+            "export": [
+              "csv",
+              "markdown"
+            ],
+            "k_values": [
+              5,
+              10,
+              20
+            ],
+            "limit": 30,
+            "match_mode": "lemma",
+            "source": "480"
+          }
+        ]
+      },
+      "AblationStartResponse": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "status"
+        ],
+        "title": "AblationStartResponse"
+      },
+      "AblationStatus": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "pending|running|done|failed|cancelled"
+          },
+          "configs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Configs"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "match_mode": {
+            "type": "string",
+            "title": "Match Mode"
+          },
+          "k_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "K Values"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "План: конфигураций × документов"
+          },
+          "processed": {
+            "type": "integer",
+            "title": "Processed"
+          },
+          "num_documents": {
+            "type": "integer",
+            "title": "Num Documents"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/AblationConfigResult"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "Таблица «конфигурация × метрика»"
+          },
+          "export_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Export Files"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "status",
+          "configs",
+          "match_mode",
+          "k_values",
+          "total",
+          "processed",
+          "num_documents"
+        ],
+        "title": "AblationStatus",
+        "description": "Статус и результат задачи абляции."
+      },
       "BatchListResponse": {
         "properties": {
           "tasks": {
@@ -1089,6 +1664,24 @@
             "title": "Normalize Number",
             "description": "Число головы: preserve — как в тексте; singular — ед. число",
             "default": "preserve"
+          },
+          "use_dep_candidates": {
+            "type": "boolean",
+            "title": "Use Dep Candidates",
+            "description": "Кандидаты обходом дерева зависимостей",
+            "default": true
+          },
+          "use_single_candidates": {
+            "type": "boolean",
+            "title": "Use Single Candidates",
+            "description": "Кандидаты — одиночные существительные",
+            "default": true
+          },
+          "use_ngram_candidates": {
+            "type": "boolean",
+            "title": "Use Ngram Candidates",
+            "description": "Кандидаты — n-граммы по POS-шаблонам",
+            "default": true
           },
           "use_dependency_parsing": {
             "type": "boolean",

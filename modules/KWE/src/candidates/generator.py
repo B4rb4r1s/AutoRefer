@@ -232,22 +232,27 @@ class CandidateGenerator:
             chunks: Optional NP chunks from chunker
         """
         candidates = []
-        
+
+        # Стратегии генерации переключаются независимо (абляция §4);
+        # дефолты — все включены (текущее поведение).
+
         # Single-word candidates
-        candidates.extend(self.generate_single_word_candidates(tokens))
-        
+        if self.config.use_single_candidates:
+            candidates.extend(self.generate_single_word_candidates(tokens))
+
         # Dependency-based candidates (if dependency info available)
-        if any(t.head is not None for t in tokens):
+        if self.config.use_dep_candidates and any(t.head is not None for t in tokens):
             candidates.extend(self.generate_dependency_based_candidates(tokens))
-        
+
         # Chunk-based candidates
         if chunks:
             candidates.extend(self.generate_from_chunks(chunks))
-        
+
         # N-gram candidates (as fallback/supplement)
-        for n in range(2, min(self.config.max_phrase_len + 1, len(tokens) + 1)):
-            candidates.extend(self.generate_ngram_candidates(tokens, n))
-        
+        if self.config.use_ngram_candidates:
+            for n in range(2, min(self.config.max_phrase_len + 1, len(tokens) + 1)):
+                candidates.extend(self.generate_ngram_candidates(tokens, n))
+
         return candidates
     
     def generate_from_document(self, sentences: List[List[Token]], 

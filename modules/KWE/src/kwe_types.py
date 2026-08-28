@@ -314,6 +314,87 @@ class BatchListResponse(BaseModel):
     tasks: List[BatchStatus]
 
 
+class AblationConfigInput(BaseModel):
+    """Одна конфигурация абляции: имя + переключатели компонентов."""
+    name: str = Field(description="Название строки в таблице результатов")
+    use_dep_candidates: bool = Field(
+        default=True, description="Генерация кандидатов обходом дерева")
+    use_single_candidates: bool = Field(
+        default=True, description="Кандидаты — одиночные существительные")
+    use_ngram_candidates: bool = Field(
+        default=True, description="Кандидаты — n-граммы")
+    normalize_phrases: bool = Field(
+        default=True, description="Нормализация формы к им. падежу")
+    isolates: str = Field(default="", description="Что изолирует (для таблицы)")
+
+
+class AblationRequest(BaseModel):
+    """Запуск абляционного исследования (бриф §4, фон)."""
+    configs: Optional[List[AblationConfigInput]] = Field(
+        default=None,
+        description="Конфигурации; по умолчанию — 4 канонических пресета")
+    source: Optional[str] = Field(default="480", description="Фильтр source")
+    tag: Optional[str] = Field(default=None, description="Фильтр tag")
+    limit: Optional[int] = Field(default=None, ge=1,
+                                 description="Только первые N публикаций выборки")
+    top_k: Optional[int] = Field(default=20, ge=1, description="Терминов на документ")
+    match_mode: str = Field(default="lemma",
+                            description="Режим совпадения: exact|lemma|partial")
+    k_values: List[int] = Field(default=[5, 10, 20], min_length=1)
+    export: List[str] = Field(default=["csv"],
+                              description="Форматы: csv|markdown|latex")
+    dsn: Optional[str] = Field(default=None, description="Явный DSN (строго)")
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "source": "480", "limit": 30, "match_mode": "lemma",
+        "k_values": [5, 10, 20], "export": ["csv", "markdown"],
+    }]})
+
+
+class AblationConfigResult(BaseModel):
+    """Метрики одной конфигурации (макроусреднение по выборке)."""
+    method: str = Field(description="Имя конфигурации")
+    isolates: str = ""
+    num_documents: int
+    docs_covered: int
+    precision_at_k: Dict[int, float]
+    recall_at_k: Dict[int, float]
+    f1_at_k: Dict[int, float]
+    map: float
+    coverage: float
+
+
+class AblationStatus(BaseModel):
+    """Статус и результат задачи абляции."""
+    task_id: str
+    status: str = Field(description="pending|running|done|failed|cancelled")
+    configs: List[str]
+    source: Optional[str] = None
+    tag: Optional[str] = None
+    limit: Optional[int] = None
+    match_mode: str
+    k_values: List[int]
+    total: int = Field(description="План: конфигураций × документов")
+    processed: int
+    num_documents: int
+    current: Optional[Dict] = None
+    error: Optional[str] = None
+    results: List[AblationConfigResult] = Field(
+        default_factory=list, description="Таблица «конфигурация × метрика»")
+    export_files: List[str] = Field(default_factory=list)
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+
+
+class AblationStartResponse(BaseModel):
+    task_id: str
+    status: str
+
+
+class AblationListResponse(BaseModel):
+    tasks: List[AblationStatus]
+
+
 class ServiceInfo(BaseModel):
     """Информация о сервисе (корневой эндпоинт)."""
     service: str
