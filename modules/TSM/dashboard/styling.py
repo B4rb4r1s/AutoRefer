@@ -56,6 +56,22 @@ LEX_MODES = list(_LEX_NAME)        # для выпадающего списка
 SEM_MODES = list(_SEM_NAME)
 COMP_UNITS = list(_COMP_NAME)
 
+# Обратное отображение: metric_convention профиля → имена метрик в БД
+# (нужно, чтобы читать метрики под ВЫБРАННЫЙ профиль). Мера в профиле может быть
+# словом ("precision") или кодом ("p").
+_MEASURE_SUFFIX = {"p": "P", "r": "R", "f": "F1",
+                   "precision": "P", "recall": "R", "f1": "F1"}
+_ROUGE_PREFIX = {"rouge1": "ROUGE-1", "rouge2": "ROUGE-2", "rougeL": "ROUGE-L"}
+
+
+def metric_names_from_convention(conv) -> tuple[str, str, str]:
+    """Имена метрик в БД (lex, sem, comp) из metric_convention профиля."""
+    lex = (f"{_ROUGE_PREFIX.get(conv.rouge, 'ROUGE-L')}"
+           f"-{_MEASURE_SUFFIX.get(conv.rouge_measure, 'P')}")
+    sem = "BERTScore-F1"      # семантическая ось — F1 (бриф §3)
+    comp = _COMP_NAME.get(conv.compression_unit, "compression_ratio_chars")
+    return lex, sem, comp
+
 
 def model_short_label(label: str) -> str:
     """'org/Name::version' → компактная метка для подписи карточки."""

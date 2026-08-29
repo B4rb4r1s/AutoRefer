@@ -84,7 +84,11 @@ def test_figures_build():
     assert isinstance(figures.kernel_shapes(1.0, 2.0, 1.5, 2.0, q_thr), go.Figure)
     assert isinstance(figures.probe_bar(0.9, 0.8, 0.7, q_thr), go.Figure)
     # #5/#6 reference distribution (+ опц. точка) и #7 3D по моделям.
-    assert isinstance(figures.reference_distribution(oa, profile), go.Figure)
+    ref = figures.reference_distribution(oa, profile)
+    assert isinstance(ref, go.Figure)
+    # Точки эталона окрашены по классам: есть трейсы с именем класса и долей (%).
+    ref_names = [t.name for t in ref.data if t.name]
+    assert any(nm.startswith("c1") and "%" in nm for nm in ref_names), ref_names
     pt = figures.reference_distribution(oa, profile, point=(0.5, -0.5))
     assert isinstance(pt, go.Figure)
     sr_all = df_z[df_z["comparison"] == "OT-SR"]
@@ -123,6 +127,17 @@ def test_axis_thresholds_recompute():
 def test_model_group():
     assert styling.model_group("Qwen2.5-7B::yake") == "yake"
     assert styling.model_group("plainname") == "—"
+
+
+def test_metric_names_from_convention():
+    from src.profile import MetricConvention
+    conv = MetricConvention(rouge="rougeL", rouge_measure="precision",
+                            compression_unit="words", lemmatization=True, encoder="e")
+    assert styling.metric_names_from_convention(conv) == (
+        "ROUGE-L-P", "BERTScore-F1", "compression_ratio_words")
+    conv2 = MetricConvention(rouge="rouge1", rouge_measure="f",
+                             compression_unit="chars", lemmatization=False, encoder="e")
+    assert styling.metric_names_from_convention(conv2)[0] == "ROUGE-1-F1"
 
 
 def main() -> int:

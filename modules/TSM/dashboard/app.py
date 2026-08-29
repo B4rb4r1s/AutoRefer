@@ -12,13 +12,14 @@ import traceback
 
 import pandas as pd
 import plotly.graph_objects as go
-from dash import ALL, Dash, Input, Output, State, dcc, html, no_update
+from dash import ALL, Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from src import db
 from src import q_kernel as qk
 from src import service
 from src.config import settings
-from src.profile import CalibrationProfile, list_profiles, load_profile, save_profile
+from src.profile import (CalibrationProfile, ProfileError, list_profiles,
+                         load_profile, save_profile)
 
 from . import data, figures, styling
 
@@ -60,6 +61,14 @@ _settings = html.Div([
     html.Div([html.Span("source", style=_LBL), _num("in-source", "480"),
               html.Span("  tag", style=_LBL), dcc.Input(id="in-tag", value="",
               style=_INPUT)], style={"marginBottom": "6px"}),
+    # Выбор существующего профиля (графики перестраиваются под него).
+    html.Div([
+        html.Span("Профиль:", style=_LBL),
+        dcc.Dropdown(id="dd-profile-models", placeholder="выбрать существующий…",
+                     style={"width": "260px"}, clearable=True),
+        html.Span("  (или задать конвенцию ниже и «Калибровать»)",
+                  style={"fontSize": "11px", "color": "#888", "marginLeft": "6px"}),
+    ], style={"display": "flex", "alignItems": "center", "marginBottom": "6px"}),
     html.Div([
         html.Span("lex", style=_LBL), _dropdown("dd-lex", styling.LEX_MODES, "rougeL"),
         _dropdown("dd-lex-m", ["p", "r", "f"], "p"),
@@ -89,6 +98,11 @@ _settings = html.Div([
     html.Details([
         html.Summary("Модели (после калибровки)", style={"cursor": "pointer",
                      "fontWeight": "bold", "fontSize": "13px"}),
+        html.Div([
+            html.Button("Выбрать все", id="btn-models-all", n_clicks=0),
+            html.Button("Убрать все", id="btn-models-none", n_clicks=0,
+                        style={"marginLeft": "6px"}),
+        ], style={"margin": "6px 0"}),
         html.Div(id="div-model-groups", style={"marginTop": "6px"}),
     ], open=True, style={"marginBottom": "6px"}),
     html.Div([
@@ -211,7 +225,7 @@ def _model_groups(models):
     Output("store-metrics", "data"), Output("store-profile", "data"),
     Output("div-calib-stats", "children"), Output("div-model-groups", "children"),
     Output("graph-ref", "figure"),
-    Input("btn-calibrate", "n_clicks"),
+    Input("btn-calibrate", "n_clicks"), Input("dd-profile-models", "value"),
     State("in-source", "value"), State("in-tag", "value"),
     State("dd-lex", "value"), State("dd-lex-m", "value"),
     State("dd-sem", "value"), State("dd-sem-m", "value"), State("dd-comp", "value"),
@@ -219,30 +233,56 @@ def _model_groups(models):
     State("in-beta", "value"), State("in-alpha", "value"),
     prevent_initial_call=True,
 )
-def on_calibrate(_n, source, tag, lex, lexm, sem, semm, comp,
-                 h_lex, h_sem, h_comp, beta, alpha):
+def build_view(_n, selected_profile, source, tag, lex, lexm, sem, semm, comp,
+               h_lex, h_sem, h_comp, beta, alpha):
+    """Собрать вид под профиль: либо ЖИВАЯ калибровка («Калибровать»), либо ВЫБОР
+    существующего профиля из списка (конвенция и μ/σ/ν берутся из него)."""
     empty = go.Figure()
     if not settings.db_dsn:
         return no_update, no_update, "DB_DSN не настроен – чтение метрик невозможно.", [], empty
+    by_profile = ctx.triggered_id == "dd-profile-models"
+    if by_profile and not selected_profile:      # очистили выбор — не пересобираем
+        return no_update, no_update, no_update, no_update, no_update
     try:
-        lex_name, sem_name, comp_name = styling.resolve_metric_names(
-            lex, lexm, sem, semm, comp)
+        if by_profile:
+            profile = load_profile(settings.profiles_dir, selected_profile)
+            lex_name, sem_name, comp_name = styling.metric_names_from_convention(
+                profile.metric_convention)
+        else:
+            lex_name, sem_name, comp_name = styling.resolve_metric_names(
+                lex, lexm, sem, semm, comp)
         df = db.read_metrics_dataframe(settings.db_dsn, source, lex_name, sem_name,
                                        comp_name, tag=tag or None)
         if df.empty:
             return no_update, no_update, "Нет метрик для выбранной конвенции.", [], empty
-        profile = data.calibrate(
-            df, h_lex=float(h_lex), h_sem=float(h_sem), h_comp=float(h_comp),
-            beta=float(beta), alpha=float(alpha),
-            lex_mode=lex, rouge_measure=lexm, comp_unit=comp)
+        if not by_profile:
+            profile = data.calibrate(
+                df, h_lex=float(h_lex), h_sem=float(h_sem), h_comp=float(h_comp),
+                beta=float(beta), alpha=float(alpha),
+                lex_mode=lex, rouge_measure=lexm, comp_unit=comp)
         oa_z = data.classify_df(df[df["comparison"] == "OT-AR"], profile)
         models = sorted(df[df["comparison"] == "OT-SR"]["model"].unique())
         ref_fig = figures.reference_distribution(oa_z, profile)
         return (df.to_json(orient="records"), profile.model_dump(),
                 _calib_text(profile, lex_name, sem_name, comp_name),
                 _model_groups(models), ref_fig)
+    except ProfileError as exc:
+        return no_update, no_update, f"Профиль не загружен: {exc}", [], empty
     except Exception:  # noqa: BLE001
         return no_update, no_update, f"Ошибка:\n{traceback.format_exc()}", [], empty
+
+
+@app.callback(
+    Output({"type": "model-check", "group": ALL}, "value"),
+    Input("btn-models-all", "n_clicks"), Input("btn-models-none", "n_clicks"),
+    State({"type": "model-check", "group": ALL}, "options"),
+    prevent_initial_call=True,
+)
+def toggle_all_models(_all, _none, all_options):
+    """«Выбрать все» / «Убрать все» для сгруппированных чекбоксов моделей."""
+    if ctx.triggered_id == "btn-models-all":
+        return [[o["value"] for o in (opts or [])] for opts in all_options]
+    return [[] for _ in all_options]
 
 
 @app.callback(
@@ -434,10 +474,12 @@ def update_probe(zl, zs, zc, hl, hs, hc, beta, alpha, metrics_json, prof_dict):
 
 # ═══════════════ Вкладка 3: ручной анализ ════════════════════════════════
 
-@app.callback(Output("dd-profile-manual", "options"), Input("tabs", "value"))
+@app.callback(Output("dd-profile-manual", "options"),
+              Output("dd-profile-models", "options"), Input("tabs", "value"))
 def fill_profiles(_tab):
-    return [{"label": p.profile_id, "value": p.profile_id}
+    opts = [{"label": p.profile_id, "value": p.profile_id}
             for p in list_profiles(settings.profiles_dir)]
+    return opts, opts
 
 
 @app.callback(Output("div-manual", "children"), Output("graph-manual-ref", "figure"),

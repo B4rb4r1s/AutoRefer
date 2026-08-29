@@ -145,25 +145,48 @@ def density_grid_figure(df_model, df_oa, profile, selected_doc=None) -> go.Figur
     return fig
 
 
+# Размер точек на эталонном графике ОТ–АР — подобрать здесь.
+REF_MARKER_SIZE = 7
+
+
 def reference_distribution(df_oa, profile, point=None,
                            point_label="реферат") -> go.Figure:
     """Эталонное распределение ОТ–АР в (z_lex, z_sem): плотность + точки + ν-линии.
 
+    Точки окрашены по диагностическому классу; в легенде — доля каждого класса.
     point=(z_lex, z_sem) — опционально нанести обработанный реферат (для «Ручного
-    анализа»). df_oa должен содержать z_lex/z_sem (после classify_df).
+    анализа»). df_oa должен содержать z_lex/z_sem (после classify_df); при наличии
+    diag_class точки красятся по классу, иначе — единым цветом.
     """
     fig = go.Figure()
-    if df_oa is not None and len(df_oa) > 0:
+    n = 0 if df_oa is None else len(df_oa)
+    if n > 0:
         fig.add_trace(go.Histogram2dContour(
             x=df_oa["z_lex"], y=df_oa["z_sem"], colorscale="Blues",
-            showscale=False, opacity=0.5, ncontours=10, hoverinfo="skip"))
-        cd = df_oa[["doc_id"]].values if "doc_id" in df_oa.columns else None
-        fig.add_trace(go.Scatter(
-            x=df_oa["z_lex"], y=df_oa["z_sem"], mode="markers",
-            marker=dict(color="#e3c000", size=5, opacity=0.6,
-                        line=dict(width=0.5, color="#7a6a00")),
-            name="ОТ–АР (эталон)", customdata=cd,
-            hovertemplate="ОТ–АР<br>z=(%{x:.2f}, %{y:.2f})<extra></extra>"))
+            showscale=False, opacity=0.3, ncontours=10, hoverinfo="skip",
+            showlegend=False))
+        if "diag_class" in df_oa.columns:
+            for cls in sorted(CLASS_COLORS):
+                d = df_oa[df_oa["diag_class"] == cls]
+                if len(d) == 0:
+                    continue
+                pct = 100.0 * len(d) / n
+                cd = d[["doc_id"]].values if "doc_id" in d.columns else None
+                fig.add_trace(go.Scatter(
+                    x=d["z_lex"], y=d["z_sem"], mode="markers",
+                    marker=dict(color=CLASS_COLORS[cls], size=REF_MARKER_SIZE,
+                                opacity=0.8, line=dict(width=0.5, color="#555")),
+                    name=f"{cls}: {CLASS_NAMES.get(cls, '')} — {pct:.0f}% ({len(d)})",
+                    customdata=cd,
+                    hovertemplate=(f"ОТ–АР · {cls}<br>z=(%{{x:.2f}}, %{{y:.2f}})"
+                                   "<extra></extra>")))
+        else:
+            fig.add_trace(go.Scatter(
+                x=df_oa["z_lex"], y=df_oa["z_sem"], mode="markers",
+                marker=dict(color="#e3c000", size=REF_MARKER_SIZE, opacity=0.7,
+                            line=dict(width=0.5, color="#7a6a00")),
+                name="ОТ–АР (эталон)",
+                hovertemplate="ОТ–АР<br>z=(%{x:.2f}, %{y:.2f})<extra></extra>"))
     if profile is not None and profile.nu:
         ls = dict(color="#2ca02c", width=1.2, dash="dash")
         fig.add_vline(x=-profile.nu["lex"].lo, line=ls)
