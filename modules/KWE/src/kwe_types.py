@@ -395,6 +395,63 @@ class AblationListResponse(BaseModel):
     tasks: List[AblationStatus]
 
 
+class OriginRequest(BaseModel):
+    """Анализ вклада стратегий по origin (ответ на M1, фон)."""
+    source: Optional[str] = Field(default="480", description="Фильтр source")
+    tag: Optional[str] = Field(default=None, description="Фильтр tag")
+    limit: Optional[int] = Field(default=None, ge=1,
+                                 description="Только первые N публикаций")
+    top_k: int = Field(default=20, ge=1,
+                       description="top-k для варианта «доставлено»")
+    match_modes: List[str] = Field(
+        default=["exact", "lemma", "partial"], min_length=1,
+        description="Режимы совпадения (считаются в одном прогоне)")
+    export: List[str] = Field(default=["csv"],
+                              description="Форматы: csv|markdown")
+    dsn: Optional[str] = Field(default=None, description="Явный DSN (строго)")
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "source": "480", "limit": 100, "top_k": 20,
+        "match_modes": ["exact", "lemma", "partial"], "export": ["csv"],
+    }]})
+
+
+class OriginModeResult(BaseModel):
+    """Вклад по origin для одного режима совпадения."""
+    match_mode: str
+    generative: Dict = Field(description="Весь пул кандидатов (без разбавления)")
+    delivered: Dict = Field(description="Только выданные top-k")
+
+
+class OriginStatus(BaseModel):
+    """Статус и таблица вклада стратегий."""
+    task_id: str
+    status: str = Field(description="pending|running|done|failed|cancelled")
+    source: Optional[str] = None
+    tag: Optional[str] = None
+    limit: Optional[int] = None
+    top_k: int
+    match_modes: List[str]
+    total: int
+    processed: int
+    num_documents: int
+    current: Optional[Dict] = None
+    error: Optional[str] = None
+    results: List[OriginModeResult] = Field(default_factory=list)
+    export_files: List[str] = Field(default_factory=list)
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+
+
+class OriginStartResponse(BaseModel):
+    task_id: str
+    status: str
+
+
+class OriginListResponse(BaseModel):
+    tasks: List[OriginStatus]
+
+
 class ServiceInfo(BaseModel):
     """Информация о сервисе (корневой эндпоинт)."""
     service: str

@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from . import __version__
 from .ablation import CANONICAL_PRESETS, Configuration, AblationRunner
+from .origin_analysis import OriginRunner
 from .batch import BatchRunner
 from .extractors import DEFAULT_METHOD, MethodUnavailableError, build_registry
 from .evaluation import MatchMode, evaluate_from_db, export_summary
@@ -34,6 +35,10 @@ from .kwe_types import (
     ExtractionOutput,
     HealthResponse,
     MethodsResponse,
+    OriginListResponse,
+    OriginRequest,
+    OriginStartResponse,
+    OriginStatus,
     ServiceInfo,
 )
 from .config import ExtractionConfig, load_config, settings
@@ -97,6 +102,10 @@ batch_runner = BatchRunner(registry)
 # Абляционное исследование основного метода (бриф §4): фоновые задачи,
 # прогоняет dep_tree с наборами оверрайдов и считает метрики.
 ablation_runner = AblationRunner(_service)
+
+# Анализ вклада стратегий по origin (ответ на M1): доля авторских КС,
+# обеспеченных эксклюзивно каждой стратегией генерации.
+origin_runner = OriginRunner(_service)
 
 
 def _validate_methods(methods: list) -> None:
@@ -356,6 +365,63 @@ async def cancel_ablation(task_id: str):
                             detail=f"Задача уже завершена ({task.status})")
     ablation_runner.cancel(task_id)
     return AblationStatus(**task.to_status())
+
+
+@app.post("/origin-analysis", response_model=OriginStartResponse, status_code=202,
+          tags=["ablation"],
+          summary="Вклад стратегий генерации по origin (ответ на M1)",
+          description="Доля совпавших авторских КС, обеспеченных эксклюзивно "
+                      "каждой стратегией генерации (dep / n-граммы / "
+                      "одиночные), не зависящая от эффекта разбавления. "
+                      "Два варианта: генеративный (весь пул кандидатов) и "
+                      "доставленный (top-k). Считается сразу по нескольким "
+                      "режимам совпадения. Фоновая задача; результат — "
+                      "`GET /origin-analysis/{task_id}`.",
+          responses={422: {"description": "Некорректные режимы"},
+                     503: {"description": "Сервис ещё инициализируется"}})
+async def start_origin(request: OriginRequest):
+    _service()
+    try:
+        modes = [MatchMode(m) for m in request.match_modes]
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Неизвестный режим совпадения")
+    task = origin_runner.start(
+        source=request.source, tag=request.tag, limit=request.limit,
+        top_k=request.top_k, match_modes=modes, export=request.export,
+        dsn=request.dsn)
+    return OriginStartResponse(task_id=task.task_id, status=task.status)
+
+
+@app.get("/origin-analysis", response_model=OriginListResponse, tags=["ablation"],
+         summary="Список задач анализа вклада")
+async def list_origin():
+    return OriginListResponse(
+        tasks=[OriginStatus(**t.to_status()) for t in origin_runner.list()])
+
+
+@app.get("/origin-analysis/{task_id}", response_model=OriginStatus,
+         tags=["ablation"], summary="Статус и таблица вклада",
+         responses={404: {"description": "Задача не найдена"}})
+async def origin_status(task_id: str):
+    task = origin_runner.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Задача {task_id} не найдена")
+    return OriginStatus(**task.to_status())
+
+
+@app.post("/origin-analysis/{task_id}/cancel", response_model=OriginStatus,
+          tags=["ablation"], summary="Отменить задачу",
+          responses={404: {"description": "Задача не найдена"},
+                     409: {"description": "Задача уже завершена"}})
+async def cancel_origin(task_id: str):
+    task = origin_runner.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Задача {task_id} не найдена")
+    if task.status in ("done", "failed", "cancelled"):
+        raise HTTPException(status_code=409,
+                            detail=f"Задача уже завершена ({task.status})")
+    origin_runner.cancel(task_id)
+    return OriginStatus(**task.to_status())
 
 
 @app.post("/evaluation", response_model=EvaluationResponse, tags=["evaluation"],

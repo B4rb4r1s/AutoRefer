@@ -76,6 +76,27 @@ def _publication_text(pub: dict) -> Optional[str]:
     return text or None
 
 
+def read_corpus(db, source, tag, limit):
+    """Собрать {doc_id: text} и gold {doc_id: авторские КС} из БД.
+
+    Общий ридер для абляции и анализа вклада стратегий (origin).
+    """
+    texts, gold = {}, {}
+    seen = 0
+    for pub in db.iter_publications_filtered(source=source, tag=tag):
+        if limit and seen >= limit:
+            break
+        seen += 1
+        pub_id = pub["id"]
+        author = [kw["word"] for kw in db.get_keywords(pub_id, source="author")]
+        text = _publication_text(pub)
+        if not author or not text:
+            continue
+        gold[pub_id] = author
+        texts[pub_id] = text
+    return texts, gold
+
+
 @dataclass
 class AblationTask:
     """Состояние одной задачи абляционного исследования."""
@@ -155,21 +176,7 @@ class AblationRunner:
 
     # ------------------------------------------------------------------
     def _read_corpus(self, db, source, tag, limit):
-        """Собрать {doc_id: text} и gold {doc_id: авторские КС} из БД."""
-        texts, gold = {}, {}
-        seen = 0
-        for pub in db.iter_publications_filtered(source=source, tag=tag):
-            if limit and seen >= limit:
-                break
-            seen += 1
-            pub_id = pub["id"]
-            author = [kw["word"] for kw in db.get_keywords(pub_id, source="author")]
-            text = _publication_text(pub)
-            if not author or not text:
-                continue
-            gold[pub_id] = author
-            texts[pub_id] = text
-        return texts, gold
+        return read_corpus(db, source, tag, limit)
 
     def _run(self, task: AblationTask, dsn: Optional[str]) -> None:
         db = None

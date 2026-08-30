@@ -266,6 +266,40 @@
       <div style="overflow-x:auto; margin-top:10px"><table id="a_table"></table></div>
       <div class="hint" id="a_files" style="margin-top:8px"></div>
     </div>
+
+    <div class="card">
+      <b>Вклад стратегий по origin</b>
+      <div class="hint">Доля авторских КС, обеспеченных <i>эксклюзивно</i> одной
+        стратегией (никакая другая не породила совпадающего кандидата) —
+        вклад, не зависящий от эффекта разбавления. Генеративный вариант — по
+        всему пулу кандидатов; доставленный — среди выданных top-k.</div>
+      <div class="row" style="margin-top:8px">
+        <div><label for="o_source">source</label><input id="o_source" value="480"></div>
+        <div><label for="o_tag">tag (опц.)</label><input id="o_tag"></div>
+        <div><label for="o_limit">limit (опц.)</label><input id="o_limit" type="number" min="1" placeholder="вся выборка"></div>
+        <div><label for="o_topk">top_k (доставлено)</label><input id="o_topk" type="number" min="1" value="20"></div>
+      </div>
+      <div class="flags" style="margin-top:10px">
+        <label><input type="checkbox" id="o_exact" checked> exact</label>
+        <label><input type="checkbox" id="o_lemma" checked> lemma</label>
+        <label><input type="checkbox" id="o_partial" checked> partial</label>
+        <span style="width:16px"></span>
+        <label><input type="checkbox" id="o_csv" checked> экспорт CSV</label>
+        <label><input type="checkbox" id="o_md"> Markdown</label>
+      </div>
+      <div class="row"><div><label for="o_dsn">DSN (опц.)</label><input id="o_dsn" placeholder="postgresql://…"></div></div>
+      <button class="act" id="o_run" disabled>Посчитать вклад</button>
+      <span class="status" id="o_status"></span>
+    </div>
+
+    <div class="card" id="o_task_card" hidden>
+      <div class="hint" id="o_progress" style="margin-bottom:8px"></div>
+      <div class="bar" style="max-width:320px"><div id="o_bar" style="width:0%"></div></div>
+      <div class="note" id="o_err" hidden></div>
+      <div id="o_headline" class="ok" style="margin:8px 0"></div>
+      <div style="overflow-x:auto; margin-top:6px"><table id="o_table"></table></div>
+      <div class="hint" id="o_files" style="margin-top:8px"></div>
+    </div>
   </section>
 </div>
 
@@ -325,6 +359,7 @@ function updateButtons() {
   const aReady = MODELS_LOADED && ABL_CONFIGS.length > 0;
   if ($('a_run')) $('a_run').disabled = !aReady;
   if ($('a_qrun')) $('a_qrun').disabled = !aReady;
+  if ($('o_run')) $('o_run').disabled = !MODELS_LOADED;
 }
 async function boot() {
   try { $('version').textContent = 'v' + (await api('/info')).version; } catch (e) {}
@@ -689,6 +724,70 @@ async function pollAblation(task_id) {
 
 ABL_CONFIGS = ABL_PRESETS.map(c => ({...c}));  // старт с канонических 4
 renderConfigs();
+
+/* ---------------- вклад стратегий по origin (M1) ---------------- */
+const ORIGIN_LABELS = {dep: 'дерево', ngram: 'n-граммы', single: 'одиночные', chunk: 'чанки'};
+let originTimer = null;
+$('o_run').onclick = async () => {
+  const modes = [];
+  if ($('o_exact').checked) modes.push('exact');
+  if ($('o_lemma').checked) modes.push('lemma');
+  if ($('o_partial').checked) modes.push('partial');
+  if (!modes.length) { $('o_status').textContent = 'выберите хотя бы один режим'; return; }
+  const exp = [];
+  if ($('o_csv').checked) exp.push('csv');
+  if ($('o_md').checked) exp.push('markdown');
+  const body = {
+    source: $('o_source').value || null, tag: $('o_tag').value || null,
+    limit: $('o_limit').value ? +$('o_limit').value : null,
+    top_k: +$('o_topk').value, match_modes: modes, export: exp,
+    dsn: $('o_dsn').value || null,
+  };
+  $('o_status').textContent = 'запуск…';
+  try {
+    const {task_id} = await api('/origin-analysis', {method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    $('o_status').textContent = '';
+    $('o_task_card').hidden = false;
+    pollOrigin(task_id);
+  } catch (e) { $('o_status').textContent = 'ошибка: ' + e.message; }
+};
+
+function originRow(mode, variant, d) {
+  const labels = ['dep', 'ngram', 'single'];
+  const cells = labels.map(s => `<td class="num">${((d.exclusive_share_of_matched || {})[s] || 0).toFixed(4)}</td>`).join('');
+  return `<tr><td>${mode}</td><td>${variant === 'generative' ? 'генеративно' : 'доставлено'}</td>` +
+    `<td class="num">${d.matched}</td><td class="num">${d.matched_share_of_gold.toFixed(4)}</td>` +
+    cells + `<td class="num">${d.shared_share_of_matched.toFixed(4)}</td></tr>`;
+}
+
+async function pollOrigin(task_id) {
+  clearTimeout(originTimer);
+  let t;
+  try { t = await api('/origin-analysis/' + task_id); } catch (e) { return; }
+  const pct = t.total ? Math.round(100 * t.processed / t.total) : 0;
+  const cur = t.current ? ` · публ. ${t.current.publication_id}` : '';
+  $('o_progress').innerHTML = `<span class="${{done:'ok',failed:'err',cancelled:'warn'}[t.status] || ''}">${t.status}</span>` +
+    ` · ${t.processed}/${t.total} (докум.: ${t.num_documents})${cur}`;
+  $('o_bar').style.width = pct + '%';
+  $('o_err').hidden = !t.error;
+  $('o_err').textContent = t.error || '';
+  if (t.results && t.results.length) {
+    let html = '<tr><th>режим</th><th>вариант</th><th class="num">matched</th><th class="num">matched/gold</th>' +
+      '<th class="num">дерево (экскл.)</th><th class="num">n-граммы</th><th class="num">одиночные</th><th class="num">совместные</th></tr>';
+    t.results.forEach(r => {
+      html += originRow(r.match_mode, 'generative', r.generative);
+      html += originRow(r.match_mode, 'delivered', r.delivered);
+    });
+    $('o_table').innerHTML = html;
+    // заголовок: генеративный dep-эксклюзивный вклад по режимам
+    const hl = t.results.map(r =>
+      `${r.match_mode}: ${(100 * ((r.generative.exclusive_share_of_matched || {}).dep || 0)).toFixed(1)}%`).join(' · ');
+    $('o_headline').textContent = 'Дерево эксклюзивно обеспечивает (генеративно, % совпадений): ' + hl;
+    $('o_files').textContent = t.export_files.length ? 'Файлы: ' + t.export_files.join(' · ') : '';
+  }
+  if (['pending', 'running'].includes(t.status)) originTimer = setTimeout(() => pollOrigin(task_id), 2000);
+}
 
 boot();
 pollBatches();

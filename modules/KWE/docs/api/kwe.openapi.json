@@ -481,6 +481,156 @@
         }
       }
     },
+    "/origin-analysis": {
+      "get": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Список задач анализа вклада",
+        "operationId": "list_origin_origin_analysis_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Вклад стратегий генерации по origin (ответ на M1)",
+        "description": "Доля совпавших авторских КС, обеспеченных эксклюзивно каждой стратегией генерации (dep / n-граммы / одиночные), не зависящая от эффекта разбавления. Два варианта: генеративный (весь пул кандидатов) и доставленный (top-k). Считается сразу по нескольким режимам совпадения. Фоновая задача; результат — `GET /origin-analysis/{task_id}`.",
+        "operationId": "start_origin_origin_analysis_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OriginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные режимы"
+          },
+          "503": {
+            "description": "Сервис ещё инициализируется"
+          }
+        }
+      }
+    },
+    "/origin-analysis/{task_id}": {
+      "get": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Статус и таблица вклада",
+        "operationId": "origin_status_origin_analysis__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Задача не найдена"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/origin-analysis/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "ablation"
+        ],
+        "summary": "Отменить задачу",
+        "operationId": "cancel_origin_origin_analysis__task_id__cancel_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Задача не найдена"
+          },
+          "409": {
+            "description": "Задача уже завершена"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/evaluation": {
       "post": {
         "tags": [
@@ -2194,6 +2344,312 @@
         ],
         "title": "MethodsResponse",
         "description": "Перечень методов извлечения (GET /methods)."
+      },
+      "OriginListResponse": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/OriginStatus"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "title": "OriginListResponse"
+      },
+      "OriginModeResult": {
+        "properties": {
+          "match_mode": {
+            "type": "string",
+            "title": "Match Mode"
+          },
+          "generative": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Generative",
+            "description": "Весь пул кандидатов (без разбавления)"
+          },
+          "delivered": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Delivered",
+            "description": "Только выданные top-k"
+          }
+        },
+        "type": "object",
+        "required": [
+          "match_mode",
+          "generative",
+          "delivered"
+        ],
+        "title": "OriginModeResult",
+        "description": "Вклад по origin для одного режима совпадения."
+      },
+      "OriginRequest": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Фильтр source",
+            "default": "480"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Фильтр tag"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit",
+            "description": "Только первые N публикаций"
+          },
+          "top_k": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Top K",
+            "description": "top-k для варианта «доставлено»",
+            "default": 20
+          },
+          "match_modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Match Modes",
+            "description": "Режимы совпадения (считаются в одном прогоне)",
+            "default": [
+              "exact",
+              "lemma",
+              "partial"
+            ]
+          },
+          "export": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Export",
+            "description": "Форматы: csv|markdown",
+            "default": [
+              "csv"
+            ]
+          },
+          "dsn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dsn",
+            "description": "Явный DSN (строго)"
+          }
+        },
+        "type": "object",
+        "title": "OriginRequest",
+        "description": "Анализ вклада стратегий по origin (ответ на M1, фон).",
+        "examples": [
+          {
+            "export": [
+              "csv"
+            ],
+            "limit": 100,
+            "match_modes": [
+              "exact",
+              "lemma",
+              "partial"
+            ],
+            "source": "480",
+            "top_k": 20
+          }
+        ]
+      },
+      "OriginStartResponse": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "status"
+        ],
+        "title": "OriginStartResponse"
+      },
+      "OriginStatus": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "pending|running|done|failed|cancelled"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "top_k": {
+            "type": "integer",
+            "title": "Top K"
+          },
+          "match_modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Match Modes"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "processed": {
+            "type": "integer",
+            "title": "Processed"
+          },
+          "num_documents": {
+            "type": "integer",
+            "title": "Num Documents"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/OriginModeResult"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "export_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Export Files"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "status",
+          "top_k",
+          "match_modes",
+          "total",
+          "processed",
+          "num_documents"
+        ],
+        "title": "OriginStatus",
+        "description": "Статус и таблица вклада стратегий."
       },
       "ServiceInfo": {
         "properties": {
