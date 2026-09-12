@@ -108,7 +108,8 @@ def test_kgs_iterate_payload_drops_none():
     assert seen["payload"] == {
         "original_text": "текст", "keywords": ["а", "б"], "profile_id": "p1",
         "use_keywords": True, "use_feedback": False,
-        "theta0": {"k": 10}, "backend": "ollama", "publication_id": 5}
+        "theta0": {"k": 10}, "backend": "ollama", "lang": "ru",
+        "publication_id": 5}
     assert "revise" not in seen["payload"]
     assert "t_max" not in seen["payload"]
 
@@ -117,10 +118,24 @@ def test_kgs_summarize_minimal():
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         assert payload == {"original_text": "т", "keywords": [],
-                           "profile_id": "p1"}, payload
+                           "profile_id": "p1", "lang": "ru"}, payload
         return httpx.Response(200, json={"summary": "s"})
 
     _kgs(handler).summarize("т", [], "p1")
+
+
+def test_kgs_summarize_english_no_profile():
+    # EN-режим: без профиля (диагноза нет), lang=en в payload.
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["payload"] = json.loads(request.content)
+        return httpx.Response(200, json={"summary": "s", "model": "m"})
+
+    _kgs(handler).summarize("text", [], profile_id=None, lang="en")
+    assert seen["payload"] == {"original_text": "text", "keywords": [],
+                               "lang": "en"}
+    assert "profile_id" not in seen["payload"]     # None отброшен
 
 
 def test_kgs_models_backend_param():

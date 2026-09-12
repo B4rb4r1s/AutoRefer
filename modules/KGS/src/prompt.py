@@ -2,7 +2,9 @@
 
 Собирает запрос из системного сообщения (инструкция ι из реестра) и
 пользовательского (целевая длина s, текст документа d, блок первых k терминов
-множества K в формате f). Возвращает список чат-сообщений `[system, user]` —
+множества K в формате f). Оба сообщения переопределяются из θ: системное —
+`instruction_text`, пользовательское — `user_template`. Возвращает список
+чат-сообщений `[system, user]` —
 **backend-агностично**: чат-шаблон конкретной модели применяет генератор
 (Transformers через `apply_chat_template`; Ollama — на стороне сервиса).
 
@@ -46,6 +48,34 @@ _REVISE_HEAD = (
     "====="
 )
 
+# Английские «шапки» пользовательского сообщения (реферирование на EN).
+_USER_HEAD_EN = (
+    "Write an abstract of the article below, approximately {target_words} words long. "
+    "The abstract must be written in English and formatted as a single coherent paragraph. "
+    "Do not use bulleted lists, headings or references. Do not repeat the instruction. "
+    "Return only the abstract text, without any introductory words.\n\n"
+    "=====\n"
+    "Scientific article text:\n"
+    "{document}\n"
+    "====="
+)
+_REVISE_HEAD_EN = (
+    "Refine the draft abstract in accordance with the requirements in the system message. "
+    "The target length of the final abstract is approximately {target_words} words. "
+    "The abstract is a single coherent paragraph in English in an impersonal scientific "
+    "style; without lists, headings or references. Return only the final abstract text, "
+    "without explanations.\n\n"
+    "=====\n"
+    "Source scientific article:\n"
+    "{document}\n"
+    "=====\n"
+    "Draft abstract (to be refined):\n"
+    "{previous_summary}\n"
+    "====="
+)
+
+_HEADS = {"ru": (_USER_HEAD, _REVISE_HEAD), "en": (_USER_HEAD_EN, _REVISE_HEAD_EN)}
+
 
 def _select_keywords(theta: Theta, keywords: List[str]) -> List[str]:
     """Первые k терминов K (по убыванию веса). FMT_NONE → терминов нет."""
@@ -59,12 +89,12 @@ def _target_words(theta: Theta) -> int:
     return theta.target_words or default_length_for(theta.instruction)
 
 
-def _system(theta: Theta) -> str:
+def _system(theta: Theta, lang: str) -> str:
     """Системная инструкция ι: пользовательский текст (override) или из реестра."""
-    return theta.instruction_text or get_instruction(theta.instruction)
+    return theta.instruction_text or get_instruction(theta.instruction, lang)
 
 
-def _render_block(theta: Theta, selected: List[str]) -> str:
+def _render_block(theta: Theta, selected: List[str], lang: str) -> str:
     """Блок терминов: пользовательский шаблон ({keywords}) или штатный формат f."""
     if not selected:
         return ""
@@ -73,11 +103,28 @@ def _render_block(theta: Theta, selected: List[str]) -> str:
         tpl = theta.format_template
         return tpl.replace("{keywords}", joined) if "{keywords}" in tpl \
             else f"{tpl.rstrip()} {joined}"
-    return render_keywords(theta.fmt, selected)
+    return render_keywords(theta.fmt, selected, lang)
 
 
-def _messages(system: str, user_head: str, keywords_block: str, **fmt) -> List[Dict[str, str]]:
-    user = user_head.format(**fmt)
+def _user(theta: Theta, user_head: str, **fmt) -> str:
+    """Пользовательское сообщение: шаблон из θ (override) или штатная «шапка».
+
+    В шаблоне оператора плейсхолдеры ({target_words}, {document}) подставляются
+    простой заменой, а не `str.format`: посторонние фигурные скобки в свободном
+    тексте не должны ронять сборку запроса. Если {document} не упомянут, текст
+    документа дописывается в конец — иначе модель получила бы задание без него.
+    """
+    if not theta.user_template:
+        return user_head.format(**fmt)
+    user = theta.user_template
+    for key, value in fmt.items():
+        user = user.replace("{" + key + "}", str(value))
+    if "{document}" not in theta.user_template:
+        user = f"{user}\n\n=====\n{fmt['document']}\n====="
+    return user
+
+
+def _messages(system: str, user: str, keywords_block: str) -> List[Dict[str, str]]:
     if keywords_block:
         user = f"{user}\n\n{keywords_block}"
     return [
@@ -90,15 +137,22 @@ def build_prompt(
     theta: Theta,
     document: str,
     keywords: List[str],
+    lang: str = "ru",
 ) -> List[Dict[str, str]]:
-    """T(d, K, θ) → чат-сообщения [system, user] (однопроходная генерация)."""
-    keywords_block = _render_block(theta, _select_keywords(theta, keywords))
+    """T(d, K, θ) → чат-сообщения [system, user] (однопроходная генерация).
+
+    ``lang`` (ru|en) выбирает язык инструкции ι, «шапки» запроса и формата f
+    (EN-реферирование). Выделение терминов остаётся русским — при lang=en
+    реферирование обычно идёт без ключевых слов (keywords=[]).
+
+    θ.user_template, если задан, заменяет «шапку» целиком (см. `_user`)."""
+    user_head = _HEADS.get(lang, _HEADS["ru"])[0]
+    keywords_block = _render_block(theta, _select_keywords(theta, keywords), lang)
     return _messages(
-        system=_system(theta),
-        user_head=_USER_HEAD,
+        system=_system(theta, lang),
+        user=_user(theta, user_head,
+                   target_words=_target_words(theta), document=document),
         keywords_block=keywords_block,
-        target_words=_target_words(theta),
-        document=document,
     )
 
 
@@ -107,16 +161,22 @@ def build_revise_prompt(
     document: str,
     keywords: List[str],
     previous_summary: str,
+    lang: str = "ru",
 ) -> List[Dict[str, str]]:
-    """Запрос режима ревизии (E5): правка предыдущего реферата (бриф §5)."""
+    """Запрос режима ревизии (E5): правка предыдущего реферата (бриф §5).
+
+    θ.user_template здесь НЕ применяется: «шапка» ревизии несёт черновик и его
+    роль в задаче, и подменять её свободным текстом оператора небезопасно."""
     if not previous_summary or not previous_summary.strip():
         raise ValueError("previous_summary не должен быть пустым в режиме ревизии")
-    keywords_block = _render_block(theta, _select_keywords(theta, keywords))
+    user_head = _HEADS.get(lang, _HEADS["ru"])[1]
+    keywords_block = _render_block(theta, _select_keywords(theta, keywords), lang)
     return _messages(
-        system=_system(theta),
-        user_head=_REVISE_HEAD,
+        system=_system(theta, lang),
+        user=user_head.format(
+            target_words=_target_words(theta),
+            document=document,
+            previous_summary=previous_summary,
+        ),
         keywords_block=keywords_block,
-        target_words=_target_words(theta),
-        document=document,
-        previous_summary=previous_summary,
     )

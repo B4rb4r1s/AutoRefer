@@ -4,7 +4,8 @@
     ./.auref/bin/python modules/KGS/tests/test_prompt.py
 
 Проверяет сборку [system, user], отбор первых k терминов, формат f (FMT_NONE →
-без терминов), целевую длину s (из θ или дефолт инструкции) и режим ревизии E5.
+без терминов), целевую длину s (из θ или дефолт инструкции), переопределение
+пользовательской «шапки» (θ.user_template) и режим ревизии E5.
 """
 
 from __future__ import annotations
@@ -17,11 +18,35 @@ if str(_KGS_ROOT) not in sys.path:
     sys.path.insert(0, str(_KGS_ROOT))
 
 from src.prompt import build_prompt, build_revise_prompt  # noqa: E402
-from src.registries import INSTRUCTIONS  # noqa: E402
+from src.registries import INSTRUCTIONS, INSTRUCTIONS_EN  # noqa: E402
 from src.schemas import Theta  # noqa: E402
 
 _KWS = [f"kw{i}" for i in range(20)]
 _DOC = "Полный текст научной статьи про метод и результаты исследования."
+
+
+def test_build_prompt_english():
+    # lang=en → английская системная инструкция и «шапка», без КС (EN — без терминов).
+    msgs = build_prompt(Theta(), _DOC, [], lang="en")
+    assert msgs[0]["content"] == INSTRUCTIONS_EN["INSTR_NEUTRAL"]
+    assert "in English" in msgs[0]["content"]
+    user = msgs[1]["content"]
+    assert "Write an abstract" in user and "in English" in user
+    assert _DOC in user
+    assert "Ключевые термины" not in user       # русских блоков нет
+
+
+def test_english_keywords_format():
+    # Формат f тоже английский (для паритета), если термины всё же переданы.
+    msgs = build_prompt(Theta(k=5, fmt="FMT_LIST"), _DOC, _KWS, lang="en")
+    user = msgs[1]["content"]
+    assert "Key terms of the article" in user and "kw0" in user
+    assert "Ключевые термины" not in user
+
+
+def test_english_revise_prompt():
+    msgs = build_revise_prompt(Theta(), _DOC, [], "Prior draft abstract.", lang="en")
+    assert "Refine the draft abstract" in msgs[1]["content"]
 
 
 def test_build_prompt_basic():
@@ -71,6 +96,28 @@ def test_custom_instruction_and_format():
     msgs = build_prompt(th, _DOC, _KWS)
     assert msgs[0]["content"] == "Своя инструкция."          # override ι
     assert "Понятия: kw0; kw1; kw2; kw3; kw4." in msgs[1]["content"]  # override f
+
+
+def test_user_template_overrides_head():
+    th = Theta(user_template="Кратко перескажи в {target_words} слов.\n{document}")
+    msgs = build_prompt(th, _DOC, _KWS, lang="en")
+    user = msgs[1]["content"]
+    assert user.startswith("Кратко перескажи в 150 слов.")   # s подставлен
+    assert _DOC in user
+    assert "Write an abstract" not in user               # штатная шапка вытеснена
+
+
+def test_user_template_appends_document_when_missing():
+    th = Theta(user_template="Одно предложение. Никаких {фигурных} вольностей.")
+    user = build_prompt(th, _DOC, [], lang="en")[1]["content"]
+    assert _DOC in user                                  # документ дописан в конец
+    assert "{фигурных}" in user                          # чужие скобки не ломают
+
+
+def test_user_template_ignored_in_revise():
+    th = Theta(user_template="Своя шапка без черновика.")
+    user = build_revise_prompt(th, _DOC, [], previous_summary="Черновик.")[1]["content"]
+    assert "Черновик." in user and "Своя шапка" not in user
 
 
 def test_revise_prompt():

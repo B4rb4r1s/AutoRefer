@@ -64,6 +64,16 @@
   <div class="card">
     <h2>Режим генерации</h2>
     <div class="row" style="margin-bottom:.7rem">
+      <label style="display:flex; gap:.5rem; align-items:center; margin:0">
+        <span style="margin:0">Язык реферата</span>
+        <select id="lang" style="width:auto">
+          <option value="ru">русский</option>
+          <option value="en">english</option>
+        </select></label>
+      <span class="notice" id="lang-note" hidden>EN — однопроходно, без
+        ключевых слов и без диагноза TSM (метрика — русская).</span>
+    </div>
+    <div class="row" style="margin-bottom:.7rem">
       <span class="muted">Пресеты:</span>
       <div class="presets" id="presets"></div>
     </div>
@@ -152,8 +162,8 @@
   <div class="card">
     <h2>Диагностика и запуск</h2>
     <div class="grid">
-      <label><span>Калибровочный профиль TSM<span class="hint" tabindex="0"
-        data-tip="Профиль калибровки задаёт нормировку (μ, σ) и пороги, по которым TSM ставит диагноз (класс c1…c7, метрика Q). Строится на вкладке «Калибровка» по парам «оригинал — авторский реферат».">?</span></span><select id="profile_id"></select></label>
+      <label id="profile-wrap"><span>Калибровочный профиль TSM<span class="hint" tabindex="0"
+        data-tip="Профиль калибровки задаёт нормировку (μ, σ) и пороги, по которым TSM ставит диагноз (класс c1…c7, метрика Q). Строится на вкладке «Калибровка» по парам «оригинал — авторский реферат». В EN-режиме не используется (диагноза нет).">?</span></span><select id="profile_id"></select></label>
     </div>
     <p class="notice" id="gate-msg"></p>
     <div class="row" style="margin-top:1rem">

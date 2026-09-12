@@ -49,12 +49,13 @@ class HttpKGSClient(BaseHttpClient):
         self,
         original_text: str,
         keywords: list[str],
-        profile_id: str,
+        profile_id: Optional[str] = None,
         theta: Optional[dict] = None,
         model: Optional[str] = None,
         backend: Optional[str] = None,
         think: Optional[bool] = None,
         num_ctx: Optional[int] = None,
+        lang: str = "ru",
         publication_id: Optional[int] = None,
     ) -> dict:
         return self._post("/summarize", _drop_none({
@@ -66,6 +67,7 @@ class HttpKGSClient(BaseHttpClient):
             "backend": backend,
             "think": think,
             "num_ctx": num_ctx,
+            "lang": lang,
             "publication_id": publication_id,
         }))
 
@@ -73,7 +75,7 @@ class HttpKGSClient(BaseHttpClient):
         self,
         original_text: str,
         keywords: list[str],
-        profile_id: str,
+        profile_id: Optional[str] = None,
         use_keywords: Optional[bool] = None,
         use_feedback: Optional[bool] = None,
         revise: Optional[bool] = None,
@@ -83,6 +85,7 @@ class HttpKGSClient(BaseHttpClient):
         backend: Optional[str] = None,
         think: Optional[bool] = None,
         num_ctx: Optional[int] = None,
+        lang: str = "ru",
         publication_id: Optional[int] = None,
     ) -> dict:
         return self._post("/iterate", _drop_none({
@@ -98,6 +101,7 @@ class HttpKGSClient(BaseHttpClient):
             "backend": backend,
             "think": think,
             "num_ctx": num_ctx,
+            "lang": lang,
             "publication_id": publication_id,
         }))
 
@@ -140,20 +144,21 @@ class DummyKGSClient:
     def load_model(self, model, backend=None) -> dict:
         return {"status": "ok", "model": model, "backend": backend or "dummy"}
 
-    def summarize(self, original_text, keywords, profile_id, theta=None,
+    def summarize(self, original_text, keywords, profile_id=None, theta=None,
                   model=None, backend=None, think=None, num_ctx=None,
-                  publication_id=None) -> dict:
+                  lang="ru", publication_id=None) -> dict:
+        diag = (None, None, None) if lang == "en" else ("c1", 0.9, dict(_DUMMY_Z))
         return {
             "summary": _dummy_summary(original_text),
-            "class": "c1", "q": 0.9, "z": dict(_DUMMY_Z),
+            "class": diag[0], "q": diag[1], "z": diag[2],
             "model": model or "dummy-model",
             "abstract_id": None,
         }
 
-    def iterate(self, original_text, keywords, profile_id, use_keywords=None,
+    def iterate(self, original_text, keywords, profile_id=None, use_keywords=None,
                 use_feedback=None, revise=None, theta0=None, t_max=None,
                 model=None, backend=None, think=None, num_ctx=None,
-                publication_id=None) -> dict:
+                lang="ru", publication_id=None) -> dict:
         theta = {"instruction": "INSTR_NEUTRAL", "fmt": "FMT_LIST",
                  "k": 15, "temperature": 0.3, "target_words": None}
         record = {

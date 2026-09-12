@@ -3831,6 +3831,16 @@
             "title": "Preset",
             "description": "метка пресета для провенанса; флаги НЕ меняет (их выставляет UI)"
           },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "ru",
+              "en"
+            ],
+            "title": "Lang",
+            "description": "язык реферата: ru | en",
+            "default": "ru"
+          },
           "model": {
             "anyOf": [
               {
@@ -3907,9 +3917,16 @@
             "$ref": "#/components/schemas/TermsSource"
           },
           "profile_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Profile Id",
-            "description": "калибровочный профиль TSM"
+            "description": "калибровочный профиль TSM (обязателен для lang=ru)"
           },
           "clean": {
             "type": "boolean",
@@ -3919,9 +3936,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "profile_id"
-        ],
         "title": "RunConfig",
         "description": "Полная конфигурация прогона (§4) — она же провенанс эксперимента (§9)."
       },

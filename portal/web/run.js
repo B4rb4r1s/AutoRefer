@@ -38,28 +38,39 @@ async function init() {
   $("reload-models").addEventListener("click", loadModels);
   $("backend").addEventListener("change", loadModels);   // список — под бэкенд
   $("load-model-btn").addEventListener("click", loadNewModel);
+  // Смена языка перестраивает зависимости и гейтинг (EN — без TSM/KWE/профиля).
+  $("lang").addEventListener("change", () => {
+    if (lastServices) applyGating(lastServices); else syncModeDeps();
+  });
 }
 
 // ── Гейтинг операций по доступности сервисов (бриф §7) ────────────────
 // Генерация (прогон и эксперимент) требует KGS + TSM + БД: KGS генерирует,
 // внутри цикла зовёт TSM за диагнозом, portal пишет прогон в БД. Без KWE
 // доступен только режим без ключевых слов (KWE извлекает термины).
+function langEn() {
+  const sel = $("lang");
+  return !!sel && sel.value === "en";
+}
+
 function applyGating(svc) {
   lastServices = svc;
-  const canGenerate = serviceUp(svc, "kgs") && serviceUp(svc, "tsm")
-    && serviceUp(svc, "db");
-  const missing = ["kgs", "tsm", "db"].filter((n) => !serviceUp(svc, n))
+  // EN — однопроходно без диагноза: TSM не нужен (нужны KGS и БД). RU — как раньше.
+  const en = langEn();
+  const need = en ? ["kgs", "db"] : ["kgs", "tsm", "db"];
+  const canGenerate = need.every((n) => serviceUp(svc, n));
+  const missing = need.filter((n) => !serviceUp(svc, n))
     .map((n) => ({ kgs: "KGS", tsm: "TSM", db: "БД" }[n]));
   $("gate-msg").textContent = canGenerate ? ""
-    : "Генерация недоступна: нет " + missing.join(", ")
-      + " (KGS генерирует, TSM диагностирует, БД хранит прогоны).";
+    : "Генерация недоступна: нет " + missing.join(", ") + ".";
   if (!runActive) $("run").disabled = !canGenerate;
   $("run-experiment").disabled = !canGenerate;
 
+  // KWE нужен только для русского режима «с ключевыми словами».
   kweDown = !serviceUp(svc, "kwe");
   const note = $("kwe-gate");
-  note.hidden = !kweDown;
-  if (kweDown) note.textContent =
+  note.hidden = !(kweDown && !en);
+  if (kweDown && !en) note.textContent =
     "KWE недоступен — доступен только режим без ключевых слов.";
   syncModeDeps();
 }
@@ -238,17 +249,34 @@ function wireModeFlags() {
 // источник терминов — только при use_keywords. При недоступном KWE (§7)
 // режим «с КС» принудительно выключен и заблокирован.
 function syncModeDeps() {
-  if (kweDown) { $("use_keywords").checked = false; }
-  $("use_keywords").disabled = kweDown;
+  const en = langEn();
+  // EN-режим: реферирование однопроходное, без КС, без ревизии и без диагноза —
+  // соответствующие поля выключены и заблокированы.
+  if (en) {
+    $("use_keywords").checked = false;
+    $("use_feedback").checked = false;
+    $("revise").checked = false;
+  } else if (kweDown) {
+    $("use_keywords").checked = false;
+  }
+  $("use_keywords").disabled = en || kweDown;
+  $("use_feedback").disabled = en;
 
   const iterative = $("use_feedback").checked;
   const withKw = $("use_keywords").checked;
-  $("revise").disabled = !iterative;
+  $("revise").disabled = !iterative || en;
   if (!iterative) $("revise").checked = false;
-  $("tmax-wrap").style.opacity = iterative ? "1" : ".5";
-  $("t_max").disabled = !iterative;
+  $("tmax-wrap").style.opacity = (iterative && !en) ? "1" : ".5";
+  $("t_max").disabled = !iterative || en;
   $("terms-card").style.opacity = withKw ? "1" : ".5";
   for (const el2 of $("terms-card").querySelectorAll("input,select")) el2.disabled = !withKw;
+
+  // Профиль TSM не нужен в EN (диагноза нет).
+  $("profile_id").disabled = en;
+  const pw = $("profile-wrap");
+  if (pw) pw.style.opacity = en ? ".5" : "1";
+  const en_note = $("lang-note");
+  if (en_note) en_note.hidden = !en;
 }
 
 // ── Сбор конфигурации и запуск ────────────────────────────────────────
@@ -290,21 +318,23 @@ function collectMethodParams() {
 }
 
 function collectConfig() {
-  const withKw = $("use_keywords").checked;
+  const en = langEn();
+  const withKw = !en && $("use_keywords").checked;
   const cfg = {
+    lang: en ? "en" : "ru",
     use_keywords: withKw,
-    use_feedback: $("use_feedback").checked,
-    revise: $("revise").checked,
+    use_feedback: !en && $("use_feedback").checked,
+    revise: !en && $("revise").checked,
     preset: [...$("presets").children].find((b) => b.classList.contains("on"))?.textContent || null,
     model: strOrNull("model"),
     backend: strOrNull("backend"),
     think: triBool("think"),          // "" → null (дефолт KGS), false, true
     num_ctx: numOrNull("num_ctx"),    // "" → null (максимум модели), иначе токены
     theta0: collectTheta0(),
-    t_max: $("use_feedback").checked ? numOrNull("t_max") : null,
+    t_max: (!en && $("use_feedback").checked) ? numOrNull("t_max") : null,
     terms: { method: $("method").value || "dep_tree",
              top_k: numOrNull("top_k") || 15, params: collectMethodParams() },
-    profile_id: $("profile_id").value,
+    profile_id: en ? null : ($("profile_id").value || null),
     clean: $("clean").checked,
   };
   return cfg;
@@ -312,7 +342,8 @@ function collectConfig() {
 
 function buildRequest() {
   const cfg = collectConfig();
-  if (!cfg.profile_id) throw new Error("выберите калибровочный профиль TSM");
+  if (cfg.lang === "ru" && !cfg.profile_id)
+    throw new Error("выберите калибровочный профиль TSM");
   if (!$("src-corpus").hidden) {
     const pub = $("publication").value;
     if (!pub) throw new Error("выберите публикацию из корпуса");
@@ -396,7 +427,8 @@ async function startExperiment() {
   let cfg;
   try {
     cfg = collectConfig();
-    if (!cfg.profile_id) throw new Error("выберите калибровочный профиль TSM");
+    if (cfg.lang === "ru" && !cfg.profile_id)
+      throw new Error("выберите калибровочный профиль TSM");
   } catch (e) { $("run-msg").textContent = e.message; return; }
 
   const selection = { source: $("f-source").value || null,

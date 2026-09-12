@@ -181,25 +181,39 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
         run.publication_id, model_name, resp.best_summary,
         _keywords_config(run, resp, generator),
     )
-    try:  # метрики r* → TSM (пишет при обоих id); падение не критично
-        _tsm_client.diagnose(
-            run.original_text, resp.best_summary, run.profile_id,
-            publication_id=run.publication_id, abstract_id=abstract_id,
-        )
-    except TSMError:
-        pass
+    # Метрики r* пишет TSM — только для диагностируемых прогонов (lang=ru).
+    # Для lang=en диагноза нет (метрика русская), TSM не зовём.
+    if getattr(run, "diagnose", True) and run.profile_id:
+        try:  # метрики r* → TSM (пишет при обоих id); падение не критично
+            _tsm_client.diagnose(
+                run.original_text, resp.best_summary, run.profile_id,
+                publication_id=run.publication_id, abstract_id=abstract_id,
+            )
+        except TSMError:
+            pass
     return abstract_id
+
+
+def _require_profile_for_ru(lang: str, profile_id) -> None:
+    """Диагностика (lang=ru) невозможна без калибровочного профиля TSM."""
+    if lang == "ru" and not profile_id:
+        raise HTTPException(422, "profile_id обязателен для lang=ru (диагностика TSM)")
 
 
 @app.post("/summarize", response_model=SummarizeResponse, tags=["summarize"])
 def summarize(req: SummarizeRequest) -> SummarizeResponse:
-    """Однопроходное реферирование (эквивалент одной итерации, бриф §6)."""
+    """Однопроходное реферирование (эквивалент одной итерации, бриф §6).
+
+    ``lang=en`` — реферат на английском, однопроходно и БЕЗ диагноза TSM
+    (класс/Q/z пусты); ключевые слова в EN-режиме не используются (KWE — только
+    русский)."""
+    _require_profile_for_ru(req.lang, req.profile_id)
     run = ResolvedRun(
         original_text=req.original_text,
         profile_id=req.profile_id,
         theta0=clamp_theta(req.theta) if req.theta else default_theta(settings),
         t_max=1,
-        use_keywords=bool(req.keywords),
+        use_keywords=bool(req.keywords) and req.lang == "ru",
         use_feedback=False,
         revise=False,
         keywords=list(req.keywords),
@@ -208,6 +222,8 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         think=req.think,
         num_ctx=req.num_ctx,
         publication_id=req.publication_id,
+        lang=req.lang,
+        diagnose=(req.lang == "ru"),
     )
     generator = _gen_service.ensure(req.model, req.backend)
     resp = _run(generator, run)
@@ -225,7 +241,11 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
 
 @app.post("/iterate", response_model=IterateResponse, tags=["iterate"])
 def iterate(req: IterateRequest) -> IterateResponse:
-    """Итерационное реферирование: цикл, best-so-far, полная траектория (бриф §6)."""
+    """Итерационное реферирование: цикл, best-so-far, полная траектория (бриф §6).
+
+    ``lang=en`` сводится к однопроходной генерации без диагноза (итерации без
+    сигнала TSM не имеют смысла)."""
+    _require_profile_for_ru(req.lang, req.profile_id)
     run = resolve_run_config(req, settings)
     generator = _gen_service.ensure(req.model, req.backend)
     resp = _run(generator, run)

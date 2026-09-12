@@ -66,6 +66,10 @@ class RunConfig(BaseModel):
         description="метка пресета для провенанса; флаги НЕ меняет (их выставляет UI)",
     )
 
+    # Язык реферирования: ru (диагноз TSM, итерации) | en (однопроходно, без
+    # диагноза и без ключевых слов — KWE только русский). По умолчанию ru.
+    lang: Literal["ru", "en"] = Field(default="ru", description="язык реферата: ru | en")
+
     # Генерация (KGS).
     model: Optional[str] = Field(default=None, description="модель генерации (GET /api/kgs/models)")
     backend: Optional[str] = Field(
@@ -88,11 +92,17 @@ class RunConfig(BaseModel):
     # Источник терминов (KWE) — используется при use_keywords=True.
     terms: TermsSource = Field(default_factory=TermsSource)
 
-    # Диагностика (TSM, через KGS).
-    profile_id: str = Field(description="калибровочный профиль TSM")
+    # Диагностика (TSM, через KGS). Нужен для lang=ru; для lang=en диагноза нет.
+    profile_id: Optional[str] = Field(default=None, description="калибровочный профиль TSM (обязателен для lang=ru)")
 
     # Предобработка нового текста (data/preprocessing.py TextCleaner).
     clean: bool = Field(default=False, description="применить очистку к переданному тексту")
+
+    @model_validator(mode="after")
+    def _profile_for_ru(self) -> "RunConfig":
+        if self.lang == "ru" and not self.profile_id:
+            raise ValueError("profile_id обязателен для lang=ru (диагностика TSM)")
+        return self
 
 
 class RunRequest(BaseModel):

@@ -20,6 +20,7 @@ if str(_KGS_ROOT) not in sys.path:
 import src.loop as loopmod  # noqa: E402
 from src.generator import DummyGenerator  # noqa: E402
 from src.loop import (  # noqa: E402
+    STOP_SINGLE_PASS,
     STOP_STAGNATION,
     STOP_STUCK_THETA,
     STOP_T_MAX,
@@ -96,6 +97,21 @@ def test_target_stop():
     assert resp.stop_reason == STOP_TARGET
     assert resp.reached_target is True
     assert resp.total_iterations == 2 and resp.best_iteration == 1
+
+
+def test_english_single_pass_no_diagnosis():
+    # lang=en: один проход, TSM НЕ вызывается, диагноз (класс/Q/z) пуст.
+    tsm = ScriptedTSM([("c1", 0.9)])
+    resp = run_loop(DummyGenerator(), tsm,
+                    _run(lang="en", diagnose=False, use_feedback=False))
+    assert resp.total_iterations == 1
+    assert resp.stop_reason == STOP_SINGLE_PASS
+    assert resp.best_q is None and resp.reached_target is None
+    rec = resp.trajectory[0]
+    assert rec.diag_class is None and rec.q is None and rec.z is None
+    assert tsm.i == 0, "TSM /diagnose не должен вызываться при lang=en"
+    assert resp.resolved["lang"] == "en" and resp.resolved["diagnose"] is False
+    assert resp.best_summary == rec.summary_text
 
 
 def test_target_words_forwarded_to_tsm():

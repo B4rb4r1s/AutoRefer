@@ -28,7 +28,7 @@ class ResolvedRun:
     вручную (тесты цикла Ф3).
     """
     original_text: str
-    profile_id: str
+    profile_id: Optional[str]        # нужен для диагноза (lang=ru); None для en
     theta0: Theta
     t_max: int
     use_keywords: bool
@@ -41,6 +41,10 @@ class ResolvedRun:
     num_ctx: Optional[int] = None    # контекстное окно Ollama; None → максимум модели
     publication_id: Optional[int] = None
     mode: Optional[str] = None       # для отчёта resolved (если запуск по пресету)
+    lang: str = "ru"                 # язык реферирования: ru | en
+    # Считать ли диагноз TSM. По умолчанию True (ru); для en — False
+    # (однопроходно, без TSM). Структура готова к включению EN-диагностики позже.
+    diagnose: bool = True
 
 
 # Таблица бриф §5: режим → (use_keywords, use_feedback, revise).
@@ -106,6 +110,14 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
     use_keywords, use_feedback, revise = resolve_flags(
         request.mode, request.use_keywords, request.use_feedback, request.revise,
     )
+    # EN-режим (§ поддержка EN): реферирование однопроходное, без диагноза TSM и
+    # без ключевых слов (KWE — только русский). Итерации без диагноза не имеют
+    # сигнала, поэтому use_feedback/revise принудительно выключаются.
+    lang = request.lang
+    if lang == "en":
+        use_keywords = False
+        use_feedback = False
+        revise = False
 
     if request.theta0 is not None:
         theta0 = clamp_theta(request.theta0)        # явный θ0 уважаем
@@ -131,4 +143,6 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         num_ctx=request.num_ctx,
         publication_id=request.publication_id,
         mode=request.mode,
+        lang=lang,
+        diagnose=(lang == "ru"),
     )

@@ -60,6 +60,12 @@ class Theta(BaseModel):
     # с плейсхолдером {keywords} (иначе — штатный формат f).
     instruction_text: Optional[str] = None
     format_template: Optional[str] = None
+    # user_template — сырой текст пользовательского сообщения вместо штатной
+    # «шапки» запроса. Плейсхолдеры {target_words} и {document} подставляются;
+    # если {document} не упомянут, текст статьи дописывается в конец. Действует
+    # только в однопроходной сборке (build_prompt); режим ревизии (E5) всегда
+    # использует свою штатную «шапку».
+    user_template: Optional[str] = None
 
     @field_validator("instruction")
     @classmethod
@@ -83,7 +89,11 @@ class SummarizeRequest(BaseModel):
 
     original_text: str = Field(min_length=1)        # d
     keywords: List[str] = Field(default_factory=list)  # K, по убыванию веса
-    profile_id: str                                  # профиль калибровки TSM
+    # Профиль калибровки TSM: нужен для диагностики (lang=ru). Для lang=en
+    # диагноза нет — профиль необязателен.
+    profile_id: Optional[str] = None
+    # Язык реферирования: ru (диагноз TSM) | en (однопроходно, без диагноза).
+    lang: Literal["ru", "en"] = "ru"
     theta: Optional[Theta] = None                    # θ (None → θ0 из конфига)
     model: Optional[str] = None                      # какую загруженную модель
     backend: Optional[Backend] = None                # бэкенд (None → дефолт сервиса)
@@ -97,13 +107,13 @@ class SummarizeRequest(BaseModel):
 
 
 class SummarizeResponse(BaseModel):
-    """Выход /summarize: реферат + диагноз от TSM."""
+    """Выход /summarize: реферат + диагноз от TSM (диагноз пуст для lang=en)."""
     model_config = ConfigDict(populate_by_name=True, protected_namespaces=())
 
     summary: str
-    diag_class: DiagClass = Field(alias="class")
-    q: float
-    z: ZScores
+    diag_class: Optional[DiagClass] = Field(default=None, alias="class")
+    q: Optional[float] = None
+    z: Optional[ZScores] = None
     model: str
     abstract_id: Optional[int] = None                # если записано в БД
 
@@ -119,7 +129,9 @@ class IterateRequest(BaseModel):
 
     original_text: str = Field(min_length=1)        # d
     keywords: List[str] = Field(default_factory=list)  # K
-    profile_id: str
+    profile_id: Optional[str] = None                 # нужен для диагноза (lang=ru)
+    # Язык реферирования: ru (диагноз/итерации) | en (однопроходно, без диагноза).
+    lang: Literal["ru", "en"] = "ru"
 
     mode: Optional[RunMode] = None                   # пресет E1–E5 (опц.)
     # Ручная настройка (перекрывает пресет). None → берётся из пресета/дефолта.
@@ -145,9 +157,10 @@ class IterationRecord(BaseModel):
     iteration: int
     theta: Theta
     summary_text: str
-    z: ZScores
-    diag_class: DiagClass = Field(alias="class")
-    q: float
+    # Диагноз (z/класс/Q) пуст при lang=en (однопроходно, без TSM).
+    z: Optional[ZScores] = None
+    diag_class: Optional[DiagClass] = Field(default=None, alias="class")
+    q: Optional[float] = None
     action: str = ""                                 # применённое действие π(c)
     seconds: float = 0.0                             # время итерации (генерация+диагноз)
     gen_seconds: float = 0.0                         # из них — генерация
@@ -157,10 +170,10 @@ class IterationRecord(BaseModel):
 class IterateResponse(BaseModel):
     """Выход /iterate: best-so-far r*, причина останова, полная траектория H."""
     best_summary: str                                # r*
-    best_q: float                                    # Q*
+    best_q: Optional[float] = None                    # Q* (пусто при lang=en)
     best_iteration: int
     total_iterations: int
-    reached_target: bool
+    reached_target: Optional[bool] = None             # пусто при lang=en
     stop_reason: str
     trajectory: List[IterationRecord]
     # Эффективная конфигурация запуска (пресет → флаги, θ0), для воспроизводимости.

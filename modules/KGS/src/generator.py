@@ -92,6 +92,21 @@ def _cyrillic_ratio(text: str) -> float:
     return cyr / len(letters)
 
 
+def _latin_ratio(text: str) -> float:
+    """Доля латинских букв среди всех буквенных символов (0..1) — проверка EN."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return 0.0
+    lat = sum(1 for c in letters
+              if ("a" <= c.lower() <= "z"))
+    return lat / len(letters)
+
+
+def _script_ratio(text: str, lang: str) -> float:
+    """Доля букв целевого письма для языка: en → латиница, иначе кириллица."""
+    return _latin_ratio(text) if lang == "en" else _cyrillic_ratio(text)
+
+
 class DummyGenerator:
     """Заглушка генератора: детерминированный реферат без модели (бриф §9)."""
 
@@ -181,12 +196,18 @@ class _RetryingGenerator:
         max_new = max(max_new, min_new + 1)
         return max_new, min_new
 
-    def _is_acceptable(self, text: str) -> bool:
-        """Прошёл ли ответ технические проверки (не отказ генерации)."""
+    def _is_acceptable(self, text: str, decoding: dict) -> bool:
+        """Прошёл ли ответ технические проверки (не отказ генерации).
+
+        Язык проверяется по-запросно: ``decoding['lang']`` (ru → кириллица,
+        en → латиница), иначе — язык из конфига (``gen_lang``). Проверка
+        применяется к обоим целевым языкам: слишком мало букв нужного письма →
+        отказ и повтор (модель ответила не на том языке)."""
         text = text.strip()
         if len(text) < self.min_chars:
             return False
-        if self.lang == "ru" and _cyrillic_ratio(text) < self.lang_min_ratio:
+        lang = decoding.get("lang") or self.lang
+        if lang in ("ru", "en") and _script_ratio(text, lang) < self.lang_min_ratio:
             return False
         return True
 
@@ -202,7 +223,7 @@ class _RetryingGenerator:
             except Exception as exc:  # noqa: BLE001 — сбой/тайм-аут → повтор без расхода итерации
                 last_error = exc
                 continue
-            if self._is_acceptable(text):
+            if self._is_acceptable(text, decoding):
                 return text
             last = text
         # Если бэкенд НИ РАЗУ не ответил (все попытки — исключение), сообщаем

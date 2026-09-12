@@ -72,7 +72,9 @@ def _run_document(db: PortalDB, kwe, kgs, run_id: int,
 
     _raise_if_cancelled(db, run_id)
     terms: list[Term] = []
-    if cfg.use_keywords:
+    # KWE — только для русского (выделение терминов не мультиязычно). В EN-режиме
+    # реферирование идёт без ключевых слов.
+    if cfg.use_keywords and cfg.lang == "ru":
         _step(db, run_id, "extract")
         terms = _extract_terms(db, kwe, publication_id, text, cfg, timings)
 
@@ -155,7 +157,9 @@ def _generate(kgs, publication_id: Optional[int], text: str,
     theta_payload = cfg.theta0.to_payload() if cfg.theta0 else None
     started = perf_counter()
 
-    if cfg.use_feedback:
+    # EN-режим — однопроходно, без диагноза (итерации требуют TSM). Итерационный
+    # путь только для русского.
+    if cfg.use_feedback and cfg.lang == "ru":
         data = kgs.iterate(
             original_text=text,
             keywords=keywords,
@@ -169,6 +173,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             backend=cfg.backend,
             think=cfg.think,
             num_ctx=cfg.num_ctx,
+            lang=cfg.lang,
             publication_id=publication_id,
         )
         timings["generate_s"] = round(perf_counter() - started, 3)
@@ -198,6 +203,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
         backend=cfg.backend,
         think=cfg.think,
         num_ctx=cfg.num_ctx,
+        lang=cfg.lang,
         publication_id=publication_id,
     )
     timings["generate_s"] = round(perf_counter() - started, 3)

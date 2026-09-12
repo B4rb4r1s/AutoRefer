@@ -175,6 +175,25 @@ def test_new_text_iterative_full_flow():
     assert run["progress"] == {"step": "generate"}
 
 
+def test_english_run_skips_kwe_and_single_pass():
+    # EN-режим: KWE не вызывается, генерация однопроходная (summarize) с lang=en,
+    # диагноз пуст. Профиль не требуется (валидатор RunConfig разрешает None).
+    cfg = RunConfig(lang="en", use_keywords=True, use_feedback=True)
+    db, kwe, kgs, run_id, request = _setup(config=cfg, text=TEXT)
+    execute_run(db, kwe, kgs, run_id, request)
+
+    run = db.runs[run_id]
+    assert run["status"] == "done", run["error"]
+    assert kwe.calls == [] and db.extracted == []      # KWE не тронут
+    call = kgs.calls[0]
+    assert call["endpoint"] == "summarize"             # однопроходно
+    assert call["lang"] == "en" and call["keywords"] == []
+    result = run["result"]
+    assert result["summary"]
+    assert result["class"] is None and result["q"] is None and result["z"] is None
+    assert result["keywords"] == []
+
+
 def test_publication_single_pass_uses_clean_text():
     db, kwe, kgs, _, _ = _setup()
     pub_id = db.add_publication("т", full_text="сырой " + TEXT,

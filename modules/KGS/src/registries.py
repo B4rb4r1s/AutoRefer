@@ -160,25 +160,160 @@ FORMATS: Dict[str, Callable[[List[str]], str]] = {
 
 
 # ============================================================================
+# Раздел 2a. Английские версии инструкций и форматов (реферирование на EN)
+# ============================================================================
+# Те же ключи, что и в русских реестрах, — переключение по языку не меняет
+# набор ι/f, а лишь подставляет язык текста (get_instruction / render_keywords
+# принимают lang). Выделение терминов остаётся русским (KWE не трогаем): в
+# EN-режиме реферирование идёт без ключевых слов, форматы f даны для паритета.
+
+INSTR_NEUTRAL_EN = (
+    "You are a scientific abstracter specializing in summarizing academic papers. "
+    "Your task is to produce concise, accurate and informative abstracts that convey the "
+    "main ideas, methods and results of the source publication. "
+    "The abstract must be written in a scientific style, in English, in an impersonal form, "
+    "without value judgements or direct address to the reader. "
+    "Do not introduce information absent from the source text. "
+    "Do not cite sections, figures or references. Do not use bulleted lists. "
+    "The abstract must be formatted as a single coherent paragraph."
+)
+INSTR_TERMS_EN = (
+    "You are a scientific abstracter specializing in summarizing academic papers. "
+    "Your task is to produce abstracts that correctly and fully use the domain-specific terminology. "
+    "The key terms provided in the request are mandatory to include in the abstract: "
+    "each term must be used in a suitable context reflecting its role in the source publication. "
+    "The abstract must be written in a scientific style, in English, in an impersonal form. "
+    "Do not introduce information absent from the source text. Do not use bulleted lists. "
+    "The abstract must be formatted as a single coherent paragraph."
+)
+INSTR_PARAPHRASE_EN = (
+    "You are a scientific abstracter specializing in summarizing academic papers. "
+    "Your task is to restate the content of the publication in your own words, "
+    "without reproducing fragments of the source text verbatim. "
+    "Preserve the meaning but avoid copying wording: "
+    "use synonymous constructions, an alternative order of exposition, generalizing reformulations. "
+    "Domain terminology is kept in its original form. "
+    "The abstract must be written in a scientific style, in English, in an impersonal form. "
+    "The abstract must be formatted as a single coherent paragraph."
+)
+INSTR_PRESERVE_EN = (
+    "You are a scientific abstracter specializing in summarizing academic papers. "
+    "Your task is to produce an abstract that preserves the key terminology of the source publication. "
+    "Use the same terms, notations and formulations of special concepts as in the original; "
+    "avoid replacing terms with general synonyms or explanatory constructions. "
+    "The key terms provided in the request must appear in the abstract in their original form. "
+    "The abstract must be written in a scientific style, in English, in an impersonal form. "
+    "The abstract must be formatted as a single coherent paragraph."
+)
+INSTR_CONCISE_EN = (
+    "You are a scientific abstracter specializing in summarizing academic papers. "
+    "Your task is to produce a maximally condensed abstract that excludes secondary details. "
+    "The abstract must reflect only: "
+    "the subject of the study, the method applied, the main result and its significance. "
+    "Omit descriptions of special cases, illustrative examples, historical background and review fragments. "
+    "The abstract must be written in a scientific style, in English, in an impersonal form, "
+    "as a single coherent paragraph."
+)
+INSTR_EXPAND_EN = (
+    "You are a scientific abstracter specializing in summarizing academic papers. "
+    "Your task is to produce a content-complete abstract reflecting all essential components of the source: "
+    "the problem statement, the methods and materials used, the results obtained, "
+    "the main conclusions and their scientific significance. "
+    "Elaborate each component in enough detail to grasp the essence of the publication without the original. "
+    "The abstract must be written in a scientific style, in English, in an impersonal form, "
+    "as a single coherent paragraph."
+)
+
+INSTRUCTIONS_EN: Dict[str, str] = {
+    "INSTR_NEUTRAL":    INSTR_NEUTRAL_EN,
+    "INSTR_TERMS":      INSTR_TERMS_EN,
+    "INSTR_PARAPHRASE": INSTR_PARAPHRASE_EN,
+    "INSTR_PRESERVE":   INSTR_PRESERVE_EN,
+    "INSTR_CONCISE":    INSTR_CONCISE_EN,
+    "INSTR_EXPAND":     INSTR_EXPAND_EN,
+}
+
+
+def fmt_list_en(keywords: List[str]) -> str:
+    if not keywords:
+        return ""
+    return "Key terms of the article: " + "; ".join(keywords) + "."
+
+
+def fmt_glossary_en(keywords: List[str]) -> str:
+    if not keywords:
+        return ""
+    lines = ["Glossary of domain key terms that must be used correctly in the abstract:"]
+    lines.extend(f"- {k}" for k in keywords)
+    return "\n".join(lines)
+
+
+def fmt_verbatim_en(keywords: List[str]) -> str:
+    if not keywords:
+        return ""
+    quoted = ", ".join(f'"{k}"' for k in keywords)
+    return ("The abstract must preserve the following original formulations by the "
+            f"author: {quoted}.")
+
+
+def fmt_instruction_en(keywords: List[str]) -> str:
+    if not keywords:
+        return ""
+    listed = ", ".join(keywords)
+    return ("Write an abstract of the scientific article below, making sure to reflect "
+            f"the following key concepts: {listed}.")
+
+
+def fmt_weighted_en(keywords: List[str]) -> str:
+    if not keywords:
+        return ""
+    lines = ["Key terms of the article in decreasing order of importance:"]
+    for i, k in enumerate(keywords, start=1):
+        if i == 1:
+            lines.append(f"{i}. {k} (most important)")
+        elif i == len(keywords):
+            lines.append(f"{i}. {k} (least important among the key terms)")
+        else:
+            lines.append(f"{i}. {k}")
+    return "\n".join(lines)
+
+
+FORMATS_EN: Dict[str, Callable[[List[str]], str]] = {
+    "FMT_NONE":        fmt_none,
+    "FMT_LIST":        fmt_list_en,
+    "FMT_GLOSSARY":    fmt_glossary_en,
+    "FMT_VERBATIM":    fmt_verbatim_en,
+    "FMT_INSTRUCTION": fmt_instruction_en,
+    "FMT_WEIGHTED":    fmt_weighted_en,
+}
+
+
+# ============================================================================
 # Раздел 3. Доступ к реестрам
 # ============================================================================
 
 INSTRUCTION_IDS = tuple(INSTRUCTIONS.keys())
 FORMAT_IDS = tuple(FORMATS.keys())
 
+# Реестры по языку: ключи ι/f общие, текст выбирается по lang (ru — дефолт).
+_INSTRUCTIONS_BY_LANG = {"ru": INSTRUCTIONS, "en": INSTRUCTIONS_EN}
+_FORMATS_BY_LANG = {"ru": FORMATS, "en": FORMATS_EN}
 
-def get_instruction(key: str) -> str:
-    """Текст системной инструкции ι по ключу (KeyError → неизвестный ключ)."""
-    if key not in INSTRUCTIONS:
+
+def get_instruction(key: str, lang: str = "ru") -> str:
+    """Текст системной инструкции ι по ключу и языку (KeyError → неизвестный ключ)."""
+    table = _INSTRUCTIONS_BY_LANG.get(lang, INSTRUCTIONS)
+    if key not in table:
         raise KeyError(f"Неизвестная инструкция: {key!r}. Доступны: {INSTRUCTION_IDS}")
-    return INSTRUCTIONS[key]
+    return table[key]
 
 
-def render_keywords(fmt_key: str, keywords: List[str]) -> str:
-    """Отрендерить блок терминов форматом f. FMT_NONE / пустой список → ''."""
-    if fmt_key not in FORMATS:
+def render_keywords(fmt_key: str, keywords: List[str], lang: str = "ru") -> str:
+    """Отрендерить блок терминов форматом f (по языку). FMT_NONE / пусто → ''."""
+    table = _FORMATS_BY_LANG.get(lang, FORMATS)
+    if fmt_key not in table:
         raise KeyError(f"Неизвестный формат: {fmt_key!r}. Доступны: {FORMAT_IDS}")
-    return FORMATS[fmt_key](keywords)
+    return table[fmt_key](keywords)
 
 
 def default_length_for(instruction_key: str) -> int:

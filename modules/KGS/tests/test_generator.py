@@ -76,11 +76,16 @@ def test_resolve_length_defaults_without_target():
 
 def test_is_acceptable():
     g = TransformersGenerator(settings, "m")
-    assert g._is_acceptable("Это достаточно длинный русский реферат о методе.") is True
-    assert g._is_acceptable("да") is False                     # слишком коротко
-    assert g._is_acceptable(
-        "This is a sufficiently long english text about the method."
-    ) is False                                                 # не целевой язык
+    ru = "Это достаточно длинный русский реферат о методе."
+    en = "This is a sufficiently long english text about the method."
+    # По умолчанию (decoding без lang) — целевой язык из конфига (ru).
+    assert g._is_acceptable(ru, {}) is True
+    assert g._is_acceptable("да", {}) is False                 # слишком коротко
+    assert g._is_acceptable(en, {}) is False                   # не целевой язык (ru)
+    # Языковой гейт по-запросно: lang=en принимает латиницу, отвергает кириллицу.
+    assert g._is_acceptable(en, {"lang": "en"}) is True
+    assert g._is_acceptable(ru, {"lang": "en"}) is False
+    assert g._is_acceptable(ru, {"lang": "ru"}) is True
 
 
 def test_generate_retries_then_succeeds():

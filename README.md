@@ -416,7 +416,7 @@ erDiagram
     }
     portal_runs {
         int id PK
-        varchar kind "single · experiment · experiment_item · calibration · study · ingest"
+        varchar kind "single · experiment · experiment_item · calibration · study · ingest · ingest_item"
         int parent_id FK
         varchar status "pending · running · done · error · cancelled · interrupted"
         int publication_id FK
@@ -509,7 +509,17 @@ flowchart TD
 | TSM (дашборд) | `8050` | `tsm-dashboard:8050` |
 | Ollama | `22434` → `11434` | `ollama:11434` |
 | PostgreSQL | `5534` → `5432` | `db:5432` |
-| KWE GUI (демо) | `8501` | `kwe-gui:8501` |
+| KWE GUI (вторая копия сервиса, демо) | `8009` | `kwe-gui:8009` |
+| DepTrees (визуализация деревьев, демо) | `8900` → `5000` | `dep-trees:5000` |
+| `analysis` (сервис-«полка» для ноутбуков) | — | без портов |
+
+Три последних сервиса — вспомогательные: `kwe-gui` поднимает **тот же** образ и
+то же приложение KWE на отдельном порту (исторически это был Streamlit-GUI,
+заменён встроенным веб-интерфейсом на `/`), `dep-trees` — демонстрационный
+Flask-просмотрщик деревьев зависимостей из `modules/DepTrees`, `analysis` —
+простаивающий контейнер с примонтированным корнем репозитория для запуска
+ноутбуков Главы 4. **Профилей compose в проекте нет** — при `docker compose up`
+без списка сервисов поднимается всё; поднимайте вспомогательные явно по имени.
 
 Ключевые переменные (полный перечень — [`.env.example`](.env.example)):
 
@@ -519,8 +529,13 @@ flowchart TD
 | `KWE_URL` · `KGS_URL` · `TSM_URL` | Адреса сервисов для оркестратора |
 | `KGS_BACKEND` | Бэкенд генерации: `ollama` \| `transformers` \| `openrouter` \| `dummy` |
 | `OPENROUTER_API_KEY` | Ключ облачного бэкенда (строго из окружения, в образ не вшивается) |
+| `KGS_OLLAMA_NUM_CTX_CAP` | Верхний предел контекстного окна Ollama. Пусто → KGS запрашивает **максимум модели** (у Qwen3 это десятки тысяч токенов) — прямой множитель VRAM под KV-кэш |
 | `BERTSCORE_DEVICE` | `cpu` \| `cuda` — устройство семантической метрики TSM |
 | `PORTAL_*_DUMMY` | Клиенты-заглушки портала (проверка UX без сервисов) |
+| `PORTAL_INGEST_ALLOWED_ROOT` | Разрешённый корень для режима «каталог на сервере» (§ 5). **Пусто → режим выключен**, доступна только загрузка файлов |
+
+Требования к железу, объёмам моделей и VRAM под конкретные LLM —
+[`REQUIREMENTS.md`](REQUIREMENTS.md).
 
 ---
 
@@ -528,11 +543,13 @@ flowchart TD
 
 Единый стенд поднимает все сервисы; внутри сети они находят друг друга по имени.
 Требуется живая копия БД в `data/articles_pgdata/` (том PostgreSQL).
+Требования к машине — [`REQUIREMENTS.md`](REQUIREMENTS.md).
 
 ```bash
-# Сервер с GPU — полный стек:
-docker compose up --build -d
-docker compose exec ollama ollama pull qwen2.5:7b-instruct   # один раз, качает веса
+# Сервер с GPU — основной стек (вспомогательные сервисы не поднимаем):
+docker compose up --build -d db kwe kgs ollama tsm tsm-dashboard portal
+docker compose exec ollama ollama pull qwen2.5:7b-instruct # дефолт KGS_OLLAMA_MODEL
+docker compose exec ollama ollama pull qwen3:8b            # или другая модель, см. ниже
 #   → Portal:  http://localhost:8080
 #   → Дашборд TSM: http://localhost:8050
 #   → Демо-страницы компонентов: KWE :8008/docs, KGS :8010/docs, TSM :8020/docs
@@ -541,13 +558,35 @@ docker compose exec ollama ollama pull qwen2.5:7b-instruct   # один раз, 
 PORTAL_KWE_DUMMY=true PORTAL_KGS_DUMMY=true PORTAL_TSM_DUMMY=true \
   docker compose up --build portal db
 
-# Демо-GUI KWE (Streamlit) — по профилю:
-docker compose --profile demo up kwe-gui
+# Вспомогательные демо-сервисы — только явно по имени:
+docker compose up kwe-gui        # вторая копия KWE на :8009
+docker compose up dep-trees      # просмотрщик деревьев зависимостей на :8900
 ```
 
 GPU задаётся блоками `deploy.resources` в
 [`docker-compose.yaml`](docker-compose.yaml) (нужен `nvidia-container-toolkit`);
 для семантической метрики TSM на GPU — `BERTSCORE_DEVICE=cuda`.
+
+**Модели генерации.** Рабочий диапазон — от **Qwen3:8b** (минимальная
+конфигурация, помещается в 12 ГБ VRAM) через **Qwen3.5:35b** до
+**gpt-oss:120b**; модель и бэкенд выбираются **на каждый запрос** в консоли
+портала, поэтому в одном факторном исследовании могут участвовать несколько
+моделей. Скачанные веса живут в `modules/KGS/ollama_models/` (вне VCS).
+Требуемая VRAM по каждой модели и влияние контекстного окна — в
+[`REQUIREMENTS.md`](REQUIREMENTS.md); без своего GPU те же модели доступны
+облачным бэкендом (`KGS_BACKEND=openrouter`).
+
+> **Один том БД — один стенд.** Каталог `data/articles_pgdata/` монтируют и
+> сервис `db` корневого compose (наружу `5534`), и `tsm-db` из
+> `modules/TSM/docker-compose.yaml` (наружу `5535`), и `postgre` из
+> `data/docker-compose.yaml` (`5534`). Это **одна и та же** копия
+> исследовательской БД, а не три независимых: одновременно поднимать их нельзя.
+
+**Миграции.** Портал применяет свои DDL идемпотентно на старте
+(`ensure_schema`, шесть файлов из `data/migrations/`). Седьмая —
+`2026_04_extend_abstract_types.sql` (типы рефератов РЖ) — в автоматику не
+входит и нужна только загрузчику `data/load_2026_04.py`; на чистой БД её
+применяют вручную: `psql … -f data/migrations/2026_04_extend_abstract_types.sql`.
 
 ---
 
@@ -557,23 +596,42 @@ GPU задаётся блоками `deploy.resources` в
 AutoRefer/
 ├── docker-compose.yaml        # общий стенд всех сервисов
 ├── .env.example               # переменные окружения
+├── REQUIREMENTS.md            # системные требования (железо, VRAM, объёмы)
 ├── portal/                    # оркестратор и главное приложение (:8080)
 │   ├── src/                   # api, orchestrator, experiments, study, calibration,
 │   │                          #   ingest, expert, questionnaire, clients/, db,
 │   │                          #   health, results, tasks, config
 │   ├── web/                   # операторский интерфейс (vanilla JS, 8 страниц)
-│   └── tests/                 # контракты, клиенты, движки, экспертиза, e2e
+│   ├── tests/                 # контракты, клиенты, движки, экспертиза, e2e
+│   └── results/               # выгрузки экспериментов и исследований (вне VCS)
 ├── modules/
 │   ├── KWE/                   # извлечение ключевых терминов (:8008)
+│   │   └── MODELS/            # Stanza, corpus_stats, fastText (~11 ГБ, вне VCS)
 │   ├── KGS/                   # итерационное реферирование LLM (:8010)
-│   └── TSM/                   # диагностика, калибровка, дашборд (:8020 / :8050)
+│   │   ├── ollama_models/     # веса Ollama (вне VCS)
+│   │   └── transformers_models/  # кэш весов Transformers (вне VCS)
+│   ├── TSM/                   # диагностика, калибровка, дашборд (:8020 / :8050)
+│   ├── KWE-evaluation/        # ЛЕГАСИ: апрельский стенд оценки КС (справочно)
+│   └── DepTrees/              # ЛЕГАСИ: демо-просмотрщик деревьев (:8900)
 ├── data/                      # общий слой БД: db.py, schema.sql, migrations/,
+│                              #   ingest.py (разбор PDF), загрузчики корпусов,
 │                              #   articles_pgdata/ (том PostgreSQL, вне VCS)
+├── analysis/                  # аналитика Главы 4 поверх снапшота БД:
+│                              #   ch4lib/, ноутбуки chapter4_* и kwe_evaluation,
+│                              #   export_*.py, results/ (таблицы/рисунки, вне VCS)
+├── docker/                    # ЛЕГАСИ: общий образ до пересборки, не используется
 └── CHANGELOG.md               # сводки изменений всех модулей
 ```
 
 Каждый модуль самодостаточен: имеет собственные `README.md`, `Dockerfile`,
-`docs/api/*.openapi.json` и тесты.
+`docs/api/*.openapi.json` и тесты. README компонентов описывают их брифы и
+могут отставать от кода — источник истины по срокам и составу изменений —
+[`CHANGELOG.md`](CHANGELOG.md) и экспортированные `docs/api/*.openapi.json`.
+
+**Артефакты вне VCS.** Правило `results/` в `.gitignore` действует на любой
+глубине, поэтому под него попадают и `analysis/results/`, и корневой
+`results/`. Таблицы и рисунки Главы 4 регенерируются ноутбуками, но
+`findings*.md` — авторский текст: держите его копию вне рабочего дерева.
 
 ---
 
@@ -611,13 +669,24 @@ AutoRefer/
 
 ```bash
 # Портал (через WSL-venv .auref): контракты, клиенты, движки, экспертиза, e2e
-.auref/bin/python -m pytest portal/tests -q          # 133 (с БД) / ~113 без БД
-# Компоненты — в своих каталогах (см. их README):
-#   modules/KWE — 61 тест ; modules/KGS — 75 ; modules/TSM — 42+
+.auref/bin/python -m pytest portal/tests -q          # 133 (с БД) / 113 без БД
+# Компоненты — каждый из своего каталога, тем же интерпретатором:
+cd modules/KWE && ../../.auref/bin/python -m pytest tests -q   # 99 (~105 с)
+cd modules/KGS && ../../.auref/bin/python -m pytest tests -q   # 87
+cd modules/TSM && ../../.auref/bin/python -m pytest tests -q   # 76
 ```
+
+Состояние на 2026-08-31: портал 113 passed + 2 skipped без БД (модули
+`test_data_page` и `test_e2e_run` целиком пропускаются, с БД добавляют 20
+тестов до 133), KWE 99/99, TSM 76/76, KGS 86 из 87 — красный
+`test_openrouter.py::test_parse_openai_schema` обращается к методу
+`OpenAICompatGenerator._parse`, переименованному в `_extract` при рефакторинге
+генераторов; тест устарел, поведение сервиса корректно.
 
 E2E-тесты портала и живой стенд используют локальную БД (`data/articles_pgdata`),
 поднимаемую через `docker compose up db`; без БД такие тесты пропускаются.
+Прогон KWE занимает около двух минут (инициализация Stanza и fastText) —
+быстрое ядро без семантического слияния: `pytest tests -q -k core`.
 
 ---
 

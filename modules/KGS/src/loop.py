@@ -31,6 +31,7 @@ STOP_Q_EARLY = "q_early_stop"       # (ii)  Q_t ≥ порог раннего о
 STOP_T_MAX = "t_max_reached"        # (iii) исчерпан T_max
 STOP_STAGNATION = "stagnation"      # (iv)  нет прироста max Q за окно
 STOP_STUCK_THETA = "stuck_theta"    # (v)   политика не изменила θ и правки нет
+STOP_SINGLE_PASS = "single_pass"    # (vi)  однопроходно без диагноза (lang=en)
 
 
 def _describe_action(old: Theta, new: Theta, diag_class: str) -> str:
@@ -50,16 +51,18 @@ def _describe_action(old: Theta, new: Theta, diag_class: str) -> str:
 
 
 def _decoding_for(theta: Theta, think: bool | None = None,
-                  num_ctx: int | None = None) -> dict:
+                  num_ctx: int | None = None, lang: str = "ru") -> dict:
     """Параметры декодирования: базовые из конфига + τ и целевая длина из θ.
 
     ``think`` (reasoning вкл/выкл) и ``num_ctx`` (контекстное окно Ollama) —
     параметры генерации на запрос, не часть θ; None → генератор берёт дефолт
-    (enable_thinking для think, максимум модели для num_ctx)."""
+    (enable_thinking для think, максимум модели для num_ctx). ``lang`` (ru|en)
+    задаёт целевой язык проверки вывода генератором."""
     dec = settings.decoding_params(theta.temperature)
     dec["target_words"] = theta.target_words or default_length_for(theta.instruction)
     dec["think"] = think
     dec["num_ctx"] = num_ctx
+    dec["lang"] = lang
     return dec
 
 
@@ -74,7 +77,10 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
     """
     theta = run.theta0
     keywords = run.keywords if run.use_keywords else []
-    t_max = run.t_max if run.use_feedback else 1
+    # Диагноз выключен (lang=en) → однопроходно, без TSM и политики.
+    diagnose = getattr(run, "diagnose", True)
+    lang = getattr(run, "lang", "ru")
+    t_max = run.t_max if (run.use_feedback and diagnose) else 1
 
     # Целевая длина для ОЦЕНКИ — исходная, заданная оператором (θ₀). Политика
     # меняет theta.target_words только для УПРАВЛЕНИЯ генерацией; качество (Q) и
@@ -92,18 +98,31 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
     for t in range(t_max):
         # 1. Запрос и генерация (ревизия E5 передаёт предыдущий реферат).
         if run.revise and prev_summary is not None:
-            messages = build_revise_prompt(theta, run.original_text, keywords, prev_summary)
+            messages = build_revise_prompt(theta, run.original_text, keywords,
+                                           prev_summary, lang)
         else:
-            messages = build_prompt(theta, run.original_text, keywords)
+            messages = build_prompt(theta, run.original_text, keywords, lang)
         _t = perf_counter()
         summary = generator.generate(
-            messages, _decoding_for(theta, run.think, run.num_ctx))
+            messages, _decoding_for(theta, run.think, run.num_ctx, lang))
         gen_s = perf_counter() - _t
 
-        # 2. Диагностика в TSM (единственный источник метрики). На ось сжатия
-        # передаём ИСХОДНУЮ цель оператора (θ₀), а не «уплывшую» политикой
-        # theta.target_words: генерацию политика раздувает намеренно, но оценка
-        # должна оставаться относительно запрошенной оператором длины.
+        # 2. Диагностика в TSM (единственный источник метрики). Для lang=en
+        # диагноза нет — генерируем один реферат и завершаем (без класса/Q/z).
+        if not diagnose:
+            trajectory.append(IterationRecord(
+                iteration=t, theta=theta, summary_text=summary,
+                z=None, diag_class=None, q=None,
+                seconds=gen_s, gen_seconds=gen_s, diag_seconds=0.0,
+                action="single_pass",
+            ))
+            best_idx = t
+            stop_reason = STOP_SINGLE_PASS
+            break
+
+        # На ось сжатия передаём ИСХОДНУЮ цель оператора (θ₀), а не «уплывшую»
+        # политикой theta.target_words: генерацию политика раздувает намеренно,
+        # но оценка должна оставаться относительно запрошенной длины.
         _t = perf_counter()
         diag = tsm_client.diagnose(run.original_text, summary, run.profile_id,
                                    target_words=eval_target_words)
@@ -155,11 +174,12 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
     if stop_reason is None:
         stop_reason = STOP_T_MAX
     best = trajectory[best_idx]
-    reached = trajectory[-1].diag_class == "c1"
+    # Без диагноза (lang=en) Q* и «достигнута цель» не определены.
+    reached = (trajectory[-1].diag_class == "c1") if diagnose else None
 
     return IterateResponse(
         best_summary=best.summary_text,
-        best_q=best_q,
+        best_q=best_q if diagnose else None,
         best_iteration=best_idx,
         total_iterations=len(trajectory),
         reached_target=reached,
@@ -167,6 +187,8 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         trajectory=trajectory,
         resolved={
             "mode": run.mode,
+            "lang": lang,
+            "diagnose": diagnose,
             "use_keywords": run.use_keywords,
             "use_feedback": run.use_feedback,
             "revise": run.revise,
