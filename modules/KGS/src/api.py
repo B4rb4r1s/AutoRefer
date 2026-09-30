@@ -28,6 +28,7 @@ from .policy import clamp_theta
 from .registries import FORMAT_IDS, INSTRUCTION_IDS
 from .schemas import (
     DepsResponse,
+    ErrorResponse,
     HealthResponse,
     IterateRequest,
     IterateResponse,
@@ -41,15 +42,85 @@ from .schemas import (
 )
 from .tsm_client import TSMError, build_tsm_client
 
+TAGS_METADATA = [
+    {"name": "service",
+     "description": "Живость сервиса и доступность соседей. Используется "
+                    "порталом для гейтинга операций в интерфейсе."},
+    {"name": "summarize",
+     "description": "Однопроходное реферирование: одна генерация, один "
+                    "диагноз. Эквивалент первой итерации цикла."},
+    {"name": "iterate",
+     "description": "Итерационное реферирование: цикл «генерация → диагноз → "
+                    "коррекция θ» с возвратом лучшего реферата и полной "
+                    "траектории. Основной сценарий работы сервиса."},
+    {"name": "models",
+     "description": "Перечень и загрузка моделей генерации. Бэкенд и модель "
+                    "выбираются на каждый запрос."},
+    {"name": "registries",
+     "description": "Справочники инструкций (ι) и форматов подачи терминов "
+                    "(f) — допустимые значения полей θ."},
+]
+
+ERR_BAD_REQUEST_400 = {
+    400: {"model": ErrorResponse,
+          "description": "Неизвестный бэкенд генерации или недопустимое "
+                         "значение параметра"}}
+ERR_UPSTREAM_502 = {
+    502: {"model": ErrorResponse,
+          "description": "Отказ внешней зависимости: генератор не выдал "
+                         "пригодный текст (пустой ответ, обрыв по длине, не "
+                         "тот язык) либо недоступен TSM `/diagnose`"}}
+ERR_CONTRACT_422 = {
+    422: {"model": ErrorResponse,
+          "description": "Нарушен контракт запроса: для `lang=ru` не передан "
+                         "`profile_id`, либо θ вне допустимой области Θ"}}
+
 app = FastAPI(
-    title="KGS — итерационное реферирование локальной LLM",
-    version="0.2.0-phase8",
+    title="KGS — итерационное реферирование языковой моделью",
+    version="0.3.0",
+    summary="Генерация рефератов научных статей с коррекцией по "
+            "диагностической обратной связи от TSM",
     description=(
-        "Реферирование научных текстов локальной моделью с диагностической "
-        "обратной связью от TSM (/diagnose — единственный источник метрики). "
-        "Единый цикл на все режимы E1–E5 (пресеты поверх трёх флагов), "
-        "best-so-far, T_max=5. Термины K передаёт portal."
+        "**Назначение.** Сервис порождает реферат научного текста языковой "
+        "моделью и — в итерационном режиме — правит его, пока диагноз от TSM "
+        "не станет удовлетворительным.\n\n"
+        "**Как устроен цикл.** На каждом шаге строится промпт `T(d, K, θ)`, "
+        "модель выдаёт реферат, TSM возвращает класс `c1…c7`, метрику `Q` и "
+        "z-отклонения, после чего корректирующая политика `π` меняет "
+        "параметры `θ` (число терминов, формат их подачи, инструкцию, "
+        "температуру, целевую длину). Цикл останавливается при попадании в "
+        "целевую зону `c1`, исчерпании `T_max` или отсутствии прогресса; "
+        "возвращается лучший реферат за все итерации (best-so-far).\n\n"
+        "**Что нужно знать интегратору.**\n"
+        "- **Математики метрики здесь нет.** Класс, Q и z приходят от TSM; "
+        "KGS передаёт два текста и `profile_id`, а обратно получает диагноз.\n"
+        "- **Ключевые термины KGS не извлекает** — готовый список `keywords` "
+        "передаёт вызывающая сторона (в системе это Portal, зовущий KWE).\n"
+        "- **Бэкенд и модель выбираются на запрос:** `transformers` (веса в "
+        "образе), `ollama` (отдельный сервис), `openrouter` (облачный "
+        "OpenAI-совместимый API), `dummy` (детерминированная заглушка). "
+        "Бэкенд и квантование влияют на численные значения Q — это часть "
+        "конфигурации эксперимента, а не шум.\n"
+        "- **Язык.** `lang=ru` (по умолчанию) — полный цикл с диагнозом; "
+        "`lang=en` — однопроходная генерация БЕЗ диагноза (метрика "
+        "калибрована под русский), поля класса/Q/z в ответе пусты, "
+        "`profile_id` не требуется, термины не используются.\n"
+        "- **Побочные эффекты.** При переданном `publication_id` лучший "
+        "реферат пишется в таблицу `abstracts`, а полная траектория "
+        "выгружается JSON-файлом в каталог `runs/`.\n"
+        "- **Вызовы долгие:** одна итерация — это полная генерация языковой "
+        "моделью. Поднимайте таймаут клиента (в портале "
+        "`PORTAL_KGS_TIMEOUT_S`, по умолчанию 3600 с).\n\n"
+        "**Ошибки.** Любой отказ возвращает JSON вида `{\"detail\": \"…\"}`. "
+        "Коды: `400` — неизвестный бэкенд, `422` — нарушен контракт запроса, "
+        "`502` — отказ генератора или TSM."
     ),
+    openapi_tags=TAGS_METADATA,
+    servers=[
+        {"url": "/", "description": "Текущий хост (так открыт этот Swagger)"},
+        {"url": "http://kgs:8010", "description": "Имя сервиса внутри сети docker compose"},
+        {"url": "http://localhost:8010", "description": "Локальный запуск"},
+    ],
 )
 
 # Сервис моделей (ленивая загрузка) и клиент TSM — единые на процесс.
@@ -66,8 +137,17 @@ def index():
 
 
 # ── Служебные эндпоинты ──────────────────────────────────────────────────
-@app.get("/health", response_model=HealthResponse, tags=["service"])
+@app.get("/health", response_model=HealthResponse, tags=["service"],
+         summary="Живость сервиса и текущая конфигурация генерации",
+         response_description="Бэкенд и модель по умолчанию, адрес TSM, "
+                              "признак режима заглушки и состояние DB_DSN")
 def health() -> HealthResponse:
+    """Дешёвая проба: модель не грузится, TSM не опрашивается.
+
+    `dummy: true` означает режим детерминированной заглушки — тексты не
+    генерируются моделью; `db: unset` — рефераты никуда не сохраняются.
+    Для проверки доступности соседей используйте `GET /deps`.
+    """
     return HealthResponse(
         status="ok",
         backend=_gen_service.default_backend,
@@ -87,12 +167,17 @@ def _probe(base_url: str) -> bool:
         return False
 
 
-@app.get("/deps", response_model=DepsResponse, tags=["service"])
+@app.get("/deps", response_model=DepsResponse, tags=["service"],
+         summary="Доступность соседей и перечень бэкендов генерации",
+         response_description="Адреса и состояние TSM/KWE, список доступных "
+                              "бэкендов и бэкенд по умолчанию")
 def deps() -> DepsResponse:
-    """Доступность связанных сервисов для гейтинга полей в UI (Ф8).
+    """Что можно предлагать пользователю в интерфейсе прямо сейчас.
 
-    tsm_ok=True при dummy-TSM ИЛИ живом TSM. KWE probe — только если задан
-    KWE_URL (KGS функционально KWE не зовёт).
+    `tsm_ok=true` при живом TSM ИЛИ включённой заглушке TSM: без него
+    итерационный режим недоступен, потому что коррекция θ ведётся по диагнозу.
+    KWE опрашивается только если задан `KWE_URL` — функционально KGS в KWE не
+    ходит, поле нужно интерфейсу для гейтинга полей с терминами.
     """
     tsm_ok = settings.tsm_dummy or _probe(settings.tsm_url)
     kwe_ok = _probe(settings.kwe_url) if settings.kwe_url else None
@@ -108,8 +193,24 @@ def deps() -> DepsResponse:
     )
 
 
-@app.get("/models", response_model=ModelsResponse, tags=["models"])
-def get_models(backend: Optional[str] = Query(None)) -> ModelsResponse:
+@app.get("/models", response_model=ModelsResponse, tags=["models"],
+         summary="Модели, доступные выбранному бэкенду",
+         response_description="Модель по умолчанию для бэкенда и перечень "
+                              "доступных моделей",
+         responses={**ERR_BAD_REQUEST_400})
+def get_models(
+    backend: Optional[str] = Query(
+        None,
+        description="Бэкенд генерации: transformers | ollama | openrouter | "
+                    "dummy. Без параметра — бэкенд по умолчанию сервиса.",
+        examples=["ollama"]),
+) -> ModelsResponse:
+    """Что можно подставить в поле `model` запросов реферирования.
+
+    Для `ollama` перечень берётся из самого сервиса Ollama (уже скачанные
+    веса), для `openrouter` — из курируемого списка (ключ API для листинга не
+    нужен, для генерации — нужен).
+    """
     try:
         b = _gen_service.resolve_backend(backend)
         models = _gen_service.list(b)
@@ -121,17 +222,42 @@ def get_models(backend: Optional[str] = Query(None)) -> ModelsResponse:
     )
 
 
-@app.get("/registries", response_model=RegistriesResponse, tags=["registries"])
+@app.get("/registries", response_model=RegistriesResponse, tags=["registries"],
+         summary="Справочники инструкций (ι) и форматов подачи терминов (f)",
+         response_description="Идентификаторы инструкций и форматов — "
+                              "допустимые значения полей θ")
 def get_registries() -> RegistriesResponse:
-    """Реестры инструкций (6) и форматов (6) — для выбора ι/f в UI/портале."""
+    """Допустимые значения `theta.instruction` и `theta.fmt`.
+
+    Инструкция задаёт стиль требования к реферату (нейтральный, сжимающий,
+    детализирующий, терминологический, парафразирующий…), формат — способ
+    подачи ключевых терминов в промпт (список, глоссарий, дословный,
+    взвешенный, инструкция, без терминов). Этими двумя осями и оперирует
+    корректирующая политика цикла.
+    """
     return RegistriesResponse(
         instructions=list(INSTRUCTION_IDS),
         formats=list(FORMAT_IDS),
     )
 
 
-@app.post("/load_model", response_model=LoadModelResponse, tags=["models"])
+@app.post("/load_model", response_model=LoadModelResponse, tags=["models"],
+          summary="Предзагрузить модель в память бэкенда",
+          response_description="Модель загружена и готова к генерации; "
+                               "возвращены её идентификатор и бэкенд",
+          responses={**ERR_BAD_REQUEST_400,
+                     502: {"model": ErrorResponse,
+                           "description": "Не удалось загрузить веса: нет "
+                                          "модели у провайдера, не хватило "
+                                          "памяти, недоступен бэкенд"}})
 def load_model(req: LoadModelRequest) -> LoadModelResponse:
+    """Необязательный «прогрев»: снимает задержку первой генерации.
+
+    Модели грузятся лениво при первом запросе реферирования, поэтому вызывать
+    этот метод не обязательно. Для бэкенда `ollama` загрузка может включать
+    скачивание весов — операция длится минуты (таймаут задаёт
+    `KGS_OLLAMA_PULL_TIMEOUT_S`, по умолчанию 1800 с).
+    """
     try:
         gen = _gen_service.load(req.model, req.backend)
     except ValueError as exc:  # неизвестный backend
@@ -200,13 +326,30 @@ def _require_profile_for_ru(lang: str, profile_id) -> None:
         raise HTTPException(422, "profile_id обязателен для lang=ru (диагностика TSM)")
 
 
-@app.post("/summarize", response_model=SummarizeResponse, tags=["summarize"])
+@app.post("/summarize", response_model=SummarizeResponse, tags=["summarize"],
+          summary="Однопроходное реферирование (одна генерация)",
+          response_description="Реферат и его диагноз: класс c1…c7, метрика Q "
+                               "и z-отклонения (пусты при lang=en); "
+                               "`abstract_id` — если реферат записан в БД",
+          responses={**ERR_CONTRACT_422, **ERR_UPSTREAM_502})
 def summarize(req: SummarizeRequest) -> SummarizeResponse:
-    """Однопроходное реферирование (эквивалент одной итерации, бриф §6).
+    """Одна генерация и один диагноз — без коррекции и без цикла.
 
-    ``lang=en`` — реферат на английском, однопроходно и БЕЗ диагноза TSM
-    (класс/Q/z пусты); ключевые слова в EN-режиме не используются (KWE — только
-    русский)."""
+    Эквивалент первой итерации `/iterate`. Подходит, когда нужен просто
+    реферат с оценкой качества, а итерационная правка избыточна (или модель
+    слишком дорогая, чтобы звать её несколько раз).
+
+    **Термины.** Список `keywords` передаёт вызывающая сторона; пустой список
+    означает генерацию без терминов. KGS их не извлекает.
+
+    **Язык.** При `lang=en` реферат порождается на английском однопроходно и
+    БЕЗ диагноза TSM (метрика калибрована под русский): поля класса, Q и z
+    возвращаются пустыми, `profile_id` не нужен, термины не используются.
+
+    **Запись в БД.** При переданном `publication_id` реферат сохраняется в
+    `abstracts` с типом `machine`, а его метрики пишет TSM; в ответе приходит
+    `abstract_id`. Без него ничего не сохраняется.
+    """
     _require_profile_for_ru(req.lang, req.profile_id)
     run = ResolvedRun(
         original_text=req.original_text,
@@ -239,12 +382,36 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
     )
 
 
-@app.post("/iterate", response_model=IterateResponse, tags=["iterate"])
+@app.post("/iterate", response_model=IterateResponse, tags=["iterate"],
+          summary="Итерационное реферирование с коррекцией по диагнозу",
+          response_description="Лучший реферат r*, его Q*, причина останова, "
+                               "полная траектория итераций (класс, Q, z, θ, "
+                               "время, текст) и разрешённая конфигурация",
+          responses={**ERR_CONTRACT_422, **ERR_UPSTREAM_502})
 def iterate(req: IterateRequest) -> IterateResponse:
-    """Итерационное реферирование: цикл, best-so-far, полная траектория (бриф §6).
+    """Основной сценарий: цикл «генерация → диагноз → коррекция θ».
 
-    ``lang=en`` сводится к однопроходной генерации без диагноза (итерации без
-    сигнала TSM не имеют смысла)."""
+    На каждой итерации TSM возвращает класс и Q, политика `π` правит параметры
+    `θ`, и генерация повторяется. Останов — попадание в целевую зону `c1`,
+    исчерпание `t_max` либо отсутствие улучшения. Возвращается **лучший**
+    реферат за все итерации, а не последний.
+
+    **Режимы E1–E5** — пресеты поверх трёх независимых флагов
+    (`use_keywords`, `use_feedback`, `revise`). Пресет задаётся полем `mode`,
+    любой флаг, переданный явно, его перекрывает; фактически применённая
+    комбинация возвращается в поле `resolved`.
+
+    **Траектория.** Поле `trajectory` содержит полную историю: по каждой
+    итерации — класс, Q, z, применённое θ, время и текст реферата. Копия
+    выгружается JSON-файлом, путь — в `trajectory_file`.
+
+    **Язык.** При `lang=en` цикл сводится к одному проходу без диагноза:
+    итерации без сигнала TSM смысла не имеют.
+
+    **Длительность.** Вызов синхронный и содержит до `t_max` полных генераций
+    языковой моделью — для крупных моделей это минуты. Таймаут клиента должен
+    быть соответствующим.
+    """
     _require_profile_for_ru(req.lang, req.profile_id)
     run = resolve_run_config(req, settings)
     generator = _gen_service.ensure(req.model, req.backend)

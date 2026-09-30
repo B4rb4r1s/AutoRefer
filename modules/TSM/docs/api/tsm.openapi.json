@@ -2,20 +2,36 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TSM — диагностическая оценка качества рефератов",
-    "description": "Владелец контракта /diagnose. Считает базовые метрики (ROUGE-L, BERTScore, сжатие) конвенцией профиля, нормализует по калибровочному профилю, классифицирует (c1…c7) и считает метрику Q. BERTScore требует torch (сервер/GPU).",
-    "version": "0.4.0-phase4"
+    "summary": "Метрика Q, классы c1…c7 и калибровка — единственный владелец математики оценки в AutoRefer",
+    "description": "**Назначение.** Сервис принимает два текста (оригинал научной статьи и его реферат) и возвращает диагноз: вектор отклонений `z = (z_lex, z_sem, z_comp)`, диагностический класс `c1…c7` и интегральную метрику качества `Q ∈ (0, 1]`.\n\n**Как устроен расчёт.** Сначала считаются три базовые метрики по конвенции профиля (ROUGE-L precision по леммам, BERTScore-F1, коэффициент сжатия). Затем они нормализуются по калибровочному профилю в z-отклонения, приоритетное правило `κ(z)` даёт класс, а асимметричные ядра штрафа сводят z к `Q`. Вся математика — в одном модуле `q_kernel.py`; API и дашборд зовут только его.\n\n**Что нужно знать интегратору.**\n- Любой диагноз требует `profile_id` — идентификатор калибровочного профиля (`GET /profiles`).\n- `POST /diagnose` пишет базовые метрики в БД **только** если переданы оба идентификатора `publication_id` и `abstract_id`; иначе расчёт идёт в памяти и ничего не сохраняется.\n- Семантическая метрика (BERTScore) требует torch и нейросетевого энкодера: на CPU вызов занимает секунды, калибровка по корпусу — часы. Канонический энкодер — `ai-forever/ruRoberta-large`.\n- Сервис русскоязычный: метрика калибрована под русские тексты.\n\n**Ошибки.** Любой отказ возвращает JSON вида `{\"detail\": \"…\"}`. Коды: `404` — нет профиля, `422` — профиль не откалиброван или нарушен контракт полей, `400` — некорректная выборка или нет доступа к БД.",
+    "version": "0.5.3"
   },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Текущий хост (так открыт этот Swagger)"
+    },
+    {
+      "url": "http://tsm:8020",
+      "description": "Имя сервиса внутри сети docker compose"
+    },
+    {
+      "url": "http://localhost:8020",
+      "description": "Локальный запуск"
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
         "tags": [
           "service"
         ],
-        "summary": "Health",
+        "summary": "Живость сервиса и число загруженных профилей",
+        "description": "Дешёвая проба без обращения к моделям и БД.\n\n`profiles_count` = 0 означает, что каталог профилей пуст — диагноз в таком\nсостоянии невозможен, сначала нужна калибровка (`POST /calibrate`).\n`db: unset` — метрики никуда не пишутся, расчёт идёт только в памяти.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Сервис готов принимать запросы; показано, сколько профилей видно и задан ли DB_DSN",
             "content": {
               "application/json": {
                 "schema": {
@@ -32,11 +48,12 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Get Profiles",
+        "summary": "Перечень калибровочных профилей",
+        "description": "Список того, что можно подставить в `profile_id` любого диагноза.\n\nЭнкодер в карточке важен для сопоставимости: профили, снятые разными\nэнкодерами, несравнимы между собой, и при загрузке это проверяется.",
         "operationId": "get_profiles_profiles_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Краткие карточки профилей: идентификатор, метка, дата, энкодер и размер корпуса",
             "content": {
               "application/json": {
                 "schema": {
@@ -57,7 +74,8 @@
         "tags": [
           "profiles"
         ],
-        "summary": "Get Profile",
+        "summary": "Полный калибровочный профиль",
+        "description": "Всё содержимое профиля — для воспроизводимости расчёта на стороне клиента.\n\nМетрическая конвенция (вид ROUGE, единицы сжатия, флаг лемматизации, имя\nэнкодера) — обязательная часть профиля: именно она фиксирует, какими\nизмерениями получены μ/σ, и проверяется при загрузке.",
         "operationId": "get_profile_profiles__profile_id__get",
         "parameters": [
           {
@@ -72,10 +90,20 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Профиль целиком: μ/σ по трём осям, гиперпараметры h/β/α, пороги q_thr и границы ν, метрическая конвенция и метаданные калибровки",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Профиль с таким `profile_id` не найден в хранилище",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -97,7 +125,8 @@
         "tags": [
           "diagnose"
         ],
-        "summary": "Diagnose",
+        "summary": "Диагноз пары «оригинал — реферат» по двум текстам",
+        "description": "Основной контракт сервиса: два текста + профиль → диагноз.\n\nСервис сам считает три базовые метрики (ROUGE-L precision, BERTScore-F1,\nсжатие), нормализует их профилем и классифицирует. Клиенту не нужно ничего\nзнать про ROUGE и BERTScore — он присылает тексты и получает класс и Q.\n\n**Целевая длина.** Необязательное `target_words` задаёт, к какой длине\nреферат стремился: ось сжатия считается относительно неё, а не «стиля\nавторов» корпуса. Без него берётся корпусное среднее из профиля.\n\n**Запись в БД.** `publication_id` и `abstract_id` передаются **только\nвместе**: тогда базовые метрики пишутся в `similarity_metrics`. Передать\nровно один из них — ошибка 422. Без них расчёт идёт в памяти и в ответе\nвозвращается поле `metrics`.",
         "operationId": "diagnose_diagnose_post",
         "requestBody": {
           "content": {
@@ -111,7 +140,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Диагноз: z по трём осям, класс c1…c7, метрика Q, покомпонентные вклады и сырые метрики",
             "content": {
               "application/json": {
                 "schema": {
@@ -120,12 +149,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "404": {
+            "description": "Профиль с таким `profile_id` не найден в хранилище",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Профиль не откалиброван (нет μ/σ по осям), либо нарушено ограничение на состав полей запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -138,7 +177,8 @@
         "tags": [
           "diagnose"
         ],
-        "summary": "Diagnose From Metrics",
+        "summary": "Диагноз по уже посчитанным базовым метрикам",
+        "description": "Быстрый путь: тексты не передаются, BERTScore не считается.\n\nНужен, когда базовые метрики уже посчитаны и сохранены (пересчёт классов\nпри другом α, повторный анализ, массовая переоценка корпуса). Значения\n`s_lex`, `s_sem`, `s_comp` должны быть получены той же метрической\nконвенцией, что записана в профиле, иначе нормализация бессмысленна.",
         "operationId": "diagnose_from_metrics_diagnose_from_metrics_post",
         "requestBody": {
           "content": {
@@ -152,7 +192,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Диагноз без поля `metrics`: z, класс, Q и покомпонентные вклады",
             "content": {
               "application/json": {
                 "schema": {
@@ -161,12 +201,22 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "404": {
+            "description": "Профиль с таким `profile_id` не найден в хранилище",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Профиль не откалиброван (нет μ/σ по осям), либо нарушено ограничение на состав полей запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -194,7 +244,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Согласие экспертов (W Кендалла), ранговая корреляция и попарная точность порядка метрик против консенсуса, бутстрэп-ДИ и примечания",
             "content": {
               "application/json": {
                 "schema": {
@@ -205,12 +255,32 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "404": {
+            "description": "Профиль с таким `profile_id` не найден в хранилище",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Профиль не откалиброван (нет μ/σ по осям), либо нарушено ограничение на состав полей запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные входные данные: нет DB_DSN для чтения сохранённых метрик либо пустая выборка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -238,7 +308,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Три таблицы § 4.3.4: согласие экспертов (α Криппендорфа, ICC), согласованность метрик (ρ Спирмена с бутстрэп-ДИ, поправка Бенджамини–Хохберга, тест Уильямса) и «класс × названный недостаток»",
             "content": {
               "application/json": {
                 "schema": {
@@ -249,12 +319,32 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "404": {
+            "description": "Профиль с таким `profile_id` не найден в хранилище",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Профиль не откалиброван (нет μ/σ по осям), либо нарушено ограничение на состав полей запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные входные данные: нет DB_DSN для чтения сохранённых метрик либо пустая выборка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -267,7 +357,8 @@
         "tags": [
           "calibrate"
         ],
-        "summary": "Calibrate Endpoint",
+        "summary": "Построить калибровочный профиль по корпусу",
+        "description": "Снимает эталонное распределение по парам «оригинал — авторский реферат».\n\nИз БД берутся публикации по фильтру `source`/`tag`, для каждой считаются\nтри базовые метрики против авторского реферата, отбрасываются выбросы по\nправилу 3σ, оцениваются μ/σ (k-fold при `kfold ≥ 2`) и решаются пороги ν\nиз перцентиля α. Результат сохраняется файлом в каталог профилей и сразу\nдоступен в `GET /profiles`.\n\n**Долгая операция.** Выполняется синхронно и по корпусу в сотни документов\nзанимает минуты на GPU и часы на CPU — поднимайте таймаут клиента\n(в портале это `PORTAL_TSM_TIMEOUT_S`, по умолчанию 7200 с).",
         "operationId": "calibrate_endpoint_calibrate_post",
         "requestBody": {
           "content": {
@@ -281,11 +372,21 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Идентификатор нового профиля, размер корпуса после отбраковки выбросов, метод оценки и p-значения проверки нормальности по осям",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CalibrateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректные входные данные: нет DB_DSN для чтения сохранённых метрик либо пустая выборка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -574,6 +675,24 @@
         ],
         "title": "DiagnoseResponse",
         "description": "Выход диагностики. Поле `class` сериализуется через алиас."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "Человекочитаемая причина отказа (русский язык)",
+            "examples": [
+              "Профиль 'calib-480-v15-rRl' не найден"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "description": "Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1066,5 +1185,27 @@
         "description": "z-отклонения относительно калибровочного профиля."
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "service",
+      "description": "Живость сервиса. Дешёвый вызов без обращения к моделям — годится как liveness-проба оркестратора."
+    },
+    {
+      "name": "diagnose",
+      "description": "Диагноз пары «оригинал — реферат»: z-отклонения, класс c1…c7 и метрика Q. Основной контракт, которым пользуется KGS на каждой итерации."
+    },
+    {
+      "name": "profiles",
+      "description": "Калибровочные профили — μ/σ по трём осям, гиперпараметры и метрическая конвенция. Профиль обязателен для любого диагноза: без него z-отклонения не определены."
+    },
+    {
+      "name": "calibrate",
+      "description": "Построение профиля по парам «оригинал — авторский реферат» из корпуса. Долгая операция (BERTScore по корпусу), выполняется синхронно."
+    },
+    {
+      "name": "validation",
+      "description": "Статистика экспертной валидации метрики (§ 4.3.4): согласие экспертов и согласованность метрики с их суждением. Данные присылает Portal, TSM только считает."
+    }
+  ]
 }

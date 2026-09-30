@@ -1,10 +1,25 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "KWE — Keyword Extraction API",
-    "description": "Извлечение ключевых терминов из русскоязычных научных текстов.\n\nОсновной метод (`dep_tree`, по умолчанию) — **рекурсивный обход дерева\nсинтаксических зависимостей** (Stanza) с многофакторным ранжированием\nкандидатов по четырём признакам: TF-IDF, C-value, TextRank, позиционный.\nПостобработка: дедупликация по леммам и опциональное семантическое слияние\nблизких терминов (fastText или русскоязычный BERT — см. `embedding_backend`).\n\nДополнительно доступны базовые методы извлечения (линии сравнения Главы 4):\nTF-IDF, RAKE, YAKE, TextRank, SpaCy, KeyBERT, ruTermExtract — выбор\nпараметром `method`, перечень и параметры — `GET /methods`. Формат\nрезультата един для всех методов.\n",
+    "title": "KWE — извлечение ключевых терминов",
+    "summary": "Ключевые термины русскоязычных научных текстов обходом дерева синтаксических зависимостей",
+    "description": "**Назначение.** Сервис принимает русскоязычный научный текст и возвращает\nранжированный список ключевых терминов.\n\n**Основной метод** (`dep_tree`, по умолчанию) — рекурсивный обход дерева\nсинтаксических зависимостей (Stanza) с многофакторным ранжированием\nкандидатов по четырём признакам: TF-IDF, C-value, TextRank, позиционный.\nПостобработка: дедупликация по леммам и опциональное семантическое слияние\nблизких терминов (fastText или русскоязычный BERT — см. `embedding_backend`).\nТермины приводятся к согласованному именительному падежу.\n\n**Базовые методы** (линии сравнения): TF-IDF, RAKE, YAKE, TextRank, SpaCy,\nKeyBERT, ruTermExtract — выбор параметром `method`, перечень и параметры —\n`GET /methods`. **Формат результата един для всех методов.**\n\n### Что нужно знать интегратору\n\n- **Холодный старт.** Первый вызов `/extract` инициализирует Stanza и\n  корпусную статистику — это около двух минут, в течение которых запрос\n  висит. Ставьте таймаут клиента от 600 с. `GET /health` при этом отвечает\n  сразу, поле `models_loaded` показывает готовность пайплайна.\n- **Сервис русскоязычный.** Морфология и синтаксис — русские модели.\n- **Поля результата.** `surface_form` — термин как в тексте,\n  `normalized_surface_form` — он же в согласованном именительном падеже (это\n  то, что обычно нужно), `canonical_lemma_form` — список лемм,\n  `score` — оценка, `origin` — какие стратегии породили кандидата.\n- **Синхронные и фоновые операции.** `/extract`, `/bulk`, `/evaluation`\n  отвечают сразу. `/batch`, `/ablation`, `/origin-analysis` возвращают\n  `202` и `task_id`: результат забирается опросом `GET …/{task_id}`.\n  **Статусы задач живут в памяти процесса** и не переживают его перезапуск.\n- **Операции с БД** (`/batch`, `/evaluation`, `/ablation`,\n  `/origin-analysis`) читают и пишут общую базу проекта.\n\n**Ошибки.** Любой отказ возвращает JSON вида `{\"detail\": \"…\"}`. Коды:\n`400` — метод недоступен (не установлена зависимость), `404` — неизвестный\nметод или задача, `409` — задача уже завершена, `422` — некорректные\nпараметры, `500` — сбой извлечения или БД, `503` — сервис ещё\nинициализируется.\n",
     "version": "0.3.0"
   },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Текущий хост (так открыт этот Swagger)"
+    },
+    {
+      "url": "http://kwe:8008",
+      "description": "Имя сервиса внутри сети docker compose"
+    },
+    {
+      "url": "http://localhost:8008",
+      "description": "Локальный запуск"
+    }
+  ],
   "paths": {
     "/info": {
       "get": {
@@ -12,10 +27,11 @@
           "service"
         ],
         "summary": "Информация о сервисе",
+        "description": "Имя и версия сервиса. Корень `/` занят веб-интерфейсом, поэтому версия отдаётся здесь.",
         "operationId": "info_info_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Имя сервиса, его версия и статус процесса",
             "content": {
               "application/json": {
                 "schema": {
@@ -33,11 +49,11 @@
           "service"
         ],
         "summary": "Готовность сервиса",
-        "description": "Проверка живости; `models_loaded` — инициализирован ли пайплайн извлечения (модели загружаются на старте).",
+        "description": "Проверка живости; `models_loaded` — инициализирован ли пайплайн извлечения (модели загружаются на старте). Отвечает мгновенно, даже пока модели ещё грузятся, — годится как liveness-проба.",
         "operationId": "health_check_health_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Процесс жив; `models_loaded` показывает, готов ли основной метод принимать запросы",
             "content": {
               "application/json": {
                 "schema": {
@@ -55,7 +71,7 @@
           "extraction"
         ],
         "summary": "Извлечь ключевые термины из текста",
-        "description": "Метод выбирается полем `method` (по умолчанию `dep_tree` — обход дерева зависимостей; перечень — `GET /methods`). Параметры метода — `params`; для dep_tree это переопределения ExtractionConfig (`top_k`, `dep_max_depth`, `semantic_merge_threshold`…).",
+        "description": "Метод выбирается полем `method` (по умолчанию `dep_tree` — обход дерева зависимостей; перечень — `GET /methods`). Параметры метода — `params`; для dep_tree это переопределения ExtractionConfig (`top_k`, `dep_max_depth`, `semantic_merge_threshold`…). Первый вызов после старта инициализирует модели и занимает около двух минут — держите таймаут от 600 с.",
         "operationId": "extract_keywords_extract_post",
         "requestBody": {
           "content": {
@@ -69,7 +85,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Термины, отсортированные по убыванию `score`; `processing_meta.method` фиксирует, каким методом получен результат",
             "content": {
               "application/json": {
                 "schema": {
@@ -79,19 +95,54 @@
             }
           },
           "400": {
-            "description": "Метод недоступен (нет зависимости)"
+            "description": "Метод недоступен: не установлена его зависимость (причина — в `GET /methods`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "Неизвестный метод"
+            "description": "Неизвестный метод извлечения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
-            "description": "Некорректные params/config_overrides"
+            "description": "Некорректные параметры запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "500": {
-            "description": "Ошибка извлечения"
+            "description": "Внутренняя ошибка: сбой извлечения или недоступная БД",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Сервис ещё инициализируется"
+            "description": "Сервис ещё инициализируется (грузятся модели) — повторите запрос позже",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -102,11 +153,11 @@
           "extraction"
         ],
         "summary": "Перечень методов извлечения",
-        "description": "Все зарегистрированные методы с доступностью в текущем окружении и описанием параметров; недоступные методы включены с причиной (`unavailable_reason`).",
+        "description": "Все зарегистрированные методы с доступностью в текущем окружении и описанием параметров; недоступные методы включены с причиной (`unavailable_reason`). Это справочник допустимых значений поля `method`.",
         "operationId": "list_methods_methods_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Перечень методов с их параметрами и доступностью, плюс метод по умолчанию",
             "content": {
               "application/json": {
                 "schema": {
@@ -124,7 +175,7 @@
           "extraction"
         ],
         "summary": "Извлечь термины из списка текстов",
-        "description": "Синхронная обработка списка документов; каждый запрос может задавать свой `method`. Для пакетной обработки корпуса из БД планируется отдельный `/batch` (бриф §5).",
+        "description": "Синхронная обработка списка документов; каждый запрос может задавать свой `method`. Документы обрабатываются последовательно, поэтому время ответа растёт линейно — для корпуса из БД используйте фоновый `POST /batch`.",
         "operationId": "extract_bulk_bulk_post",
         "requestBody": {
           "content": {
@@ -142,7 +193,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Результаты в порядке входных запросов и их количество",
             "content": {
               "application/json": {
                 "schema": {
@@ -152,19 +203,54 @@
             }
           },
           "400": {
-            "description": "Метод недоступен (нет зависимости)"
+            "description": "Метод недоступен: не установлена его зависимость (причина — в `GET /methods`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "Неизвестный метод"
+            "description": "Неизвестный метод извлечения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
-            "description": "Некорректные params/config_overrides"
+            "description": "Некорректные параметры запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "500": {
-            "description": "Ошибка извлечения"
+            "description": "Внутренняя ошибка: сбой извлечения или недоступная БД",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Сервис ещё инициализируется"
+            "description": "Сервис ещё инициализируется (грузятся модели) — повторите запрос позже",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -179,7 +265,7 @@
         "operationId": "list_batches_batch_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Все известные процессу задачи с их статусами и прогрессом",
             "content": {
               "application/json": {
                 "schema": {
@@ -195,7 +281,7 @@
           "batch"
         ],
         "summary": "Запустить пакетную обработку выборки из БД",
-        "description": "Прогон методов над публикациями из общей БД (фильтры `source`/`tag`, целевой корпус — source='480') с записью терминов в `publication_keywords` по методам. Выполняется в фоне; статус — `GET /batch/{task_id}`. Метод dep_tree требует инициализированного сервиса.",
+        "description": "Прогон методов над публикациями из общей БД (фильтры `source`/`tag`, целевой корпус — source='480') с записью терминов в `publication_keywords` по методам. Выполняется в фоне; статус — `GET /batch/{task_id}`. Метод dep_tree требует инициализированного сервиса. Публикации с уже извлечёнными терминами этого метода пропускаются (`overwrite: true` — перезаписать).",
         "operationId": "start_batch_batch_post",
         "requestBody": {
           "content": {
@@ -209,7 +295,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Задача принята: идентификатор для опроса статуса и её начальное состояние",
             "content": {
               "application/json": {
                 "schema": {
@@ -219,10 +305,34 @@
             }
           },
           "400": {
-            "description": "Метод недоступен (нет зависимости)"
+            "description": "Метод недоступен: не установлена его зависимость (причина — в `GET /methods`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "Неизвестный метод"
+            "description": "Неизвестный метод извлечения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Сервис ещё инициализируется (грузятся модели) — повторите запрос позже",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -243,6 +353,7 @@
           "batch"
         ],
         "summary": "Статус и прогресс задачи",
+        "description": "Опрашивайте этот метод, пока `status` не станет `done`, `failed` или `cancelled`.",
         "operationId": "batch_status_batch__task_id__get",
         "parameters": [
           {
@@ -257,7 +368,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Статус задачи и счётчики: обработано, пропущено, с ошибкой",
             "content": {
               "application/json": {
                 "schema": {
@@ -267,7 +378,14 @@
             }
           },
           "404": {
-            "description": "Задача не найдена"
+            "description": "Задача с таким `task_id` не найдена (в том числе после перезапуска сервиса — статусы хранятся в памяти)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -303,7 +421,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Состояние задачи после запроса отмены",
             "content": {
               "application/json": {
                 "schema": {
@@ -313,10 +431,24 @@
             }
           },
           "404": {
-            "description": "Задача не найдена"
+            "description": "Задача с таким `task_id` не найдена (в том числе после перезапуска сервиса — статусы хранятся в памяти)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Задача уже завершена"
+            "description": "Задача уже завершена — отменять нечего",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -337,10 +469,11 @@
           "ablation"
         ],
         "summary": "Список задач абляции",
+        "description": "Задачи текущего процесса (история не переживает рестарт сервиса).",
         "operationId": "list_ablations_ablation_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Все известные процессу задачи абляции с их статусами",
             "content": {
               "application/json": {
                 "schema": {
@@ -356,7 +489,7 @@
           "ablation"
         ],
         "summary": "Запустить абляционное исследование",
-        "description": "Прогоняет основной метод (dep_tree) с наборами оверрайдов (стратегии генерации кандидатов, нормализация формы) над подвыборкой корпуса и считает метрики против авторских КС. По умолчанию — 4 канонических конфигурации. Выполняется в фоне; статус и таблица — `GET /ablation/{task_id}`. Семантическое слияние в абляции отключено.",
+        "description": "Прогоняет основной метод (dep_tree) с наборами оверрайдов (стратегии генерации кандидатов, нормализация формы) над подвыборкой корпуса и считает метрики против авторских КС. По умолчанию — 4 канонических конфигурации. Выполняется в фоне; статус и таблица — `GET /ablation/{task_id}`. Семантическое слияние в абляции отключено. Требует БД с авторскими ключевыми словами.",
         "operationId": "start_ablation_ablation_post",
         "requestBody": {
           "content": {
@@ -370,7 +503,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Задача принята: идентификатор для опроса статуса и её начальное состояние",
             "content": {
               "application/json": {
                 "schema": {
@@ -380,10 +513,24 @@
             }
           },
           "422": {
-            "description": "Некорректные параметры"
+            "description": "Некорректные параметры запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Сервис ещё инициализируется"
+            "description": "Сервис ещё инициализируется (грузятся модели) — повторите запрос позже",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -394,6 +541,7 @@
           "ablation"
         ],
         "summary": "Статус, прогресс и таблица результатов",
+        "description": "По завершении задачи в ответе появляется таблица «конфигурация × метрика» и пути экспортированных файлов.",
         "operationId": "ablation_status_ablation__task_id__get",
         "parameters": [
           {
@@ -408,7 +556,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Статус, прогресс и — для завершённой задачи — таблица метрик по конфигурациям",
             "content": {
               "application/json": {
                 "schema": {
@@ -418,7 +566,14 @@
             }
           },
           "404": {
-            "description": "Задача не найдена"
+            "description": "Задача с таким `task_id` не найдена (в том числе после перезапуска сервиса — статусы хранятся в памяти)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -438,7 +593,8 @@
         "tags": [
           "ablation"
         ],
-        "summary": "Отменить задачу",
+        "summary": "Отменить задачу абляции",
+        "description": "Мягкая отмена: поток остановится на границе документа.",
         "operationId": "cancel_ablation_ablation__task_id__cancel_post",
         "parameters": [
           {
@@ -453,7 +609,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Состояние задачи после запроса отмены",
             "content": {
               "application/json": {
                 "schema": {
@@ -463,10 +619,24 @@
             }
           },
           "404": {
-            "description": "Задача не найдена"
+            "description": "Задача с таким `task_id` не найдена (в том числе после перезапуска сервиса — статусы хранятся в памяти)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Задача уже завершена"
+            "description": "Задача уже завершена — отменять нечего",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -487,10 +657,11 @@
           "ablation"
         ],
         "summary": "Список задач анализа вклада",
+        "description": "Задачи текущего процесса (история не переживает рестарт сервиса).",
         "operationId": "list_origin_origin_analysis_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Все известные процессу задачи анализа вклада",
             "content": {
               "application/json": {
                 "schema": {
@@ -506,7 +677,7 @@
           "ablation"
         ],
         "summary": "Вклад стратегий генерации по origin (ответ на M1)",
-        "description": "Доля совпавших авторских КС, обеспеченных эксклюзивно каждой стратегией генерации (dep / n-граммы / одиночные), не зависящая от эффекта разбавления. Два варианта: генеративный (весь пул кандидатов) и доставленный (top-k). Считается сразу по нескольким режимам совпадения. Фоновая задача; результат — `GET /origin-analysis/{task_id}`.",
+        "description": "Доля совпавших авторских КС, обеспеченных эксклюзивно каждой стратегией генерации (dep / n-граммы / одиночные), не зависящая от эффекта разбавления. Два варианта: генеративный (весь пул кандидатов) и доставленный (top-k). Считается сразу по нескольким режимам совпадения. Фоновая задача; результат — `GET /origin-analysis/{task_id}`. Требует БД с авторскими ключевыми словами.",
         "operationId": "start_origin_origin_analysis_post",
         "requestBody": {
           "content": {
@@ -520,7 +691,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Задача принята: идентификатор для опроса статуса и её начальное состояние",
             "content": {
               "application/json": {
                 "schema": {
@@ -530,10 +701,24 @@
             }
           },
           "422": {
-            "description": "Некорректные режимы"
+            "description": "Некорректные параметры запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Сервис ещё инициализируется"
+            "description": "Сервис ещё инициализируется (грузятся модели) — повторите запрос позже",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -544,6 +729,7 @@
           "ablation"
         ],
         "summary": "Статус и таблица вклада",
+        "description": "По завершении задачи в ответе появляется декомпозиция вклада стратегий: эксклюзивный вклад дерева, n-грамм, одиночных существительных и совместные совпадения — в генеративном и доставленном вариантах.",
         "operationId": "origin_status_origin_analysis__task_id__get",
         "parameters": [
           {
@@ -558,7 +744,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Статус, прогресс и — для завершённой задачи — таблица вклада стратегий по режимам совпадения",
             "content": {
               "application/json": {
                 "schema": {
@@ -568,7 +754,14 @@
             }
           },
           "404": {
-            "description": "Задача не найдена"
+            "description": "Задача с таким `task_id` не найдена (в том числе после перезапуска сервиса — статусы хранятся в памяти)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -588,7 +781,8 @@
         "tags": [
           "ablation"
         ],
-        "summary": "Отменить задачу",
+        "summary": "Отменить задачу анализа вклада",
+        "description": "Мягкая отмена: поток остановится на границе документа.",
         "operationId": "cancel_origin_origin_analysis__task_id__cancel_post",
         "parameters": [
           {
@@ -603,7 +797,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Состояние задачи после запроса отмены",
             "content": {
               "application/json": {
                 "schema": {
@@ -613,10 +807,24 @@
             }
           },
           "404": {
-            "description": "Задача не найдена"
+            "description": "Задача с таким `task_id` не найдена (в том числе после перезапуска сервиса — статусы хранятся в памяти)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Задача уже завершена"
+            "description": "Задача уже завершена — отменять нечего",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -637,7 +845,7 @@
           "evaluation"
         ],
         "summary": "Оценка методов против авторских ключевых слов",
-        "description": "Сравнение извлечённых терминов (готовит `/batch`) с авторскими КС из БД на выборке корпуса: F1@k, MAP, Coverage; режимы совпадения exact/lemma/partial. Синхронно; для больших выборок используйте `limit`. Таблица «метод × метрика» дополнительно экспортируется в CSV/Markdown/LaTeX.",
+        "description": "Сравнение извлечённых терминов (готовит `/batch`) с авторскими КС из БД на выборке корпуса: F1@k, MAP, Coverage; режимы совпадения exact/lemma/partial. Синхронно; для больших выборок используйте `limit`. Таблица «метод × метрика» дополнительно экспортируется в CSV/Markdown/LaTeX. Документы без авторских ключевых слов в оценке не участвуют; база документов одинакова для всех методов, поэтому колонки таблицы сравнимы между собой.",
         "operationId": "run_evaluation_evaluation_post",
         "requestBody": {
           "content": {
@@ -651,7 +859,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Сводная таблица «метод × метрика» (P@k, R@k, F1@k, MAP, Coverage) и пути экспортированных файлов",
             "content": {
               "application/json": {
                 "schema": {
@@ -661,10 +869,24 @@
             }
           },
           "422": {
-            "description": "Некорректные параметры (режим/форматы)"
+            "description": "Некорректные параметры запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "500": {
-            "description": "Ошибка (например, БД недоступна)"
+            "description": "Внутренняя ошибка: сбой извлечения или недоступная БД",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -675,15 +897,25 @@
           "service"
         ],
         "summary": "Текущая конфигурация извлечения",
-        "description": "Полный `ExtractionConfig`; имена полей — допустимые ключи `config_overrides` в `/extract` и `/bulk`.",
+        "description": "Полный `ExtractionConfig`; имена полей — допустимые ключи `params`/`config_overrides` в `/extract` и `/bulk`. Показывает значения, действующие в этом экземпляре сервиса.",
         "operationId": "get_config_config_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Действующая конфигурация основного метода со всеми значениями по умолчанию",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExtractionConfig"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Сервис ещё инициализируется (грузятся модели) — повторите запрос позже",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1445,6 +1677,24 @@
         ],
         "title": "BulkResponse",
         "description": "Результат пакетного извлечения по списку текстов."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "Человекочитаемая причина отказа (русский язык)",
+            "examples": [
+              "Неизвестный метод 'rake2'; доступные: ['dep_tree', 'yake']"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "description": "Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."
       },
       "EvaluationRequest": {
         "properties": {
@@ -2746,5 +2996,27 @@
         "description": "Веса признаков ранжирования.\n\nКАНОН (Ф2.2): четыре признака — TF-IDF, C-value, TextRank, позиционный.\n`pos_pattern` и `length_penalty` НЕ входят в канонический 4-признаковый\nконфиг и по умолчанию ОБНУЛЕНЫ (опциональные, off): pos_pattern фактически\nне вычисляется (даёт константу), а length_penalty искажал ранжирование в\nпользу коротких фраз. Оставлены полями (а не удалены), чтобы не ломать\nrule_based.py и дать возможность включить их экспериментально."
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "service",
+      "description": "Живость, версия и действующая конфигурация извлечения."
+    },
+    {
+      "name": "extraction",
+      "description": "Синхронное извлечение терминов из текста или списка текстов и перечень доступных методов. Основной контракт сервиса."
+    },
+    {
+      "name": "batch",
+      "description": "Фоновая обработка выборки корпуса из БД с записью терминов в `publication_keywords`. Готовит данные для оценки методов."
+    },
+    {
+      "name": "evaluation",
+      "description": "Сравнение извлечённых терминов с авторскими ключевыми словами: F1@k, MAP, Coverage в трёх режимах совпадения."
+    },
+    {
+      "name": "ablation",
+      "description": "Исследовательские прогоны: вклад компонентов основного метода (абляция) и вклад стратегий генерации кандидатов по полю `origin`. Фоновые задачи."
+    }
+  ]
 }

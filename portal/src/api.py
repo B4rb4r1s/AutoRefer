@@ -46,7 +46,8 @@ from .questionnaire import (ORIGINAL_MODES, apply_answers,
                             render_ranking_markdown)
 from .ingest import batch_dir, read_item_text
 from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
-                      ExperimentDetail, ExperimentRequest, ExpertRatingRequest,
+                      ErrorResponse, ExperimentDetail, ExperimentRequest,
+                      ExpertRatingRequest,
                       ExpertStudyDetail, ExpertStudyInfo, ExpertStudyRequest,
                       HealthResponse, IngestCommitRequest, IngestDetail,
                       IngestScanRequest, LoadModelRequest, PublicationDetail,
@@ -103,15 +104,124 @@ async def lifespan(app: FastAPI):
     yield
 
 
+TAGS_METADATA = [
+    {"name": "health",
+     "description": "Живость портала и индикаторы доступности соседей. "
+                    "Начните интеграцию отсюда: `GET /api/services` "
+                    "показывает, какие операции сейчас вообще исполнимы."},
+    {"name": "corpus",
+     "description": "Чтение корпуса публикаций: перечень для выбора "
+                    "подвыборки, по которой запускаются прогоны."},
+    {"name": "runs",
+     "description": "Одиночный сквозной прогон над одним документом: "
+                    "запуск, опрос состояния, мягкая отмена. Главная "
+                    "операция для внешней интеграции."},
+    {"name": "experiments",
+     "description": "Одна конфигурация над выборкой документов: пакетный "
+                    "прогон с элементами по документам и выгрузкой в CSV."},
+    {"name": "studies",
+     "description": "Факторный перебор: декартово произведение осей "
+                    "конфигурации × выборка. Идемпотентно возобновляется, "
+                    "ведёт провенанс и сводные таблицы."},
+    {"name": "calibration",
+     "description": "Запуск калибровки профиля TSM. Портал сам не калибрует "
+                    "— он вызывает TSM и ведёт состояние задачи."},
+    {"name": "data",
+     "description": "Обслуживание данных: счётчики по таблицам, выгрузка и "
+                    "удаление прогонов, карточка публикации. Удаление "
+                    "ограничено на уровне SQL — исследовательский корпус и "
+                    "авторские рефераты недостижимы."},
+    {"name": "ingest",
+     "description": "Пополнение корпуса из PDF: разбор → предпросмотр с "
+                    "правкой → фиксация с дедупликацией по хэшу содержимого."},
+    {"name": "expert",
+     "description": "Экспертная валидация метрики: отбор слепой выборки, "
+                    "сбор оценок и ранжирований, анкеты в Markdown, "
+                    "статистика согласия (считает TSM) и экспорт таблиц."},
+    {"name": "reference",
+     "description": "Прокси к справочникам соседей: методы KWE, модели и "
+                    "реестры KGS, профили TSM. Нужны, чтобы собрать "
+                    "корректную конфигурацию прогона."},
+]
+
+# Портал переводит отказ соседа в 502, а проблемы БД — в 503 (обработчики
+# исключений ниже). Объявляем их глобально: они возможны почти на любом
+# маршруте, и интегратору важно видеть их в схеме.
+COMMON_RESPONSES = {
+    502: {"model": ErrorResponse,
+          "description": "Сосед недоступен или ответил ошибкой (KWE, KGS "
+                         "или TSM). Портал не подменяет их ответы — причина "
+                         "в `detail`."},
+    503: {"model": ErrorResponse,
+          "description": "База данных недоступна либо не задан `DB_DSN` "
+                         "(строгий режим: портал не уходит в удалённую БД "
+                         "самостоятельно)."},
+}
+ERR_404 = {404: {"model": ErrorResponse,
+                 "description": "Объект с таким идентификатором не найден"}}
+ERR_400 = {400: {"model": ErrorResponse,
+                 "description": "Пустая или противоречивая выборка/параметры"}}
+ERR_409 = {409: {"model": ErrorResponse,
+                 "description": "Операция неприменима к текущему состоянию "
+                                "объекта (например, прогон уже завершён)"}}
+ERR_422 = {422: {"model": ErrorResponse,
+                 "description": "Запрос не проходит валидацию контракта"}}
+
 app = FastAPI(
-    title="AutoRefer Portal",
+    title="AutoRefer Portal — оркестратор автоматического реферирования",
+    summary="Единая точка входа: текст статьи → ключевые термины → реферат → "
+            "диагностическая оценка качества",
     description=(
-        "Оркестратор и главное приложение AutoRefer: сквозной сценарий "
-        "текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; "
-        "эксперименты над выборкой корпуса; управление калибровкой TSM. "
-        "Portal не считает метрики и не грузит модели."
+        "**Назначение.** Portal связывает три вычислительных сервиса в один "
+        "сценарий и ведёт состояние работ в базе данных. Внешней системе "
+        "достаточно этого API: обращаться к KWE, KGS и TSM напрямую не нужно.\n\n"
+        "**Сквозной сценарий.** `текст → KWE (ключевые термины) → KGS "
+        "(реферат; внутри сам зовёт TSM за диагнозом) → запись в БД`. "
+        "Результат — реферат, диагностический класс `c1…c7`, метрика "
+        "качества `Q ∈ (0, 1]` и вектор отклонений `z`.\n\n"
+        "### Модель работы: всё длительное — фоновое\n\n"
+        "Генерация реферата языковой моделью занимает от секунд до минут, "
+        "поэтому запускающие операции **не ждут результата**:\n\n"
+        "1. `POST /api/runs` (или `/api/experiments`, `/api/studies`, "
+        "`/api/calibrations`) отвечает `202 Accepted` и возвращает `run_id`;\n"
+        "2. клиент опрашивает `GET /api/runs/{run_id}` до статуса `done`, "
+        "`error` или `cancelled`; в поле `progress` виден текущий шаг;\n"
+        "3. итог (реферат, класс, Q, z, тайминги, траектория итераций) "
+        "лежит в поле `result`.\n\n"
+        "Рекомендуемый интервал опроса — 2–5 секунд. Состояние хранится в "
+        "таблице `portal_runs`, поэтому переживает перезапуск процесса: "
+        "повисшие задачи помечаются статусом `interrupted`.\n\n"
+        "### Что нужно знать интегратору\n\n"
+        "- **Проверьте готовность до запуска.** `GET /api/services` "
+        "возвращает состояние KWE, KGS, TSM и БД. Портал гейтит операции по "
+        "доступности: без KGS или TSM прогон запускать бессмысленно.\n"
+        "- **Конфигурация прогона** (`RunConfig`) собирается из справочников: "
+        "методы извлечения — `GET /api/kwe/methods`, модели и бэкенды — "
+        "`GET /api/kgs/models` и `GET /api/kgs/deps`, калибровочные профили — "
+        "`GET /api/profiles`.\n"
+        "- **`profile_id` обязателен для `lang=ru`** — без калибровочного "
+        "профиля диагностическая оценка не определена. Для `lang=en` "
+        "генерация идёт однопроходно и без диагноза.\n"
+        "- **Портал не считает метрики и не грузит модели.** Вся математика "
+        "оценки — в TSM, все веса — в KGS. Portal оркеструет и хранит.\n"
+        "- **Строгий режим БД.** Без `DB_DSN` портал поднимается, но все "
+        "операции с данными отвечают `503`. Это норма, а не сбой.\n\n"
+        "### Ошибки\n\n"
+        "Любой отказ возвращает JSON вида `{\"detail\": \"…\"}`. Коды: "
+        "`400` — пустая выборка или противоречивые параметры, `404` — объект "
+        "не найден, `409` — операция неприменима к состоянию объекта, "
+        "`422` — запрос не прошёл валидацию, `502` — недоступен сосед "
+        "(KWE/KGS/TSM), `503` — недоступна БД.\n\n"
+        "**Аутентификации в API нет.** Контур закрывается снаружи — "
+        "реверс-прокси, сетевые политики или VPN. Подробнее — в `API.md`."
     ),
     version=VERSION,
+    openapi_tags=TAGS_METADATA,
+    servers=[
+        {"url": "/", "description": "Текущий хост (так открыт этот Swagger)"},
+        {"url": "http://portal:8080", "description": "Имя сервиса внутри сети docker compose"},
+        {"url": "http://localhost:8080", "description": "Локальный запуск"},
+    ],
     lifespan=lifespan,
 )
 
@@ -132,7 +242,14 @@ async def _db_error(request, exc: psycopg.Error):
 # ────────────────────────────────────────────────────────────────────────
 
 @app.get("/health", response_model=HealthResponse, tags=["health"],
-         summary="Живость портала (быстрая, без опроса соседей)")
+         summary="Живость портала (быстрая, без опроса соседей)",
+         description="Дешёвая проба самого процесса: соседи не опрашиваются, "
+                     "БД не дёргается. Годится как liveness-проба. Поле `db` "
+                     "показывает лишь то, задан ли `DB_DSN`, — не факт "
+                     "соединения; для реального состояния возьмите "
+                     "`GET /api/services`.",
+         response_description="Портал жив; возвращены его версия и признак "
+                              "того, настроена ли БД")
 def health() -> HealthResponse:
     return HealthResponse(
         status="ok", version=VERSION,
@@ -140,7 +257,15 @@ def health() -> HealthResponse:
 
 
 @app.get("/api/services", response_model=ServicesResponse, tags=["health"],
-         summary="Индикаторы доступности KWE/KGS/TSM и БД")
+         summary="Индикаторы доступности KWE/KGS/TSM и БД",
+         description="Опрашивает `/health` каждого соседа и проверяет "
+                     "соединение с БД. **Вызывайте перед запуском прогона:** "
+                     "портал гейтит операции по этим индикаторам, и запуск "
+                     "при недоступном KGS или TSM обречён. Статус `dummy` "
+                     "означает клиент-заглушку (проверка интерфейса без "
+                     "реальных сервисов).",
+         response_description="По каждому соседу — статус, адрес, задержка "
+                              "ответа и пояснение; отдельно состояние БД")
 def services() -> ServicesResponse:
     return ServicesResponse(**check_services(settings))
 
@@ -166,7 +291,14 @@ def metrics() -> Response:
 # ────────────────────────────────────────────────────────────────────────
 
 @app.get("/api/publications", response_model=PublicationList, tags=["corpus"],
-         summary="Лёгкий список публикаций для выбора подвыборки")
+         summary="Лёгкий список публикаций для выбора подвыборки",
+         description="Постраничный перечень корпуса без полных текстов — "
+                     "чтобы собрать `selection` для эксперимента или "
+                     "исследования. Полный текст одной публикации отдаёт "
+                     "`GET /api/data/publications/{id}`.",
+         response_description="Общее число публикаций под фильтром и "
+                              "запрошенная страница карточек",
+         responses={**COMMON_RESPONSES})
 def publications(
     source: Optional[str] = Query(
         default=None,
@@ -191,7 +323,17 @@ def publications(
 # ────────────────────────────────────────────────────────────────────────
 
 @app.get("/api/runs", response_model=RunList, tags=["runs"],
-         summary="История прогонов из БД")
+         summary="История прогонов из БД",
+         description="Все виды работ лежат в одной таблице и различаются "
+                     "полем `kind`: `single` (одиночный прогон), "
+                     "`experiment` и его `experiment_item` по документам, "
+                     "`study` (факторный перебор), `calibration`, `ingest` и "
+                     "`ingest_item`. Элементы связаны с родителем через "
+                     "`parent_id` — фильтруйте по нему, чтобы получить "
+                     "состав эксперимента или исследования.",
+         response_description="Общее число прогонов под фильтром и "
+                              "запрошенная страница",
+         responses={**COMMON_RESPONSES})
 def list_runs(
     kind: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
@@ -207,7 +349,21 @@ def list_runs(
 
 
 @app.get("/api/runs/{run_id}", response_model=RunInfo, tags=["runs"],
-         summary="Состояние и результат прогона")
+         summary="Состояние и результат прогона",
+         description="**Метод опроса для всех фоновых операций.** Вызывайте "
+                     "его каждые 2–5 секунд, пока `status` не станет `done`, "
+                     "`error` или `cancelled`.\n\n"
+                     "Жизненный цикл: `pending` → `running` → "
+                     "`done` | `error` | `cancelled`; отдельный статус "
+                     "`interrupted` означает, что задача не пережила "
+                     "перезапуск процесса (для исследований есть "
+                     "возобновление).\n\n"
+                     "Пока задача идёт, текущий шаг виден в `progress`; по "
+                     "завершении итог лежит в `result` — реферат, класс, Q, "
+                     "z, тайминги и траектория итераций.",
+         response_description="Полная карточка прогона: вид, статус, "
+                              "конфигурация, прогресс, результат и тайминги",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def get_run(run_id: int) -> RunInfo:
     with _db() as db:
         row = db.get_run(run_id)
@@ -218,13 +374,34 @@ def get_run(run_id: int) -> RunInfo:
 
 @app.post("/api/runs", response_model=RunAccepted, status_code=202,
           tags=["runs"],
-          summary="Одиночный прогон сквозного сценария (в фоне)")
+          summary="Одиночный прогон сквозного сценария (в фоне)",
+          response_description="Прогон принят в работу: возвращён `run_id` "
+                               "для опроса `GET /api/runs/{run_id}`. "
+                               "Результата в этом ответе НЕТ.",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_422})
 def create_run(request: RunRequest,
                background_tasks: BackgroundTasks) -> RunAccepted:
-    """Принять прогон: строка в portal_runs (pending) + фоновая задача.
+    """**Главная операция интеграции**: один документ → реферат с оценкой.
 
-    Публикация проверяется до принятия — несуществующий id отклоняется
-    сразу (404), а не ошибкой в фоне. Прогресс/итог — GET /api/runs/{id}.
+    Метод асинхронный: он лишь создаёт запись в `portal_runs` со статусом
+    `pending`, ставит фоновую задачу и сразу отвечает `202` с `run_id`.
+    Реферат забирается опросом `GET /api/runs/{run_id}`.
+
+    **Что подать на вход.** Либо `text` (тогда портал заведёт новую
+    публикацию с `source='portal'`), либо `publication_id` уже имеющейся в
+    корпусе. Публикация проверяется до принятия — несуществующий id
+    отклоняется сразу `404`, а не ошибкой в фоне.
+
+    **Конфигурация** (`config`) задаёт режим: три бинарных флага
+    (`use_keywords`, `use_feedback`, `revise`), модель и бэкенд, стартовые
+    параметры генерации `theta0`, предел итераций `t_max`, источник терминов
+    и `profile_id` калибровочного профиля TSM. Для `lang=ru` профиль
+    обязателен; при `lang=en` генерация однопроходная и без диагноза.
+
+    **Что произойдёт дальше.** Портал очистит текст, вызовет KWE за
+    терминами (если `use_keywords`), передаст их в KGS, тот в цикле сходит в
+    TSM за диагнозом и вернёт лучший реферат; результат ляжет в БД и в поле
+    `result` прогона.
     """
     with _db() as db:
         if (request.publication_id is not None
@@ -243,7 +420,15 @@ def create_run(request: RunRequest,
 
 @app.post("/api/runs/{run_id}/cancel", response_model=RunAccepted,
           tags=["runs"],
-          summary="Мягкая отмена прогона (на границе шага/документа)")
+          summary="Мягкая отмена прогона (на границе шага/документа)",
+          description="Отмена **мягкая**: статус выставляется сразу, но "
+                      "текущий HTTP-вызов к соседу не прерывается — задача "
+                      "остановится на ближайшей границе шага (а для "
+                      "пакетных работ — на границе документа). Уже "
+                      "записанные результаты остаются в БД.",
+          response_description="Отмена принята; прогон перейдёт в статус "
+                               "`cancelled` на ближайшей границе шага",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_409})
 def cancel_run(run_id: int) -> RunAccepted:
     with _db() as db:
         row = db.get_run(run_id)
@@ -263,14 +448,23 @@ def cancel_run(run_id: int) -> RunAccepted:
 
 @app.post("/api/experiments", response_model=RunAccepted, status_code=202,
           tags=["experiments"],
-          summary="Пакетный запуск конфигурации над выборкой (в фоне)")
+          summary="Пакетный запуск конфигурации над выборкой (в фоне)",
+          response_description="Эксперимент принят: возвращён `run_id` для "
+                               "опроса `GET /api/experiments/{run_id}`",
+          responses={**COMMON_RESPONSES, **ERR_400, **ERR_422})
 def create_experiment(request: ExperimentRequest,
                       background_tasks: BackgroundTasks) -> RunAccepted:
-    """Применить одну конфигурацию (§4) к подвыборке корпуса (§8) в фоне.
+    """Одна конфигурация, много документов: массовое реферирование.
 
-    Выборка резолвится сразу (400 за пустую), список документов передаётся в
-    фоновую задачу. Строка эксперимента хранит и конфигурацию, и выборку
-    (провенанс §9); прогресс/итог — GET /api/experiments/{id}.
+    Отличие от `POST /api/runs` — не один документ, а подвыборка корпуса,
+    заданная фильтром `source`/`tag`/`limit` либо явным списком `ids`.
+    Документы обрабатываются последовательно, каждый становится отдельным
+    прогоном `experiment_item` с `parent_id` эксперимента.
+
+    Выборка резолвится сразу: пустая отклоняется `400`, а не падает в фоне.
+    Строка эксперимента хранит и конфигурацию, и состав выборки — прогон
+    впоследствии воспроизводим. Прогресс и элементы — в
+    `GET /api/experiments/{id}`, сводная таблица — в `…/export.csv`.
     """
     with _db() as db:
         pub_ids = resolve_selection(db, request.selection)
@@ -288,7 +482,14 @@ def create_experiment(request: ExperimentRequest,
 
 
 @app.get("/api/experiments/{experiment_id}", response_model=ExperimentDetail,
-         tags=["experiments"], summary="Эксперимент и его элементы по документам")
+         tags=["experiments"], summary="Эксперимент и его элементы по документам",
+         description="Карточка эксперимента вместе со всеми прогонами по "
+                     "документам. Опрашивайте, пока статус эксперимента не "
+                     "станет терминальным; по элементам видно, на каком "
+                     "документе работа сейчас.",
+         response_description="Эксперимент и список его элементов "
+                              "(по одному на документ выборки)",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def get_experiment(experiment_id: int) -> ExperimentDetail:
     with _db() as db:
         row = db.get_run(experiment_id)
@@ -303,7 +504,16 @@ def get_experiment(experiment_id: int) -> ExperimentDetail:
 
 
 @app.get("/api/experiments/{experiment_id}/export.csv", tags=["experiments"],
-         summary="Выгрузка результатов эксперимента в CSV (§8)")
+         summary="Выгрузка результатов эксперимента в CSV (§8)",
+         description="Строка = документ, колонки = конфигурация и результат "
+                     "(класс, Q, z, число итераций, причина останова, "
+                     "тайминги). Файл отдаётся как вложение.",
+         response_description="CSV-файл с результатами по всем документам "
+                              "эксперимента",
+         response_class=Response,
+         responses={200: {"content": {"text/csv": {}},
+                          "description": "CSV-файл во вложении"},
+                    **COMMON_RESPONSES, **ERR_404})
 def export_experiment(experiment_id: int) -> Response:
     with _db() as db:
         row = db.get_run(experiment_id)
@@ -323,13 +533,26 @@ def export_experiment(experiment_id: int) -> Response:
 
 @app.post("/api/studies", response_model=RunAccepted, status_code=202,
           tags=["studies"],
-          summary="Факторный перебор конфигураций над выборкой (§9)")
+          summary="Факторный перебор конфигураций над выборкой (§9)",
+          response_description="Исследование принято: возвращён `run_id` для "
+                               "опроса `GET /api/studies/{run_id}`",
+          responses={**COMMON_RESPONSES, **ERR_400, **ERR_422})
 def create_study(request: StudyRequest,
                  background_tasks: BackgroundTasks) -> RunAccepted:
-    """Запустить исследование: декартово произведение осей × выборка, в фоне.
+    """Много конфигураций × много документов: сравнение вариантов.
 
-    Строка исследования хранит дизайн, выборку и снимок доступности сервисов
-    (провенанс §9). Пустая выборка или пустая сетка отклоняются (400).
+    Дизайн задаётся осями (модели, режимы, методы извлечения, профили,
+    контекстное окно…); их декартово произведение даёт сетку конфигураций,
+    каждая исполняется как отдельный эксперимент над одной и той же
+    выборкой. Иерархия прогонов: `study` → `experiment` → `experiment_item`.
+
+    Размер сетки можно узнать заранее: `POST /api/studies/preview` (БД не
+    нужна). Пустая выборка или пустая сетка отклоняются `400`.
+
+    Исследование самодостаточно для воспроизведения: строка хранит дизайн,
+    точные идентификаторы документов, версию портала и снимок доступности
+    сервисов на момент запуска. Прерванный перебор возобновляется
+    идемпотентно — `POST /api/studies/{id}/resume`.
     """
     factors = request.design.factors()
     try:
@@ -358,7 +581,10 @@ def create_study(request: StudyRequest,
 
 
 @app.post("/api/studies/preview", tags=["studies"],
-          summary="Реальный размер сетки конфигураций (после дедупликации осей)")
+          summary="Реальный размер сетки конфигураций (после дедупликации осей)",
+          response_description="Число уникальных конфигураций, которые даст "
+                               "этот дизайн (`grid_size`)",
+          responses={**ERR_422})
 def preview_study(request: StudyRequest) -> dict:
     """Сколько УНИКАЛЬНЫХ конфигураций даст дизайн — для превью в UI.
 
@@ -374,7 +600,14 @@ def preview_study(request: StudyRequest) -> dict:
 
 
 @app.get("/api/studies/{study_id}", response_model=StudyDetail, tags=["studies"],
-         summary="Исследование, его конфигурации и сводка модель×режим")
+         summary="Исследование, его конфигурации и сводка модель×режим",
+         description="Карточка исследования вместе со списком экспериментов "
+                     "(по одному на конфигурацию сетки). Сводка считается "
+                     "на лету, пока перебор идёт, и фиксируется в `result` "
+                     "по завершении — прогресс виден в реальном времени.",
+         response_description="Исследование со сводкой и список его "
+                              "экспериментов-конфигураций",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def get_study(study_id: int) -> StudyDetail:
     with _db() as db:
         row = db.get_run(study_id)
@@ -392,7 +625,16 @@ def get_study(study_id: int) -> StudyDetail:
 
 
 @app.get("/api/studies/{study_id}/export.csv", tags=["studies"],
-         summary="Сводная таблица модель×режим в CSV (§9)")
+         summary="Сводная таблица модель×режим в CSV (§9)",
+         description="Агрегаты по конфигурациям: средняя Q, доля попаданий в "
+                     "целевой класс c1, отклонения по осям, число итераций. "
+                     "Детализация по документам лежит в `items.csv` каталога "
+                     "исследования на диске.",
+         response_description="CSV-файл со сводкой по конфигурациям",
+         response_class=Response,
+         responses={200: {"content": {"text/csv": {}},
+                          "description": "CSV-файл во вложении"},
+                    **COMMON_RESPONSES, **ERR_404})
 def export_study(study_id: int) -> Response:
     with _db() as db:
         row = db.get_run(study_id)
@@ -407,12 +649,26 @@ def export_study(study_id: int) -> Response:
 
 
 @app.get("/api/studies/{study_id}/provenance.json", tags=["studies"],
-         summary="Провенанс исследования: что, чем, над чем и что вышло (§9)")
+         summary="Провенанс исследования: что, чем, над чем и что вышло (§9)",
+         response_description="JSON-файл с полной записью прогона: дизайн, "
+                              "выборка, версии, статусы, тайминги и карта "
+                              "выходных файлов",
+         response_class=Response,
+         responses={200: {"content": {"application/json": {}},
+                          "description": "JSON-файл во вложении"},
+                    **COMMON_RESPONSES, **ERR_404})
 def export_study_provenance(study_id: int) -> Response:
     """Скачать полную запись исследования одним JSON.
 
-    Тот же файл кладётся в `results/study_<id>/provenance.json`; эндпоинт нужен,
-    когда до файловой системы портала (в контейнере) доступа нет.
+    Содержит **что** запускали (дизайн осей, база конфигурации, размер
+    сетки), **чем** (версия портала, снимок доступности сервисов), **над
+    чем** (выборка и точные идентификаторы документов — фильтр со временем
+    даст другой набор, поэтому фиксируются сами id), **что вышло** (статусы,
+    тайминги, агрегаты) и **где какой файл**.
+
+    Тот же файл кладётся в `results/study_<id>/provenance.json`; эндпоинт
+    нужен, когда до файловой системы портала доступа нет. Доступен и для
+    сбойного исследования — там он нужнее всего.
     """
     with _db() as db:
         row = db.get_run(study_id)
@@ -428,7 +684,10 @@ def export_study_provenance(study_id: int) -> Response:
 
 
 @app.post("/api/studies/{study_id}/tables", tags=["studies"],
-          summary="Перезаписать сводные таблицы исследования на диск (§8)")
+          summary="Перезаписать сводные таблицы исследования на диск (§8)",
+          response_description="Карта записанных файлов: имя таблицы → путь "
+                               "в каталоге исследования",
+          responses={**COMMON_RESPONSES, **ERR_404})
 def write_study_tables_now(study_id: int) -> dict:
     """Регенерировать таблицы в results/ из БД.
 
@@ -446,11 +705,19 @@ def write_study_tables_now(study_id: int) -> dict:
 
 @app.post("/api/studies/{study_id}/resume", response_model=RunAccepted,
           status_code=202, tags=["studies"],
-          summary="Возобновить исследование (пропустить уже посчитанное, §9)")
+          summary="Возобновить исследование (пропустить уже посчитанное, §9)",
+          response_description="Возобновление принято: тот же `run_id`, "
+                               "перебор продолжится с недоделанных ячеек",
+          responses={**COMMON_RESPONSES, **ERR_400, **ERR_404})
 def resume_study(study_id: int,
                  background_tasks: BackgroundTasks) -> RunAccepted:
-    """Перезапустить перебор по сохранённому дизайну: завершённые конфигурации
-    и документы пропускаются (идемпотентность), недоделанные — продолжаются."""
+    """Продолжить прерванный перебор, ничего не пересчитывая заново.
+
+    Дизайн и выборка берутся из сохранённого провенанса, поэтому набор
+    документов гарантированно тот же. Завершённые конфигурации и документы
+    пропускаются (идемпотентность по ячейке сетки), недоделанные —
+    досчитываются. Безопасно вызывать повторно.
+    """
     with _db() as db:
         row = db.get_run(study_id)
         if row is None or row["kind"] != "study":
@@ -473,15 +740,24 @@ def _selection_from(provenance: dict):
 
 @app.post("/api/calibrations", response_model=RunAccepted, status_code=202,
           tags=["calibration"],
-          summary="Запуск калибровки профиля через TSM /calibrate (в фоне)")
+          summary="Запуск калибровки профиля через TSM /calibrate (в фоне)",
+          response_description="Калибровка принята: возвращён `run_id` для "
+                               "опроса `GET /api/runs/{run_id}`",
+          responses={**COMMON_RESPONSES, **ERR_422})
 def create_calibration(request: CalibrationRequest,
                        background_tasks: BackgroundTasks) -> RunAccepted:
-    """Запустить калибровку профиля TSM (бриф §6).
+    """Построить калибровочный профиль — эталон, без которого нет оценки.
 
-    Параметры передаются в TSM ``/calibrate`` как есть (владелец контракта —
-    TSM: source/tag выборки пар ОТ–АР + гиперпараметры). Вызов долгий, идёт
-    в фоне; статус/итог — GET /api/runs/{id}; готовый профиль появится в
-    /api/profiles.
+    Профиль снимает распределение базовых метрик по парам «оригинал —
+    авторский реферат» из корпуса; именно относительно него считаются
+    z-отклонения, классы и Q. Пока в системе нет ни одного профиля,
+    диагностические прогоны запускать нельзя.
+
+    Портал сам не калибрует: параметры передаются в TSM `/calibrate` как есть
+    (владелец контракта — TSM). Вызов очень долгий — по корпусу в сотни
+    документов это минуты на GPU и часы на CPU, — поэтому исполняется в
+    фоне. Статус и итог — `GET /api/runs/{id}`; готовый профиль появится в
+    `GET /api/profiles`.
     """
     params = request.model_dump()
     with _db() as db:
@@ -499,14 +775,29 @@ def create_calibration(request: CalibrationRequest,
 # ────────────────────────────────────────────────────────────────────────
 
 @app.get("/api/data/overview", response_model=DataOverview, tags=["data"],
-         summary="Счётчики по таблицам общей БД")
+         summary="Счётчики по таблицам общей БД",
+         description="Сводка по наполнению базы: публикации по источникам, "
+                     "термины по методам, рефераты по типам, метрики и "
+                     "прогоны по видам и статусам. Дешёвый способ понять, "
+                     "что вообще есть в системе.",
+         response_description="Счётчики по каждой таблице и её разрезам",
+         responses={**COMMON_RESPONSES})
 def data_overview() -> DataOverview:
     with _db() as db:
         return DataOverview(**db.overview())
 
 
 @app.post("/api/data/runs/export.csv", tags=["data"],
-          summary="Выгрузка выделенных прогонов в CSV")
+          summary="Выгрузка выделенных прогонов в CSV",
+          description="Произвольный набор прогонов по списку идентификаторов "
+                      "— в отличие от выгрузки эксперимента, ограниченной "
+                      "одним родителем. Метод POST, потому что список id "
+                      "может быть длинным.",
+          response_description="CSV-файл с выбранными прогонами",
+          response_class=Response,
+          responses={200: {"content": {"text/csv": {}},
+                           "description": "CSV-файл во вложении"},
+                     **COMMON_RESPONSES, **ERR_404})
 def export_runs(request: RunsSelection) -> Response:
     with _db() as db:
         rows = db.list_runs_by_ids(request.run_ids)
@@ -518,13 +809,21 @@ def export_runs(request: RunsSelection) -> Response:
 
 
 @app.post("/api/data/runs/delete", response_model=DeletePreview, tags=["data"],
-          summary="Удалить выделенные прогоны (по умолчанию — предпросмотр)")
+          summary="Удалить выделенные прогоны (по умолчанию — предпросмотр)",
+          response_description="Сколько объектов затронет операция (при "
+                               "`dry_run=true`) или сколько удалено",
+          responses={**COMMON_RESPONSES, **ERR_404})
 def delete_runs(request: RunsDeleteRequest) -> DeletePreview:
-    """Удаление прогонов; потомки (study→experiment→item) уходят каскадом.
+    """Уборка истории. **По умолчанию ничего не удаляет.**
 
-    По умолчанию ``dry_run=true`` — только подсчёт: оператор должен увидеть,
-    что выбор одного исследования тянет за собой сотни элементов. Машинные
-    рефераты и метрики удаляются лишь при ``with_results=true``.
+    `dry_run=true` (значение по умолчанию) — только подсчёт: выбор одного
+    исследования тянет за собой сотни элементов, и это надо увидеть заранее.
+    Для фактического удаления передайте `dry_run=false`.
+
+    Потомки уходят каскадом: `study` → `experiment` → `experiment_item`.
+    Машинные рефераты и их метрики удаляются лишь при `with_results=true`;
+    авторские рефераты и записи корпуса недостижимы для удаления — это
+    ограничение зашито в SQL, а не в проверку на уровне API.
     """
     with _db() as db:
         tree = db.collect_run_tree(request.run_ids)
@@ -561,13 +860,18 @@ def delete_runs(request: RunsDeleteRequest) -> DeletePreview:
 
 @app.post("/api/data/publications/delete", response_model=DeletePreview,
           tags=["data"],
-          summary="Удалить публикации портала (корпус защищён)")
+          summary="Удалить публикации портала (корпус защищён)",
+          response_description="Сколько публикаций затронет операция и "
+                               "сколько защищено от удаления (`protected`)",
+          responses={**COMMON_RESPONSES})
 def delete_publications(request: PublicationsDeleteRequest) -> DeletePreview:
-    """Удаление только тех публикаций, которые создал портал (source='portal').
+    """Удаление только тех публикаций, которые создал портал (`source='portal'`).
 
-    Записи корпуса пропускаются и возвращаются счётчиком ``protected`` —
-    ограничение в SQL, обойти его через API невозможно. Термины, рефераты и
-    метрики удаляемых публикаций уходят каскадом.
+    Записи исследовательского корпуса пропускаются и возвращаются счётчиком
+    `protected` — ограничение зашито в SQL, обойти его через API невозможно.
+    Термины, рефераты и метрики удаляемых публикаций уходят каскадом.
+    Как и для прогонов, по умолчанию действует режим предпросмотра
+    `dry_run=true`.
     """
     with _db() as db:
         preview = db.count_portal_publications(request.publication_ids)
@@ -582,7 +886,11 @@ def delete_publications(request: PublicationsDeleteRequest) -> DeletePreview:
 
 @app.get("/api/data/publications/{publication_id}",
          response_model=PublicationDetail, tags=["data"],
-         summary="Карточка документа: тексты, термины, рефераты, метрики")
+         summary="Карточка документа: тексты, термины, рефераты, метрики",
+         response_description="Полная карточка публикации с усечёнными "
+                              "списками; полные количества — в полях "
+                              "`*_total`",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def publication_detail(
     publication_id: int,
     abstracts_limit: int = Query(
@@ -652,13 +960,30 @@ def _safe_name(name: Optional[str]) -> str:
 
 @app.post("/api/data/ingest/preview/upload", response_model=RunAccepted,
           status_code=202, tags=["ingest"],
-          summary="Предпросмотр загрузки: разобрать присланные PDF (в БД не пишет)")
+          summary="Предпросмотр загрузки: разобрать присланные PDF (в БД не пишет)",
+          response_description="Партия принята: возвращён `run_id` для опроса "
+                               "`GET /api/data/ingest/{run_id}`",
+          responses={**COMMON_RESPONSES, **ERR_422,
+                     413: {"model": ErrorResponse,
+                           "description": "Превышен лимит на число файлов "
+                                          "или размер каждого из них"}})
 async def ingest_preview_upload(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(..., description="PDF-файлы"),
     with_tables: bool = Form(True),
 ) -> RunAccepted:
-    """Принять PDF, сохранить в стейджинг и разобрать в фоне (предпросмотр)."""
+    """**Шаг 1 из 2** пополнения корпуса: разбор PDF без записи в БД.
+
+    Файлы (multipart) сохраняются в стейджинг и разбираются в фоне: из
+    каждого PDF извлекается текстовый слой, таблицы сохраняются инлайн-
+    разметкой Markdown (`with_tables`), отрезаются список литературы и
+    колонтитулы. Сканы без текстового слоя отбраковываются по длине текста
+    (OCR не выполняется).
+
+    **В корпус ничего не пишется.** Результат разбора — манифест, который
+    можно просмотреть и поправить, после чего зафиксировать шагом 2
+    (`POST /api/data/ingest/{run_id}/commit`).
+    """
     pdfs = [f for f in files if (f.filename or "").lower().endswith(".pdf")]
     if not pdfs:
         raise HTTPException(status_code=422, detail="Нужны PDF-файлы (.pdf)")
@@ -702,10 +1027,22 @@ async def ingest_preview_upload(
 
 @app.post("/api/data/ingest/preview/scan", response_model=RunAccepted,
           status_code=202, tags=["ingest"],
-          summary="Предпросмотр загрузки: разобрать PDF из каталога на сервере")
+          summary="Предпросмотр загрузки: разобрать PDF из каталога на сервере",
+          response_description="Партия принята: возвращён `run_id` для опроса "
+                               "`GET /api/data/ingest/{run_id}`",
+          responses={**COMMON_RESPONSES, **ERR_400, **ERR_404,
+                     403: {"model": ErrorResponse,
+                           "description": "Режим каталога выключен: не задан "
+                                          "`PORTAL_INGEST_ALLOWED_ROOT`"}})
 def ingest_preview_scan(request: IngestScanRequest,
                         background_tasks: BackgroundTasks) -> RunAccepted:
-    """Разобрать PDF из каталога на сервере (в пределах разрешённого корня)."""
+    """То же, что загрузка файлов, но источник — каталог на сервере портала.
+
+    Удобно для массового пополнения: файлы не гоняются по HTTP. Из
+    соображений безопасности сканируется **только** поддерево разрешённого
+    корня `PORTAL_INGEST_ALLOWED_ROOT`; путь вне него отклоняется `400`, а
+    незаданный корень означает, что режим выключен целиком (`403`).
+    """
     root = settings.ingest_allowed_root
     if not root:
         raise HTTPException(
@@ -734,7 +1071,17 @@ def ingest_preview_scan(request: IngestScanRequest,
 
 
 @app.get("/api/data/ingest/{run_id}", response_model=IngestDetail,
-         tags=["ingest"], summary="Партия загрузки: манифест разбора + записанные документы")
+         tags=["ingest"],
+         summary="Партия загрузки: манифест разбора + записанные документы",
+         description="Опрашивайте после запуска предпросмотра. По завершении "
+                     "в `result.manifest` лежит список разобранных "
+                     "документов: заголовок, длина текста, признак дубля по "
+                     "`content_hash`, признак скана и число проблемных "
+                     "символов. Это то, что нужно показать оператору перед "
+                     "фиксацией.",
+         response_description="Карточка партии с манифестом разбора и "
+                              "элементами по документам",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def get_ingest(run_id: int) -> IngestDetail:
     with _db() as db:
         row = db.get_run(run_id)
@@ -748,9 +1095,18 @@ def get_ingest(run_id: int) -> IngestDetail:
 
 
 @app.get("/api/data/ingest/{run_id}/text/{idx}", tags=["ingest"],
-         summary="Полный очищенный текст документа партии (для предпросмотра/правки)")
+         summary="Полный очищенный текст документа партии (для предпросмотра/правки)",
+         response_description="Текст документа ровно в том виде, в каком он "
+                              "ляжет в `clean_text`, плюс имя файла, "
+                              "заголовок и число проблемных символов",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def ingest_item_text(run_id: int, idx: int):
-    """Текст одного разобранного документа из стейджинга — как ляжет в clean_text."""
+    """Текст одного разобранного документа из стейджинга.
+
+    Манифест партии содержит только сводку; полный текст берётся отсюда —
+    чтобы показать его оператору и дать поправить перед записью в корпус.
+    Правленый текст передаётся обратно в шаге фиксации.
+    """
     with _db() as db:
         row = db.get_run(run_id)
         if row is None or row["kind"] != "ingest":
@@ -769,10 +1125,23 @@ def ingest_item_text(run_id: int, idx: int):
 
 @app.post("/api/data/ingest/{run_id}/commit", response_model=RunAccepted,
           status_code=202, tags=["ingest"],
-          summary="Подтвердить загрузку выбранных документов в корпус")
+          summary="Подтвердить загрузку выбранных документов в корпус",
+          response_description="Фиксация принята: возвращён тот же `run_id`, "
+                               "итог записи — в его `result`",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
 def commit_ingest(run_id: int, request: IngestCommitRequest,
                   background_tasks: BackgroundTasks) -> RunAccepted:
-    """Записать выбранные документы партии в корпус (дедуп по content_hash)."""
+    """**Шаг 2 из 2**: записать отобранные документы партии в `publications`.
+
+    В `items` передаётся решение по каждому документу манифеста: брать или
+    нет (`include`), с каким заголовком и — при необходимости — с
+    исправленным текстом. Обязательное поле `source` даёт имя набору, под
+    которым документы лягут в корпус.
+
+    Дубликаты отсекаются по хэшу содержимого (`content_hash`), поэтому
+    повторная загрузка тех же PDF безопасна. Вызов до готовности
+    предпросмотра отклоняется `409`.
+    """
     source = request.source.strip()
     if not source:
         raise HTTPException(status_code=422, detail="Нужно имя набора (source)")
@@ -824,9 +1193,16 @@ def _scope_hint(study_id) -> str:
 
 
 @app.post("/api/expert-studies/preview", tags=["expert"],
-          summary="Предпросмотр объёма выборки без записи в БД")
+          summary="Предпросмотр объёма выборки без записи в БД",
+          response_description="Человекочитаемый источник выборки, размер "
+                               "доступного пула и состав будущей выборки",
+          responses={**COMMON_RESPONSES, **ERR_422})
 def preview_expert_sample(request: ExpertStudyRequest):
-    """Сколько позиций даст текущий дизайн и хватит ли материала в корпусе."""
+    """Сколько позиций даст текущий дизайн и хватит ли материала в корпусе.
+
+    Ничего не создаёт — только считает. Полезно, чтобы подобрать размеры
+    частей выборки до того, как заводить исследование и рассылать анкеты.
+    """
     if request.kind == "ranking":
         rd = request.ranking
         src = None if rd.study_id is not None else rd.source
@@ -860,12 +1236,25 @@ def preview_expert_sample(request: ExpertStudyRequest):
 
 @app.post("/api/expert-studies", response_model=ExpertStudyDetail,
           status_code=201, tags=["expert"],
-          summary="Создать исследование: отобрать выборку и завести экспертов")
+          summary="Создать исследование: отобрать выборку и завести экспертов",
+          response_description="Созданное исследование: состав выборки и "
+                               "коды заведённых экспертов",
+          responses={**COMMON_RESPONSES, **ERR_400, **ERR_422})
 def create_expert_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
-    """Отбор детерминирован seed: тот же дизайн даёт ту же выборку.
+    """Отобрать материал для слепой экспертной оценки метрики.
 
-    Каждое исследование независимо — своя случайная выборка, свои параметры и
-    своя группа экспертов (можно провести пилот, затем основной опрос).
+    Два формата (`kind`): **`rating`** — эксперт оценивает каждый реферат по
+    критериям 1–5 и отмечает недостатки; **`ranking`** — эксперт
+    упорядочивает несколько рефератов одного документа от лучшего к худшему.
+
+    Выборка формата `rating` состоит из трёх частей: случайное **ядро** (на
+    нём считаются корреляции), **добор редких классов** и **якоря**
+    (авторские и предельные машинные рефераты). Режим `full` берёт весь пул
+    целиком без сэмплирования.
+
+    Отбор детерминирован `seed`: тот же дизайн даёт ту же выборку. Каждое
+    исследование независимо — своя выборка, свои параметры и своя группа
+    экспертов, так что можно провести пилот, а затем основной опрос.
     """
     if request.kind == "ranking":
         return _create_ranking_study(request)
@@ -930,7 +1319,13 @@ def _create_ranking_study(request: ExpertStudyRequest) -> ExpertStudyDetail:
 
 
 @app.get("/api/expert-studies", tags=["expert"],
-         summary="Список экспертных исследований")
+         summary="Список экспертных исследований",
+         description="Не путать с факторными исследованиями `/api/studies` — "
+                     "у экспертных свой жизненный цикл "
+                     "(`draft` → `open` → `closed`) и своя таблица.",
+         response_description="Карточки исследований со счётчиками позиций, "
+                              "экспертов и собранных оценок",
+         responses={**COMMON_RESPONSES})
 def list_expert_studies(limit: int = Query(default=100, ge=1, le=500)):
     with _db() as db:
         rows = db.list_expert_studies(limit=limit)
@@ -938,7 +1333,12 @@ def list_expert_studies(limit: int = Query(default=100, ge=1, le=500)):
 
 
 @app.get("/api/expert-studies/{study_id}", response_model=ExpertStudyDetail,
-         tags=["expert"], summary="Исследование: дизайн, выборка, эксперты")
+         tags=["expert"], summary="Исследование: дизайн, выборка, эксперты",
+         description="Состояние сбора ответов: по каждому эксперту видно, "
+                     "сколько позиций он уже оценил из общего числа.",
+         response_description="Карточка исследования, состав выборки и "
+                              "прогресс каждого эксперта",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def get_expert_study(study_id: int) -> ExpertStudyDetail:
     with _db() as db:
         row = db.get_expert_study(study_id)
@@ -959,11 +1359,18 @@ def get_expert_study(study_id: int) -> ExpertStudyDetail:
 
 
 @app.get("/api/expert-studies/{study_id}/worklist", tags=["expert"],
-         summary="Позиции для оценивания (анонимно, в порядке эксперта)")
+         summary="Позиции для оценивания (анонимно, в порядке эксперта)",
+         response_description="Позиции в индивидуальном порядке эксперта: "
+                              "тексты и его собственные ранее сохранённые "
+                              "ответы",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def expert_worklist(study_id: int, expert: str = Query(...)):
-    """Слепое предъявление: только тексты и собственные оценки эксперта.
+    """Рабочий список одного эксперта — **слепой**.
 
-    Ни модель, ни метод извлечения, ни автоматическая оценка сюда не попадают.
+    В выдачу не попадают ни модель, ни метод извлечения, ни класс, ни
+    автоматическая оценка Q: иначе экспертное суждение перестанет быть
+    независимым, а вся валидация метрики потеряет смысл. У каждого эксперта
+    свой порядок предъявления позиций.
     """
     with _db() as db:
         study = db.get_expert_study(study_id)
@@ -1012,7 +1419,13 @@ def expert_worklist(study_id: int, expert: str = Query(...)):
 
 
 @app.post("/api/expert-studies/{study_id}/ratings", tags=["expert"],
-          summary="Сохранить оценку позиции (по мере заполнения)")
+          summary="Сохранить оценку позиции (по мере заполнения)",
+          description="Оценки сохраняются по одной, по мере заполнения — "
+                      "эксперт может прерваться и вернуться. Повторная "
+                      "отправка той же позиции перезаписывает ответ. "
+                      "Закрытое исследование правок не принимает (`409`).",
+          response_description="Оценка сохранена",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
 def save_expert_rating(study_id: int, request: ExpertRatingRequest):
     with _db() as db:
         study = db.get_expert_study(study_id)
@@ -1035,9 +1448,16 @@ def save_expert_rating(study_id: int, request: ExpertRatingRequest):
 
 
 @app.post("/api/expert-studies/{study_id}/rankings", tags=["expert"],
-          summary="Сохранить упорядочение набора (ranking)")
+          summary="Сохранить упорядочение набора (ranking)",
+          response_description="Упорядочение сохранено",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
 def save_expert_ranking(study_id: int, request: ExpertRankingRequest):
-    """Записать ранги кандидатов документа (1 — лучший; ничьи допускаются)."""
+    """Аналог сохранения оценки для формата `ranking`.
+
+    Записываются ранги кандидатов одного документа: 1 — лучший реферат,
+    ничьи допускаются. Как и оценки, сохраняются по мере заполнения и
+    перезаписываются при повторной отправке.
+    """
     with _db() as db:
         study = db.get_expert_study(study_id)
         if study is None:
@@ -1056,12 +1476,16 @@ def save_expert_ranking(study_id: int, request: ExpertRankingRequest):
 
 
 @app.get("/api/expert-studies/{study_id}/ratings", tags=["expert"],
-         summary="Все оценки с диагнозом — вход для анализа")
+         summary="Все оценки с диагнозом — вход для анализа",
+         response_description="Сырые оценки всех экспертов по всем позициям "
+                              "вместе с автоматическим диагнозом",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def get_expert_ratings(study_id: int):
     """Сырые данные для статистики (согласие экспертов, корреляции с Q).
 
     Считать коэффициенты здесь portal не будет — это математика оценки, её
-    место в TSM; отсюда данные уходят на анализ.
+    место в TSM; отсюда данные уходят на анализ. Метод полезен и сам по
+    себе, если статистику хочется посчитать своими средствами.
     """
     with _db() as db:
         if db.get_expert_study(study_id) is None:
@@ -1072,7 +1496,20 @@ def get_expert_ratings(study_id: int):
 
 
 @app.get("/api/expert-studies/{study_id}/questionnaire.md", tags=["expert"],
-         summary="Анкета эксперта в Markdown (работа без приложения)")
+         summary="Анкета эксперта в Markdown (работа без приложения)",
+         description="Выгружает рабочий список эксперта обычным "
+                     "Markdown-файлом: его можно прочитать где угодно, "
+                     "заполнить в любом редакторе и вернуть через "
+                     "`POST …/import` — ответы разберутся автоматически.\n\n"
+                     "Формат рассчитан и на человека, и на машину: оценки — "
+                     "обычная таблица, недостатки — чек-боксы `- [x]`, а "
+                     "привязка к позициям и эксперту — невидимые "
+                     "HTML-комментарии. Анкета слепая, как и веб-выдача.",
+         response_description="Markdown-файл анкеты во вложении",
+         response_class=Response,
+         responses={200: {"content": {"text/markdown": {}},
+                          "description": "Markdown-файл во вложении"},
+                    **COMMON_RESPONSES, **ERR_404})
 def expert_questionnaire(
     study_id: int,
     expert: str = Query(...),
@@ -1117,12 +1554,17 @@ def expert_questionnaire(
 
 
 @app.post("/api/expert-studies/{study_id}/import", tags=["expert"],
-          summary="Загрузить заполненную анкету (Markdown)")
+          summary="Загрузить заполненную анкету (Markdown)",
+          response_description="Сколько позиций найдено в файле и сколько "
+                               "ответов записано",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
 def import_expert_questionnaire(study_id: int, request: QuestionnaireImport):
-    """Разобрать заполненный файл и записать оценки.
+    """Разобрать заполненный файл анкеты и записать ответы.
 
-    Исследование и эксперт берутся из служебных меток файла; несовпадение с
+    Вид анкеты (оценка или ранжирование) определяется по служебной метке в
+    файле. Исследование и эксперт тоже берутся из меток: несовпадение с
     адресом запроса — ошибка, иначе ответы легко уехали бы не туда.
+    Файл без единой распознанной позиции отклоняется `422`.
     """
     # Вид анкеты определяем по метке `<!-- kind: ranking -->` в файле.
     is_ranking = "<!-- kind: ranking -->" in request.markdown
@@ -1173,7 +1615,12 @@ def import_expert_questionnaire(study_id: int, request: QuestionnaireImport):
 
 
 @app.post("/api/expert-studies/{study_id}/analysis", tags=["expert"],
-          summary="Анализ результатов: согласие экспертов и корреляции (считает TSM)")
+          summary="Анализ результатов: согласие экспертов и корреляции (считает TSM)",
+          response_description="Три таблицы § 4.3.4: согласие экспертов, "
+                               "согласованность метрик с их суждением и "
+                               "«класс × названный недостаток», плюс точки "
+                               "для диаграммы рассеяния",
+          responses={**COMMON_RESPONSES, **ERR_400, **ERR_404})
 def analyze_expert_study(
     study_id: int,
     profile_id: Optional[str] = Query(default=None,
@@ -1268,7 +1715,10 @@ def _analyze_ranking_study(db, study_id: int, profile_id: Optional[str],
 
 
 @app.post("/api/expert-studies/{study_id}/tables", tags=["expert"],
-          summary="Записать таблицы 4.x.1–4.x.3 и точки рисунка в results/")
+          summary="Записать таблицы 4.x.1–4.x.3 и точки рисунка в results/",
+          response_description="Карта записанных файлов: имя таблицы → путь "
+                               "в каталоге исследования",
+          responses={**COMMON_RESPONSES, **ERR_400, **ERR_404})
 def write_expert_tables(
     study_id: int,
     profile_id: Optional[str] = Query(default=None),
@@ -1289,7 +1739,16 @@ def write_expert_tables(
 
 
 @app.get("/api/expert-studies/{study_id}/export.csv", tags=["expert"],
-         summary="Выгрузка таблицы анализа в CSV")
+         summary="Выгрузка таблицы анализа в CSV",
+         description="Одна из четырёх таблиц анализа на выбор "
+                     "(`table`): согласованность метрик, согласие экспертов, "
+                     "разбор недостатков по классам или точки диаграммы "
+                     "рассеяния «экспертная оценка × Q».",
+         response_description="CSV-файл выбранной таблицы анализа",
+         response_class=Response,
+         responses={200: {"content": {"text/csv": {}},
+                          "description": "CSV-файл во вложении"},
+                    **COMMON_RESPONSES, **ERR_400, **ERR_404, **ERR_422})
 def export_expert_study(
     study_id: int,
     table: str = Query(default="correlations",
@@ -1312,7 +1771,10 @@ def export_expert_study(
 
 
 @app.delete("/api/expert-studies/{study_id}", tags=["expert"],
-            summary="Удалить исследование вместе с выборкой и оценками")
+            summary="Удалить исследование вместе с выборкой и оценками",
+            response_description="Исследование удалено; возвращён его "
+                                 "идентификатор",
+            responses={**COMMON_RESPONSES, **ERR_404})
 def delete_expert_study(study_id: int):
     """Каскадно удаляет позиции, экспертов и их оценки (например, пилот).
 
@@ -1326,7 +1788,12 @@ def delete_expert_study(study_id: int):
 
 
 @app.post("/api/expert-studies/{study_id}/status", tags=["expert"],
-          summary="Открыть или закрыть исследование")
+          summary="Открыть или закрыть исследование",
+          description="Жизненный цикл: `draft` → `open` (идёт сбор ответов) → "
+                      "`closed` (правки не принимаются). Закрытое "
+                      "исследование можно переоткрыть для добора ответов.",
+          response_description="Новый статус исследования",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_422})
 def set_expert_study_status(study_id: int, status: str = Query(...)):
     if status not in ("draft", "open", "closed"):
         raise HTTPException(status_code=422, detail="status: draft | open | closed")
@@ -1342,45 +1809,89 @@ def set_expert_study_status(study_id: int, status: str = Query(...)):
 # ────────────────────────────────────────────────────────────────────────
 
 @app.get("/api/kwe/methods", tags=["reference"],
-         summary="Методы извлечения KWE (прокси GET /methods)")
+         summary="Методы извлечения KWE (прокси GET /methods)",
+         description="Справочник допустимых значений `config.terms.method` "
+                     "при запуске прогона. Недоступные методы приходят в "
+                     "списке с причиной недоступности.",
+         response_description="Ответ KWE как есть: перечень методов с "
+                              "параметрами и метод по умолчанию",
+         responses={**COMMON_RESPONSES})
 def kwe_methods():
     return kwe_client.methods()
 
 
 @app.get("/api/kgs/models", tags=["reference"],
-         summary="Модели генерации KGS (прокси GET /models)")
+         summary="Модели генерации KGS (прокси GET /models)",
+         description="Справочник допустимых значений `config.model`. Список "
+                     "зависит от бэкенда: для `ollama` это скачанные веса, "
+                     "для `openrouter` — курируемый перечень облачных "
+                     "моделей.",
+         response_description="Ответ KGS как есть: модели бэкенда и модель "
+                              "по умолчанию",
+         responses={**COMMON_RESPONSES})
 def kgs_models(backend: Optional[str] = Query(default=None)):
     return kgs_client.models(backend)
 
 
 @app.get("/api/kgs/deps", tags=["reference"],
-         summary="Бэкенды генерации и доступность соседей KGS (прокси GET /deps)")
+         summary="Бэкенды генерации и доступность соседей KGS (прокси GET /deps)",
+         response_description="Ответ KGS как есть: перечень бэкендов, бэкенд "
+                              "по умолчанию и доступность TSM/KWE со стороны KGS",
+         responses={**COMMON_RESPONSES})
 def kgs_deps():
-    """Нужен UI: перечень бэкендов (transformers | ollama | openrouter | dummy)
-    для осей «бэкенд · модель» и выбора бэкенда в консоли."""
+    """Справочник допустимых значений `config.backend`.
+
+    Перечень бэкендов (`transformers` | `ollama` | `openrouter` | `dummy`)
+    нужен для осей «бэкенд · модель» факторного перебора и для выбора
+    бэкенда в консоли."""
     return kgs_client.deps()
 
 
 @app.get("/api/kgs/registries", tags=["reference"],
-         summary="Реестры инструкций ι и форматов f KGS")
+         summary="Реестры инструкций ι и форматов f KGS",
+         description="Справочник допустимых значений `config.theta0.instruction` "
+                     "и `config.theta0.fmt` — инструкция для модели и формат "
+                     "подачи ключевых терминов в промпт.",
+         response_description="Ответ KGS как есть: идентификаторы инструкций "
+                              "и форматов",
+         responses={**COMMON_RESPONSES})
 def kgs_registries():
     return kgs_client.registries()
 
 
 @app.post("/api/kgs/load_model", tags=["reference"],
-          summary="Загрузка модели в KGS (portal сам модели не грузит)")
+          summary="Загрузка модели в KGS (portal сам модели не грузит)",
+          description="Необязательный «прогрев» перед серией прогонов: "
+                      "снимает задержку первой генерации. Для бэкенда "
+                      "`ollama` может включать скачивание весов и длиться "
+                      "минуты.",
+          response_description="Ответ KGS как есть: загруженная модель и её "
+                               "бэкенд",
+          responses={**COMMON_RESPONSES})
 def kgs_load_model(request: LoadModelRequest):
     return kgs_client.load_model(request.model, request.backend)
 
 
 @app.get("/api/profiles", tags=["reference"],
-         summary="Калибровочные профили TSM (прокси GET /profiles)")
+         summary="Калибровочные профили TSM (прокси GET /profiles)",
+         description="Справочник допустимых значений `config.profile_id`. "
+                     "Профиль обязателен для прогонов с диагностикой "
+                     "(`lang=ru`); пополняется калибровкой "
+                     "`POST /api/calibrations`.",
+         response_description="Ответ TSM как есть: карточки профилей с "
+                              "энкодером и размером корпуса калибровки",
+         responses={**COMMON_RESPONSES})
 def tsm_profiles():
     return tsm_client.profiles()
 
 
 @app.get("/api/profiles/{profile_id}", tags=["reference"],
-         summary="Полный профиль TSM")
+         summary="Полный профиль TSM",
+         description="Содержимое калибровочного профиля целиком: μ/σ по "
+                     "осям, гиперпараметры, пороги и метрическая конвенция. "
+                     "Нужно, когда расчёт надо воспроизвести или объяснить.",
+         response_description="Ответ TSM как есть: профиль целиком",
+         responses={**COMMON_RESPONSES, **ERR_404})
 def tsm_profile(profile_id: str):
     return tsm_client.profile(profile_id)
 

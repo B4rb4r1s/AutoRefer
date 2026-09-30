@@ -14,6 +14,13 @@ from pydantic import BaseModel, ConfigDict, Field
 DiagClass = Literal["c1", "c2", "c3", "c4", "c5", "c6", "c7"]
 
 
+class ErrorResponse(BaseModel):
+    """Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."""
+    detail: str = Field(
+        description="Человекочитаемая причина отказа (русский язык)",
+        examples=["Профиль 'calib-480-v15-rRl' не найден"])
+
+
 class ZScores(BaseModel):
     """z-отклонения относительно калибровочного профиля."""
     lex: float

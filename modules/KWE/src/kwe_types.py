@@ -452,6 +452,13 @@ class OriginListResponse(BaseModel):
     tasks: List[OriginStatus]
 
 
+class ErrorResponse(BaseModel):
+    """Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."""
+    detail: str = Field(
+        description="Человекочитаемая причина отказа (русский язык)",
+        examples=["Неизвестный метод 'rake2'; доступные: ['dep_tree', 'yake']"])
+
+
 class ServiceInfo(BaseModel):
     """Информация о сервисе (корневой эндпоинт)."""
     service: str

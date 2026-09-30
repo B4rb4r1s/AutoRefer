@@ -535,7 +535,8 @@ Flask-просмотрщик деревьев зависимостей из `mod
 | `PORTAL_INGEST_ALLOWED_ROOT` | Разрешённый корень для режима «каталог на сервере» (§ 5). **Пусто → режим выключен**, доступна только загрузка файлов |
 
 Требования к железу, объёмам моделей и VRAM под конкретные LLM —
-[`REQUIREMENTS.md`](REQUIREMENTS.md).
+[`REQUIREMENTS.md`](REQUIREMENTS.md). Подключение к внешней системе по API,
+описание функций и эксплуатационные оговорки — [`API.md`](API.md).
 
 ---
 
@@ -597,6 +598,7 @@ AutoRefer/
 ├── docker-compose.yaml        # общий стенд всех сервисов
 ├── .env.example               # переменные окружения
 ├── REQUIREMENTS.md            # системные требования (железо, VRAM, объёмы)
+├── API.md                     # руководство по интеграции: функции и вызовы
 ├── portal/                    # оркестратор и главное приложение (:8080)
 │   ├── src/                   # api, orchestrator, experiments, study, calibration,
 │   │                          #   ingest, expert, questionnaire, clients/, db,

@@ -1,10 +1,25 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "AutoRefer Portal",
-    "description": "Оркестратор и главное приложение AutoRefer: сквозной сценарий текст → KWE (термины) → KGS (реферат; внутри зовёт TSM) → БД; эксперименты над выборкой корпуса; управление калибровкой TSM. Portal не считает метрики и не грузит модели.",
+    "title": "AutoRefer Portal — оркестратор автоматического реферирования",
+    "summary": "Единая точка входа: текст статьи → ключевые термины → реферат → диагностическая оценка качества",
+    "description": "**Назначение.** Portal связывает три вычислительных сервиса в один сценарий и ведёт состояние работ в базе данных. Внешней системе достаточно этого API: обращаться к KWE, KGS и TSM напрямую не нужно.\n\n**Сквозной сценарий.** `текст → KWE (ключевые термины) → KGS (реферат; внутри сам зовёт TSM за диагнозом) → запись в БД`. Результат — реферат, диагностический класс `c1…c7`, метрика качества `Q ∈ (0, 1]` и вектор отклонений `z`.\n\n### Модель работы: всё длительное — фоновое\n\nГенерация реферата языковой моделью занимает от секунд до минут, поэтому запускающие операции **не ждут результата**:\n\n1. `POST /api/runs` (или `/api/experiments`, `/api/studies`, `/api/calibrations`) отвечает `202 Accepted` и возвращает `run_id`;\n2. клиент опрашивает `GET /api/runs/{run_id}` до статуса `done`, `error` или `cancelled`; в поле `progress` виден текущий шаг;\n3. итог (реферат, класс, Q, z, тайминги, траектория итераций) лежит в поле `result`.\n\nРекомендуемый интервал опроса — 2–5 секунд. Состояние хранится в таблице `portal_runs`, поэтому переживает перезапуск процесса: повисшие задачи помечаются статусом `interrupted`.\n\n### Что нужно знать интегратору\n\n- **Проверьте готовность до запуска.** `GET /api/services` возвращает состояние KWE, KGS, TSM и БД. Портал гейтит операции по доступности: без KGS или TSM прогон запускать бессмысленно.\n- **Конфигурация прогона** (`RunConfig`) собирается из справочников: методы извлечения — `GET /api/kwe/methods`, модели и бэкенды — `GET /api/kgs/models` и `GET /api/kgs/deps`, калибровочные профили — `GET /api/profiles`.\n- **`profile_id` обязателен для `lang=ru`** — без калибровочного профиля диагностическая оценка не определена. Для `lang=en` генерация идёт однопроходно и без диагноза.\n- **Портал не считает метрики и не грузит модели.** Вся математика оценки — в TSM, все веса — в KGS. Portal оркеструет и хранит.\n- **Строгий режим БД.** Без `DB_DSN` портал поднимается, но все операции с данными отвечают `503`. Это норма, а не сбой.\n\n### Ошибки\n\nЛюбой отказ возвращает JSON вида `{\"detail\": \"…\"}`. Коды: `400` — пустая выборка или противоречивые параметры, `404` — объект не найден, `409` — операция неприменима к состоянию объекта, `422` — запрос не прошёл валидацию, `502` — недоступен сосед (KWE/KGS/TSM), `503` — недоступна БД.\n\n**Аутентификации в API нет.** Контур закрывается снаружи — реверс-прокси, сетевые политики или VPN. Подробнее — в `API.md`.",
     "version": "0.9.0-ingest"
   },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Текущий хост (так открыт этот Swagger)"
+    },
+    {
+      "url": "http://portal:8080",
+      "description": "Имя сервиса внутри сети docker compose"
+    },
+    {
+      "url": "http://localhost:8080",
+      "description": "Локальный запуск"
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
@@ -12,10 +27,11 @@
           "health"
         ],
         "summary": "Живость портала (быстрая, без опроса соседей)",
+        "description": "Дешёвая проба самого процесса: соседи не опрашиваются, БД не дёргается. Годится как liveness-проба. Поле `db` показывает лишь то, задан ли `DB_DSN`, — не факт соединения; для реального состояния возьмите `GET /api/services`.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Портал жив; возвращены его версия и признак того, настроена ли БД",
             "content": {
               "application/json": {
                 "schema": {
@@ -33,10 +49,11 @@
           "health"
         ],
         "summary": "Индикаторы доступности KWE/KGS/TSM и БД",
+        "description": "Опрашивает `/health` каждого соседа и проверяет соединение с БД. **Вызывайте перед запуском прогона:** портал гейтит операции по этим индикаторам, и запуск при недоступном KGS или TSM обречён. Статус `dummy` означает клиент-заглушку (проверка интерфейса без реальных сервисов).",
         "operationId": "services_api_services_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "По каждому соседу — статус, адрес, задержка ответа и пояснение; отдельно состояние БД",
             "content": {
               "application/json": {
                 "schema": {
@@ -54,6 +71,7 @@
           "corpus"
         ],
         "summary": "Лёгкий список публикаций для выбора подвыборки",
+        "description": "Постраничный перечень корпуса без полных текстов — чтобы собрать `selection` для эксперимента или исследования. Полный текст одной публикации отдаёт `GET /api/data/publications/{id}`.",
         "operationId": "publications_api_publications_get",
         "parameters": [
           {
@@ -116,11 +134,31 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Общее число публикаций под фильтром и запрошенная страница карточек",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicationList"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -144,6 +182,7 @@
           "runs"
         ],
         "summary": "История прогонов из БД",
+        "description": "Все виды работ лежат в одной таблице и различаются полем `kind`: `single` (одиночный прогон), `experiment` и его `experiment_item` по документам, `study` (факторный перебор), `calibration`, `ingest` и `ingest_item`. Элементы связаны с родителем через `parent_id` — фильтруйте по нему, чтобы получить состав эксперимента или исследования.",
         "operationId": "list_runs_api_runs_get",
         "parameters": [
           {
@@ -220,11 +259,31 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Общее число прогонов под фильтром и запрошенная страница",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunList"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -246,7 +305,7 @@
           "runs"
         ],
         "summary": "Одиночный прогон сквозного сценария (в фоне)",
-        "description": "Принять прогон: строка в portal_runs (pending) + фоновая задача.\n\nПубликация проверяется до принятия — несуществующий id отклоняется\nсразу (404), а не ошибкой в фоне. Прогресс/итог — GET /api/runs/{id}.",
+        "description": "**Главная операция интеграции**: один документ → реферат с оценкой.\n\nМетод асинхронный: он лишь создаёт запись в `portal_runs` со статусом\n`pending`, ставит фоновую задачу и сразу отвечает `202` с `run_id`.\nРеферат забирается опросом `GET /api/runs/{run_id}`.\n\n**Что подать на вход.** Либо `text` (тогда портал заведёт новую\nпубликацию с `source='portal'`), либо `publication_id` уже имеющейся в\nкорпусе. Публикация проверяется до принятия — несуществующий id\nотклоняется сразу `404`, а не ошибкой в фоне.\n\n**Конфигурация** (`config`) задаёт режим: три бинарных флага\n(`use_keywords`, `use_feedback`, `revise`), модель и бэкенд, стартовые\nпараметры генерации `theta0`, предел итераций `t_max`, источник терминов\nи `profile_id` калибровочного профиля TSM. Для `lang=ru` профиль\nобязателен; при `lang=en` генерация однопроходная и без диагноза.\n\n**Что произойдёт дальше.** Портал очистит текст, вызовет KWE за\nтерминами (если `use_keywords`), передаст их в KGS, тот в цикле сходит в\nTSM за диагнозом и вернёт лучший реферат; результат ляжет в БД и в поле\n`result` прогона.",
         "operationId": "create_run_api_runs_post",
         "requestBody": {
           "required": true,
@@ -260,7 +319,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Прогон принят в работу: возвращён `run_id` для опроса `GET /api/runs/{run_id}`. Результата в этом ответе НЕТ.",
             "content": {
               "application/json": {
                 "schema": {
@@ -269,12 +328,42 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -288,6 +377,7 @@
           "runs"
         ],
         "summary": "Состояние и результат прогона",
+        "description": "**Метод опроса для всех фоновых операций.** Вызывайте его каждые 2–5 секунд, пока `status` не станет `done`, `error` или `cancelled`.\n\nЖизненный цикл: `pending` → `running` → `done` | `error` | `cancelled`; отдельный статус `interrupted` означает, что задача не пережила перезапуск процесса (для исследований есть возобновление).\n\nПока задача идёт, текущий шаг виден в `progress`; по завершении итог лежит в `result` — реферат, класс, Q, z, тайминги и траектория итераций.",
         "operationId": "get_run_api_runs__run_id__get",
         "parameters": [
           {
@@ -302,11 +392,41 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Полная карточка прогона: вид, статус, конфигурация, прогресс, результат и тайминги",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunInfo"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -330,6 +450,7 @@
           "runs"
         ],
         "summary": "Мягкая отмена прогона (на границе шага/документа)",
+        "description": "Отмена **мягкая**: статус выставляется сразу, но текущий HTTP-вызов к соседу не прерывается — задача остановится на ближайшей границе шага (а для пакетных работ — на границе документа). Уже записанные результаты остаются в БД.",
         "operationId": "cancel_run_api_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -344,11 +465,51 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Отмена принята; прогон перейдёт в статус `cancelled` на ближайшей границе шага",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Операция неприменима к текущему состоянию объекта (например, прогон уже завершён)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -372,7 +533,7 @@
           "experiments"
         ],
         "summary": "Пакетный запуск конфигурации над выборкой (в фоне)",
-        "description": "Применить одну конфигурацию (§4) к подвыборке корпуса (§8) в фоне.\n\nВыборка резолвится сразу (400 за пустую), список документов передаётся в\nфоновую задачу. Строка эксперимента хранит и конфигурацию, и выборку\n(провенанс §9); прогресс/итог — GET /api/experiments/{id}.",
+        "description": "Одна конфигурация, много документов: массовое реферирование.\n\nОтличие от `POST /api/runs` — не один документ, а подвыборка корпуса,\nзаданная фильтром `source`/`tag`/`limit` либо явным списком `ids`.\nДокументы обрабатываются последовательно, каждый становится отдельным\nпрогоном `experiment_item` с `parent_id` эксперимента.\n\nВыборка резолвится сразу: пустая отклоняется `400`, а не падает в фоне.\nСтрока эксперимента хранит и конфигурацию, и состав выборки — прогон\nвпоследствии воспроизводим. Прогресс и элементы — в\n`GET /api/experiments/{id}`, сводная таблица — в `…/export.csv`.",
         "operationId": "create_experiment_api_experiments_post",
         "requestBody": {
           "content": {
@@ -386,7 +547,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Эксперимент принят: возвращён `run_id` для опроса `GET /api/experiments/{run_id}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -395,12 +556,42 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -414,6 +605,7 @@
           "experiments"
         ],
         "summary": "Эксперимент и его элементы по документам",
+        "description": "Карточка эксперимента вместе со всеми прогонами по документам. Опрашивайте, пока статус эксперимента не станет терминальным; по элементам видно, на каком документе работа сейчас.",
         "operationId": "get_experiment_api_experiments__experiment_id__get",
         "parameters": [
           {
@@ -428,11 +620,41 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Эксперимент и список его элементов (по одному на документ выборки)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExperimentDetail"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -456,6 +678,7 @@
           "experiments"
         ],
         "summary": "Выгрузка результатов эксперимента в CSV (§8)",
+        "description": "Строка = документ, колонки = конфигурация и результат (класс, Q, z, число итераций, причина останова, тайминги). Файл отдаётся как вложение.",
         "operationId": "export_experiment_api_experiments__experiment_id__export_csv_get",
         "parameters": [
           {
@@ -470,10 +693,38 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "CSV-файл во вложении",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -496,7 +747,7 @@
           "studies"
         ],
         "summary": "Факторный перебор конфигураций над выборкой (§9)",
-        "description": "Запустить исследование: декартово произведение осей × выборка, в фоне.\n\nСтрока исследования хранит дизайн, выборку и снимок доступности сервисов\n(провенанс §9). Пустая выборка или пустая сетка отклоняются (400).",
+        "description": "Много конфигураций × много документов: сравнение вариантов.\n\nДизайн задаётся осями (модели, режимы, методы извлечения, профили,\nконтекстное окно…); их декартово произведение даёт сетку конфигураций,\nкаждая исполняется как отдельный эксперимент над одной и той же\nвыборкой. Иерархия прогонов: `study` → `experiment` → `experiment_item`.\n\nРазмер сетки можно узнать заранее: `POST /api/studies/preview` (БД не\nнужна). Пустая выборка или пустая сетка отклоняются `400`.\n\nИсследование самодостаточно для воспроизведения: строка хранит дизайн,\nточные идентификаторы документов, версию портала и снимок доступности\nсервисов на момент запуска. Прерванный перебор возобновляется\nидемпотентно — `POST /api/studies/{id}/resume`.",
         "operationId": "create_study_api_studies_post",
         "requestBody": {
           "content": {
@@ -510,7 +761,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Исследование принято: возвращён `run_id` для опроса `GET /api/studies/{run_id}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -519,12 +770,42 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -552,7 +833,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Число уникальных конфигураций, которые даст этот дизайн (`grid_size`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -564,11 +845,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Запрос не проходит валидацию контракта",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -582,6 +863,7 @@
           "studies"
         ],
         "summary": "Исследование, его конфигурации и сводка модель×режим",
+        "description": "Карточка исследования вместе со списком экспериментов (по одному на конфигурацию сетки). Сводка считается на лету, пока перебор идёт, и фиксируется в `result` по завершении — прогресс виден в реальном времени.",
         "operationId": "get_study_api_studies__study_id__get",
         "parameters": [
           {
@@ -596,11 +878,41 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Исследование со сводкой и список его экспериментов-конфигураций",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StudyDetail"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -624,6 +936,7 @@
           "studies"
         ],
         "summary": "Сводная таблица модель×режим в CSV (§9)",
+        "description": "Агрегаты по конфигурациям: средняя Q, доля попаданий в целевой класс c1, отклонения по осям, число итераций. Детализация по документам лежит в `items.csv` каталога исследования на диске.",
         "operationId": "export_study_api_studies__study_id__export_csv_get",
         "parameters": [
           {
@@ -638,10 +951,38 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "CSV-файл во вложении",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -664,7 +1005,7 @@
           "studies"
         ],
         "summary": "Провенанс исследования: что, чем, над чем и что вышло (§9)",
-        "description": "Скачать полную запись исследования одним JSON.\n\nТот же файл кладётся в `results/study_<id>/provenance.json`; эндпоинт нужен,\nкогда до файловой системы портала (в контейнере) доступа нет.",
+        "description": "Скачать полную запись исследования одним JSON.\n\nСодержит **что** запускали (дизайн осей, база конфигурации, размер\nсетки), **чем** (версия портала, снимок доступности сервисов), **над\nчем** (выборка и точные идентификаторы документов — фильтр со временем\nдаст другой набор, поэтому фиксируются сами id), **что вышло** (статусы,\nтайминги, агрегаты) и **где какой файл**.\n\nТот же файл кладётся в `results/study_<id>/provenance.json`; эндпоинт\nнужен, когда до файловой системы портала доступа нет. Доступен и для\nсбойного исследования — там он нужнее всего.",
         "operationId": "export_study_provenance_api_studies__study_id__provenance_json_get",
         "parameters": [
           {
@@ -679,10 +1020,38 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "JSON-файл во вложении",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -720,13 +1089,43 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Карта записанных файлов: имя таблицы → путь в каталоге исследования",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Write Study Tables Now Api Studies  Study Id  Tables Post"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -750,7 +1149,7 @@
           "studies"
         ],
         "summary": "Возобновить исследование (пропустить уже посчитанное, §9)",
-        "description": "Перезапустить перебор по сохранённому дизайну: завершённые конфигурации\nи документы пропускаются (идемпотентность), недоделанные — продолжаются.",
+        "description": "Продолжить прерванный перебор, ничего не пересчитывая заново.\n\nДизайн и выборка берутся из сохранённого провенанса, поэтому набор\nдокументов гарантированно тот же. Завершённые конфигурации и документы\nпропускаются (идемпотентность по ячейке сетки), недоделанные —\nдосчитываются. Безопасно вызывать повторно.",
         "operationId": "resume_study_api_studies__study_id__resume_post",
         "parameters": [
           {
@@ -765,11 +1164,51 @@
         ],
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Возобновление принято: тот же `run_id`, перебор продолжится с недоделанных ячеек",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -793,7 +1232,7 @@
           "calibration"
         ],
         "summary": "Запуск калибровки профиля через TSM /calibrate (в фоне)",
-        "description": "Запустить калибровку профиля TSM (бриф §6).\n\nПараметры передаются в TSM ``/calibrate`` как есть (владелец контракта —\nTSM: source/tag выборки пар ОТ–АР + гиперпараметры). Вызов долгий, идёт\nв фоне; статус/итог — GET /api/runs/{id}; готовый профиль появится в\n/api/profiles.",
+        "description": "Построить калибровочный профиль — эталон, без которого нет оценки.\n\nПрофиль снимает распределение базовых метрик по парам «оригинал —\nавторский реферат» из корпуса; именно относительно него считаются\nz-отклонения, классы и Q. Пока в системе нет ни одного профиля,\nдиагностические прогоны запускать нельзя.\n\nПортал сам не калибрует: параметры передаются в TSM `/calibrate` как есть\n(владелец контракта — TSM). Вызов очень долгий — по корпусу в сотни\nдокументов это минуты на GPU и часы на CPU, — поэтому исполняется в\nфоне. Статус и итог — `GET /api/runs/{id}`; готовый профиль появится в\n`GET /api/profiles`.",
         "operationId": "create_calibration_api_calibrations_post",
         "requestBody": {
           "content": {
@@ -807,7 +1246,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Калибровка принята: возвращён `run_id` для опроса `GET /api/runs/{run_id}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -816,12 +1255,32 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -835,14 +1294,35 @@
           "data"
         ],
         "summary": "Счётчики по таблицам общей БД",
+        "description": "Сводка по наполнению базы: публикации по источникам, термины по методам, рефераты по типам, метрики и прогоны по видам и статусам. Дешёвый способ понять, что вообще есть в системе.",
         "operationId": "data_overview_api_data_overview_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Счётчики по каждой таблице и её разрезам",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DataOverview"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -856,6 +1336,7 @@
           "data"
         ],
         "summary": "Выгрузка выделенных прогонов в CSV",
+        "description": "Произвольный набор прогонов по списку идентификаторов — в отличие от выгрузки эксперимента, ограниченной одним родителем. Метод POST, потому что список id может быть длинным.",
         "operationId": "export_runs_api_data_runs_export_csv_post",
         "requestBody": {
           "content": {
@@ -869,10 +1350,38 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "CSV-файл во вложении",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -895,7 +1404,7 @@
           "data"
         ],
         "summary": "Удалить выделенные прогоны (по умолчанию — предпросмотр)",
-        "description": "Удаление прогонов; потомки (study→experiment→item) уходят каскадом.\n\nПо умолчанию ``dry_run=true`` — только подсчёт: оператор должен увидеть,\nчто выбор одного исследования тянет за собой сотни элементов. Машинные\nрефераты и метрики удаляются лишь при ``with_results=true``.",
+        "description": "Уборка истории. **По умолчанию ничего не удаляет.**\n\n`dry_run=true` (значение по умолчанию) — только подсчёт: выбор одного\nисследования тянет за собой сотни элементов, и это надо увидеть заранее.\nДля фактического удаления передайте `dry_run=false`.\n\nПотомки уходят каскадом: `study` → `experiment` → `experiment_item`.\nМашинные рефераты и их метрики удаляются лишь при `with_results=true`;\nавторские рефераты и записи корпуса недостижимы для удаления — это\nограничение зашито в SQL, а не в проверку на уровне API.",
         "operationId": "delete_runs_api_data_runs_delete_post",
         "requestBody": {
           "content": {
@@ -909,11 +1418,41 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Сколько объектов затронет операция (при `dry_run=true`) или сколько удалено",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeletePreview"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -937,7 +1476,7 @@
           "data"
         ],
         "summary": "Удалить публикации портала (корпус защищён)",
-        "description": "Удаление только тех публикаций, которые создал портал (source='portal').\n\nЗаписи корпуса пропускаются и возвращаются счётчиком ``protected`` —\nограничение в SQL, обойти его через API невозможно. Термины, рефераты и\nметрики удаляемых публикаций уходят каскадом.",
+        "description": "Удаление только тех публикаций, которые создал портал (`source='portal'`).\n\nЗаписи исследовательского корпуса пропускаются и возвращаются счётчиком\n`protected` — ограничение зашито в SQL, обойти его через API невозможно.\nТермины, рефераты и метрики удаляемых публикаций уходят каскадом.\nКак и для прогонов, по умолчанию действует режим предпросмотра\n`dry_run=true`.",
         "operationId": "delete_publications_api_data_publications_delete_post",
         "requestBody": {
           "content": {
@@ -951,11 +1490,31 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Сколько публикаций затронет операция и сколько защищено от удаления (`protected`)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeletePreview"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1022,11 +1581,41 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Полная карточка публикации с усечёнными списками; полные количества — в полях `*_total`",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicationDetail"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1050,7 +1639,7 @@
           "ingest"
         ],
         "summary": "Предпросмотр загрузки: разобрать присланные PDF (в БД не пишет)",
-        "description": "Принять PDF, сохранить в стейджинг и разобрать в фоне (предпросмотр).",
+        "description": "**Шаг 1 из 2** пополнения корпуса: разбор PDF без записи в БД.\n\nФайлы (multipart) сохраняются в стейджинг и разбираются в фоне: из\nкаждого PDF извлекается текстовый слой, таблицы сохраняются инлайн-\nразметкой Markdown (`with_tables`), отрезаются список литературы и\nколонтитулы. Сканы без текстового слоя отбраковываются по длине текста\n(OCR не выполняется).\n\n**В корпус ничего не пишется.** Результат разбора — манифест, который\nможно просмотреть и поправить, после чего зафиксировать шагом 2\n(`POST /api/data/ingest/{run_id}/commit`).",
         "operationId": "ingest_preview_upload_api_data_ingest_preview_upload_post",
         "requestBody": {
           "content": {
@@ -1064,7 +1653,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Партия принята: возвращён `run_id` для опроса `GET /api/data/ingest/{run_id}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1073,12 +1662,42 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Превышен лимит на число файлов или размер каждого из них",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1092,7 +1711,7 @@
           "ingest"
         ],
         "summary": "Предпросмотр загрузки: разобрать PDF из каталога на сервере",
-        "description": "Разобрать PDF из каталога на сервере (в пределах разрешённого корня).",
+        "description": "То же, что загрузка файлов, но источник — каталог на сервере портала.\n\nУдобно для массового пополнения: файлы не гоняются по HTTP. Из\nсоображений безопасности сканируется **только** поддерево разрешённого\nкорня `PORTAL_INGEST_ALLOWED_ROOT`; путь вне него отклоняется `400`, а\nнезаданный корень означает, что режим выключен целиком (`403`).",
         "operationId": "ingest_preview_scan_api_data_ingest_preview_scan_post",
         "requestBody": {
           "content": {
@@ -1106,11 +1725,61 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Партия принята: возвращён `run_id` для опроса `GET /api/data/ingest/{run_id}`",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Режим каталога выключен: не задан `PORTAL_INGEST_ALLOWED_ROOT`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1134,6 +1803,7 @@
           "ingest"
         ],
         "summary": "Партия загрузки: манифест разбора + записанные документы",
+        "description": "Опрашивайте после запуска предпросмотра. По завершении в `result.manifest` лежит список разобранных документов: заголовок, длина текста, признак дубля по `content_hash`, признак скана и число проблемных символов. Это то, что нужно показать оператору перед фиксацией.",
         "operationId": "get_ingest_api_data_ingest__run_id__get",
         "parameters": [
           {
@@ -1148,11 +1818,41 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Карточка партии с манифестом разбора и элементами по документам",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IngestDetail"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1176,7 +1876,7 @@
           "ingest"
         ],
         "summary": "Полный очищенный текст документа партии (для предпросмотра/правки)",
-        "description": "Текст одного разобранного документа из стейджинга — как ляжет в clean_text.",
+        "description": "Текст одного разобранного документа из стейджинга.\n\nМанифест партии содержит только сводку; полный текст берётся отсюда —\nчтобы показать его оператору и дать поправить перед записью в корпус.\nПравленый текст передаётся обратно в шаге фиксации.",
         "operationId": "ingest_item_text_api_data_ingest__run_id__text__idx__get",
         "parameters": [
           {
@@ -1200,10 +1900,40 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Текст документа ровно в том виде, в каком он ляжет в `clean_text`, плюс имя файла, заголовок и число проблемных символов",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1226,7 +1956,7 @@
           "ingest"
         ],
         "summary": "Подтвердить загрузку выбранных документов в корпус",
-        "description": "Записать выбранные документы партии в корпус (дедуп по content_hash).",
+        "description": "**Шаг 2 из 2**: записать отобранные документы партии в `publications`.\n\nВ `items` передаётся решение по каждому документу манифеста: брать или\nнет (`include`), с каким заголовком и — при необходимости — с\nисправленным текстом. Обязательное поле `source` даёт имя набору, под\nкоторым документы лягут в корпус.\n\nДубликаты отсекаются по хэшу содержимого (`content_hash`), поэтому\nповторная загрузка тех же PDF безопасна. Вызов до готовности\nпредпросмотра отклоняется `409`.",
         "operationId": "commit_ingest_api_data_ingest__run_id__commit_post",
         "parameters": [
           {
@@ -1251,7 +1981,7 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response",
+            "description": "Фиксация принята: возвращён тот же `run_id`, итог записи — в его `result`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1260,12 +1990,52 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Операция неприменима к текущему состоянию объекта (например, прогон уже завершён)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1279,7 +2049,7 @@
           "expert"
         ],
         "summary": "Предпросмотр объёма выборки без записи в БД",
-        "description": "Сколько позиций даст текущий дизайн и хватит ли материала в корпусе.",
+        "description": "Сколько позиций даст текущий дизайн и хватит ли материала в корпусе.\n\nНичего не создаёт — только считает. Полезно, чтобы подобрать размеры\nчастей выборки до того, как заводить исследование и рассылать анкеты.",
         "operationId": "preview_expert_sample_api_expert_studies_preview_post",
         "requestBody": {
           "content": {
@@ -1293,19 +2063,39 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Человекочитаемый источник выборки, размер доступного пула и состав будущей выборки",
             "content": {
               "application/json": {
                 "schema": {}
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1319,7 +2109,7 @@
           "expert"
         ],
         "summary": "Создать исследование: отобрать выборку и завести экспертов",
-        "description": "Отбор детерминирован seed: тот же дизайн даёт ту же выборку.\n\nКаждое исследование независимо — своя случайная выборка, свои параметры и\nсвоя группа экспертов (можно провести пилот, затем основной опрос).",
+        "description": "Отобрать материал для слепой экспертной оценки метрики.\n\nДва формата (`kind`): **`rating`** — эксперт оценивает каждый реферат по\nкритериям 1–5 и отмечает недостатки; **`ranking`** — эксперт\nупорядочивает несколько рефератов одного документа от лучшего к худшему.\n\nВыборка формата `rating` состоит из трёх частей: случайное **ядро** (на\nнём считаются корреляции), **добор редких классов** и **якоря**\n(авторские и предельные машинные рефераты). Режим `full` берёт весь пул\nцеликом без сэмплирования.\n\nОтбор детерминирован `seed`: тот же дизайн даёт ту же выборку. Каждое\nисследование независимо — своя выборка, свои параметры и своя группа\nэкспертов, так что можно провести пилот, а затем основной опрос.",
         "operationId": "create_expert_study_api_expert_studies_post",
         "requestBody": {
           "required": true,
@@ -1333,7 +2123,7 @@
         },
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Созданное исследование: состав выборки и коды заведённых экспертов",
             "content": {
               "application/json": {
                 "schema": {
@@ -1342,12 +2132,42 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1359,6 +2179,7 @@
           "expert"
         ],
         "summary": "Список экспертных исследований",
+        "description": "Не путать с факторными исследованиями `/api/studies` — у экспертных свой жизненный цикл (`draft` → `open` → `closed`) и своя таблица.",
         "operationId": "list_expert_studies_api_expert_studies_get",
         "parameters": [
           {
@@ -1376,10 +2197,30 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Карточки исследований со счётчиками позиций, экспертов и собранных оценок",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1402,6 +2243,7 @@
           "expert"
         ],
         "summary": "Исследование: дизайн, выборка, эксперты",
+        "description": "Состояние сбора ответов: по каждому эксперту видно, сколько позиций он уже оценил из общего числа.",
         "operationId": "get_expert_study_api_expert_studies__study_id__get",
         "parameters": [
           {
@@ -1416,11 +2258,41 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Карточка исследования, состав выборки и прогресс каждого эксперта",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExpertStudyDetail"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1457,10 +2329,40 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Исследование удалено; возвращён его идентификатор",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1483,7 +2385,7 @@
           "expert"
         ],
         "summary": "Позиции для оценивания (анонимно, в порядке эксперта)",
-        "description": "Слепое предъявление: только тексты и собственные оценки эксперта.\n\nНи модель, ни метод извлечения, ни автоматическая оценка сюда не попадают.",
+        "description": "Рабочий список одного эксперта — **слепой**.\n\nВ выдачу не попадают ни модель, ни метод извлечения, ни класс, ни\nавтоматическая оценка Q: иначе экспертное суждение перестанет быть\nнезависимым, а вся валидация метрики потеряет смысл. У каждого эксперта\nсвой порядок предъявления позиций.",
         "operationId": "expert_worklist_api_expert_studies__study_id__worklist_get",
         "parameters": [
           {
@@ -1507,10 +2409,40 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Позиции в индивидуальном порядке эксперта: тексты и его собственные ранее сохранённые ответы",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1533,6 +2465,7 @@
           "expert"
         ],
         "summary": "Сохранить оценку позиции (по мере заполнения)",
+        "description": "Оценки сохраняются по одной, по мере заполнения — эксперт может прерваться и вернуться. Повторная отправка той же позиции перезаписывает ответ. Закрытое исследование правок не принимает (`409`).",
         "operationId": "save_expert_rating_api_expert_studies__study_id__ratings_post",
         "parameters": [
           {
@@ -1557,19 +2490,59 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Оценка сохранена",
             "content": {
               "application/json": {
                 "schema": {}
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Операция неприменима к текущему состоянию объекта (например, прогон уже завершён)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1581,7 +2554,7 @@
           "expert"
         ],
         "summary": "Все оценки с диагнозом — вход для анализа",
-        "description": "Сырые данные для статистики (согласие экспертов, корреляции с Q).\n\nСчитать коэффициенты здесь portal не будет — это математика оценки, её\nместо в TSM; отсюда данные уходят на анализ.",
+        "description": "Сырые данные для статистики (согласие экспертов, корреляции с Q).\n\nСчитать коэффициенты здесь portal не будет — это математика оценки, её\nместо в TSM; отсюда данные уходят на анализ. Метод полезен и сам по\nсебе, если статистику хочется посчитать своими средствами.",
         "operationId": "get_expert_ratings_api_expert_studies__study_id__ratings_get",
         "parameters": [
           {
@@ -1596,10 +2569,40 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Сырые оценки всех экспертов по всем позициям вместе с автоматическим диагнозом",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1622,7 +2625,7 @@
           "expert"
         ],
         "summary": "Сохранить упорядочение набора (ranking)",
-        "description": "Записать ранги кандидатов документа (1 — лучший; ничьи допускаются).",
+        "description": "Аналог сохранения оценки для формата `ranking`.\n\nЗаписываются ранги кандидатов одного документа: 1 — лучший реферат,\nничьи допускаются. Как и оценки, сохраняются по мере заполнения и\nперезаписываются при повторной отправке.",
         "operationId": "save_expert_ranking_api_expert_studies__study_id__rankings_post",
         "parameters": [
           {
@@ -1647,19 +2650,59 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Упорядочение сохранено",
             "content": {
               "application/json": {
                 "schema": {}
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Операция неприменима к текущему состоянию объекта (например, прогон уже завершён)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1673,7 +2716,7 @@
           "expert"
         ],
         "summary": "Анкета эксперта в Markdown (работа без приложения)",
-        "description": "Выгрузить анкету: тот же слепой набор позиций, что и в интерфейсе.\n\nФайл читается и заполняется где угодно, а затем возвращается через\n`POST …/import` — перебивать ответы руками не нужно.",
+        "description": "Выгружает рабочий список эксперта обычным Markdown-файлом: его можно прочитать где угодно, заполнить в любом редакторе и вернуть через `POST …/import` — ответы разберутся автоматически.\n\nФормат рассчитан и на человека, и на машину: оценки — обычная таблица, недостатки — чек-боксы `- [x]`, а привязка к позициям и эксперту — невидимые HTML-комментарии. Анкета слепая, как и веб-выдача.",
         "operationId": "expert_questionnaire_api_expert_studies__study_id__questionnaire_md_get",
         "parameters": [
           {
@@ -1709,10 +2752,38 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Markdown-файл во вложении",
+            "content": {
+              "text/markdown": {}
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1735,7 +2806,7 @@
           "expert"
         ],
         "summary": "Загрузить заполненную анкету (Markdown)",
-        "description": "Разобрать заполненный файл и записать оценки.\n\nИсследование и эксперт берутся из служебных меток файла; несовпадение с\nадресом запроса — ошибка, иначе ответы легко уехали бы не туда.",
+        "description": "Разобрать заполненный файл анкеты и записать ответы.\n\nВид анкеты (оценка или ранжирование) определяется по служебной метке в\nфайле. Исследование и эксперт тоже берутся из меток: несовпадение с\nадресом запроса — ошибка, иначе ответы легко уехали бы не туда.\nФайл без единой распознанной позиции отклоняется `422`.",
         "operationId": "import_expert_questionnaire_api_expert_studies__study_id__import_post",
         "parameters": [
           {
@@ -1760,19 +2831,59 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Сколько позиций найдено в файле и сколько ответов записано",
             "content": {
               "application/json": {
                 "schema": {}
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Операция неприменима к текущему состоянию объекта (например, прогон уже завершён)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1867,10 +2978,50 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Три таблицы § 4.3.4: согласие экспертов, согласованность метрик с их суждением и «класс × названный недостаток», плюс точки для диаграммы рассеяния",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1966,10 +3117,50 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Карта записанных файлов: имя таблицы → путь в каталоге исследования",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -1992,6 +3183,7 @@
           "expert"
         ],
         "summary": "Выгрузка таблицы анализа в CSV",
+        "description": "Одна из четырёх таблиц анализа на выбор (`table`): согласованность метрик, согласие экспертов, разбор недостатков по классам или точки диаграммы рассеяния «экспертная оценка × Q».",
         "operationId": "export_expert_study_api_expert_studies__study_id__export_csv_get",
         "parameters": [
           {
@@ -2064,19 +3256,57 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "CSV-файл во вложении",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустая или противоречивая выборка/параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Запрос не проходит валидацию контракта",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2090,6 +3320,7 @@
           "expert"
         ],
         "summary": "Открыть или закрыть исследование",
+        "description": "Жизненный цикл: `draft` → `open` (идёт сбор ответов) → `closed` (правки не принимаются). Закрытое исследование можно переоткрыть для добора ответов.",
         "operationId": "set_expert_study_status_api_expert_studies__study_id__status_post",
         "parameters": [
           {
@@ -2113,19 +3344,49 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Новый статус исследования",
             "content": {
               "application/json": {
                 "schema": {}
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2139,13 +3400,34 @@
           "reference"
         ],
         "summary": "Методы извлечения KWE (прокси GET /methods)",
+        "description": "Справочник допустимых значений `config.terms.method` при запуске прогона. Недоступные методы приходят в списке с причиной недоступности.",
         "operationId": "kwe_methods_api_kwe_methods_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ответ KWE как есть: перечень методов с параметрами и метод по умолчанию",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           }
@@ -2158,6 +3440,7 @@
           "reference"
         ],
         "summary": "Модели генерации KGS (прокси GET /models)",
+        "description": "Справочник допустимых значений `config.model`. Список зависит от бэкенда: для `ollama` это скачанные веса, для `openrouter` — курируемый перечень облачных моделей.",
         "operationId": "kgs_models_api_kgs_models_get",
         "parameters": [
           {
@@ -2179,10 +3462,30 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ответ KGS как есть: модели бэкенда и модель по умолчанию",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -2205,14 +3508,34 @@
           "reference"
         ],
         "summary": "Бэкенды генерации и доступность соседей KGS (прокси GET /deps)",
-        "description": "Нужен UI: перечень бэкендов (transformers | ollama | openrouter | dummy)\nдля осей «бэкенд · модель» и выбора бэкенда в консоли.",
+        "description": "Справочник допустимых значений `config.backend`.\n\nПеречень бэкендов (`transformers` | `ollama` | `openrouter` | `dummy`)\nнужен для осей «бэкенд · модель» факторного перебора и для выбора\nбэкенда в консоли.",
         "operationId": "kgs_deps_api_kgs_deps_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ответ KGS как есть: перечень бэкендов, бэкенд по умолчанию и доступность TSM/KWE со стороны KGS",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           }
@@ -2225,13 +3548,34 @@
           "reference"
         ],
         "summary": "Реестры инструкций ι и форматов f KGS",
+        "description": "Справочник допустимых значений `config.theta0.instruction` и `config.theta0.fmt` — инструкция для модели и формат подачи ключевых терминов в промпт.",
         "operationId": "kgs_registries_api_kgs_registries_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ответ KGS как есть: идентификаторы инструкций и форматов",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           }
@@ -2244,6 +3588,7 @@
           "reference"
         ],
         "summary": "Загрузка модели в KGS (portal сам модели не грузит)",
+        "description": "Необязательный «прогрев» перед серией прогонов: снимает задержку первой генерации. Для бэкенда `ollama` может включать скачивание весов и длиться минуты.",
         "operationId": "kgs_load_model_api_kgs_load_model_post",
         "requestBody": {
           "content": {
@@ -2257,10 +3602,30 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ответ KGS как есть: загруженная модель и её бэкенд",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -2283,13 +3648,34 @@
           "reference"
         ],
         "summary": "Калибровочные профили TSM (прокси GET /profiles)",
+        "description": "Справочник допустимых значений `config.profile_id`. Профиль обязателен для прогонов с диагностикой (`lang=ru`); пополняется калибровкой `POST /api/calibrations`.",
         "operationId": "tsm_profiles_api_profiles_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ответ TSM как есть: карточки профилей с энкодером и размером корпуса калибровки",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           }
@@ -2302,6 +3688,7 @@
           "reference"
         ],
         "summary": "Полный профиль TSM",
+        "description": "Содержимое калибровочного профиля целиком: μ/σ по осям, гиперпараметры, пороги и метрическая конвенция. Нужно, когда расчёт надо воспроизвести или объяснить.",
         "operationId": "tsm_profile_api_profiles__profile_id__get",
         "parameters": [
           {
@@ -2316,10 +3703,40 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ответ TSM как есть: профиль целиком",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -2605,6 +4022,24 @@
         ],
         "title": "DeletePreview",
         "description": "Что будет удалено (dry_run) либо что удалено (после применения)."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "Человекочитаемая причина отказа (русский язык)",
+            "examples": [
+              "Прогон 42 не найден"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "description": "Тело любой ошибки портала: FastAPI отдаёт единственное поле `detail`."
       },
       "ExperimentDetail": {
         "properties": {
@@ -4553,5 +5988,47 @@
         "title": "ValidationError"
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "Живость портала и индикаторы доступности соседей. Начните интеграцию отсюда: `GET /api/services` показывает, какие операции сейчас вообще исполнимы."
+    },
+    {
+      "name": "corpus",
+      "description": "Чтение корпуса публикаций: перечень для выбора подвыборки, по которой запускаются прогоны."
+    },
+    {
+      "name": "runs",
+      "description": "Одиночный сквозной прогон над одним документом: запуск, опрос состояния, мягкая отмена. Главная операция для внешней интеграции."
+    },
+    {
+      "name": "experiments",
+      "description": "Одна конфигурация над выборкой документов: пакетный прогон с элементами по документам и выгрузкой в CSV."
+    },
+    {
+      "name": "studies",
+      "description": "Факторный перебор: декартово произведение осей конфигурации × выборка. Идемпотентно возобновляется, ведёт провенанс и сводные таблицы."
+    },
+    {
+      "name": "calibration",
+      "description": "Запуск калибровки профиля TSM. Портал сам не калибрует — он вызывает TSM и ведёт состояние задачи."
+    },
+    {
+      "name": "data",
+      "description": "Обслуживание данных: счётчики по таблицам, выгрузка и удаление прогонов, карточка публикации. Удаление ограничено на уровне SQL — исследовательский корпус и авторские рефераты недостижимы."
+    },
+    {
+      "name": "ingest",
+      "description": "Пополнение корпуса из PDF: разбор → предпросмотр с правкой → фиксация с дедупликацией по хэшу содержимого."
+    },
+    {
+      "name": "expert",
+      "description": "Экспертная валидация метрики: отбор слепой выборки, сбор оценок и ранжирований, анкеты в Markdown, статистика согласия (считает TSM) и экспорт таблиц."
+    },
+    {
+      "name": "reference",
+      "description": "Прокси к справочникам соседей: методы KWE, модели и реестры KGS, профили TSM. Нужны, чтобы собрать корректную конфигурацию прогона."
+    }
+  ]
 }

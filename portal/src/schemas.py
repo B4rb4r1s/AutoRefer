@@ -526,6 +526,13 @@ class ServicesResponse(BaseModel):
     db: ServiceStatus
 
 
+class ErrorResponse(BaseModel):
+    """Тело любой ошибки портала: FastAPI отдаёт единственное поле `detail`."""
+    detail: str = Field(
+        description="Человекочитаемая причина отказа (русский язык)",
+        examples=["Прогон 42 не найден"])
+
+
 class HealthResponse(BaseModel):
     """Собственный health портала (быстрый, без опроса соседей)."""
     status: str

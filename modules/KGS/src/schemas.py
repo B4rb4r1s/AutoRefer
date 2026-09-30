@@ -28,6 +28,13 @@ RunMode = Literal["E1", "E2", "E3", "E4", "E5"]
 Backend = Literal["transformers", "ollama", "openrouter", "dummy"]
 
 
+class ErrorResponse(BaseModel):
+    """Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."""
+    detail: str = Field(
+        description="Человекочитаемая причина отказа (русский язык)",
+        examples=["Генератор: модель вернула пустой ответ"])
+
+
 # ── Диагностика (зеркало ответа TSM /diagnose) ───────────────────────────
 class ZScores(BaseModel):
     """z-отклонения относительно калибровочного профиля (из TSM)."""
