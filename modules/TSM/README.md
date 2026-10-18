@@ -8,37 +8,44 @@ KGS не знает слов «ROUGE»/«BERTScore» — шлёт два тек�
 Принцип: **чем проще, тем лучше**. Всё логическое ядро — в одном файле
 (`src/q_kernel.py`); и API, и дашборд зовут только его.
 
-> **Статус: Ф0 (каркас + контракт).** `/health` и `/profiles` рабочие; `/diagnose`,
-> `/diagnose/from-metrics`, `/calibrate` возвращают `501` до реализации ядра
-> (Ф1), метрик (Ф2) и калибровки (Ф3). См. `CHANGELOG.md`.
+> **Статус: реализован целиком (Ф0–Ф6), версия 0.5.3.** Ядро метрики,
+> базовые метрики, калибровка, API, статистика экспертной валидации (оценки и
+> ранжирование), дашборд и Docker-стенд. История — `CHANGELOG.md` модуля и
+> корневой `CHANGELOG.md`.
 
 ## Структура
 
 ```
 src/
-  q_kernel.py    # ядро: штраф, пороги, классификация, Q   (СКЕЛЕТ → Ф1)
-  metrics.py     # ROUGE-L, BERTScore, сжатие              (СКЕЛЕТ → Ф2)
-  calibration.py # 3σ, нормальность, k-fold, бутстрэп       (СКЕЛЕТ → Ф3)
-  profile.py     # схема профиля §4, load/save, fail-fast   (реализовано)
-  db.py          # запись метрик в общую БД по DB_DSN       (реализовано)
-  api.py         # FastAPI-эндпоинты                        (реализовано)
-  config.py      # значения по умолчанию                    (реализовано)
+  q_kernel.py    # ЕДИНСТВЕННЫЙ источник математики: z, ядро штрафа, пороги ν,
+                 #   классификация c1…c7, Q (формулы — в докстроке файла)
+  metrics.py     # базовые метрики: ROUGE-L, BERTScore, сжатие (символы/слова)
+  calibration.py # профиль: отсев 3σ, нормальность, k-fold, бутстрэп
+  profile.py     # схема профиля, load/save, проверка энкодера (fail-fast)
+  service.py     # связка метрик, ядра и профиля для /diagnose
+  validation.py  # статистика экспертной валидации (§ 4.3.4)
+  db.py          # запись метрик в общую БД строго по DB_DSN
+  api.py, schemas.py, config.py   # API, контракт, настройки TSM_*
+dashboard/       # дашборд (Dash + Plotly): app, figures, styling, data
 scripts/export_openapi.py  # выгрузка openapi.json в docs/api/
-tests/test_contracts.py    # контрактные тесты Ф0 (без torch)
+tests/           # ядро, метрики, калибровка, API, валидация, дашборд
 profiles/        # JSON-хранилище профилей (runtime, gitignored)
-Dockerfile, docker-compose.yaml  # автономный стенд TSM + одноразовый postgres
+Dockerfile, docker-compose.yaml  # автономный стенд TSM + postgres на :5535
 ```
 
 ## Контракт API (бриф §5)
 
 | Метод | Путь | Вход | Выход |
 |------|------|------|-------|
-| POST | `/diagnose` | `original_text, summary_text, profile_id, [publication_id, abstract_id]` | `z{lex,sem,comp}, class, q, components, [metrics]` |
-| POST | `/diagnose/from-metrics` | `s_lex, s_sem, s_comp, profile_id` | `z, class, q, components` |
-| POST | `/calibrate` | `source, [tag, models], h_sem, h_comp, beta, alpha, [encoder, label]` | `profile_id, …` |
+| POST | `/diagnose` | `original_text, summary_text, profile_id, [publication_id, abstract_id, target_words]` | `z{lex,sem,comp}, class, q, components, [metrics]` |
+| POST | `/diagnose/from-metrics` | `s_lex, s_sem, s_comp, profile_id, [target_comp_mean]` | `z, class, q, components` |
+| POST | `/calibrate` | `source, [tag], h_lex, h_sem, h_comp, beta, alpha, kfold, bootstrap, [encoder, label]` | `profile_id, corpus_size, outliers_removed, method, normality_p` |
 | POST | `/validation/analyze` | `profile_id, items, ratings, defect_map, [scope, method, vote]` | три таблицы § 4.3.4 |
+| POST | `/validation/analyze-ranking` | упорядочения экспертов по документам | W Кендалла, ρ порядка, попарная точность |
 | GET  | `/profiles` · `/profiles/{id}` | — | перечень / полный профиль |
 | GET  | `/health` | — | `status, profiles_count, db` |
+
+Полный контракт — Swagger `/docs` и `docs/api/tsm.openapi.json`.
 
 `publication_id`+`abstract_id` — **необязательны и только вместе**: переданы оба →
 метрики пишутся в `similarity_metrics`; нет → диагноз считается в памяти и
@@ -81,20 +88,25 @@ pip install -r requirements.txt
 uvicorn src.api:app --reload --port 8020      # из каталога modules/TSM
 ```
 
-**Автономный стенд (Docker, свой одноразовый postgres):**
+**Дашборд (локально):** `python -m dashboard` из `modules/TSM` → `:8050`.
+
+**Автономный стенд (Docker):**
 ```bash
 docker compose up --build                      # CPU-демо
 BERTSCORE_DEVICE=cuda docker compose up --build  # сервер с GPU-образом
 ```
-Поднимает `tsm` (:8020) и `tsm-db` (postgres). **Живую исследовательскую БД не трогает.**
+Поднимает `tsm` (:8020), `tsm-dashboard` (:8050) и `tsm-db` (postgres на
+`:5535`). ⚠ `tsm-db` монтирует **тот же** каталог `data/articles_pgdata`, что и
+сервис `db` корневого стенда: одновременно их поднимать нельзя. В этом стенде
+энкодер по умолчанию — лёгкий `cointegrated/rubert-tiny2`.
 
-Семантическая метрика (BERTScore) требует torch — собрать образ с
-`--build-arg WITH_BERTSCORE=1` (по умолчанию выключено, образ лёгкий). Для GPU —
-задать `--build-arg TORCH_INDEX_URL=<CUDA-индекс PyTorch>`.
+Семантическая метрика (BERTScore) требует torch — образ по умолчанию собирается
+с `WITH_BERTSCORE=1`; для лёгкого образа — `--build-arg WITH_BERTSCORE=0`. Для
+GPU — задать `--build-arg TORCH_INDEX_URL=<CUDA-индекс PyTorch>`.
 
-**Контрактные тесты (pytest не нужен):**
+**Тесты** (из `modules/TSM`, через venv `.auref`):
 ```bash
-python tests/test_contracts.py
+../../.auref/bin/python -m pytest tests -q
 ```
 
 ## Важные заметки
@@ -113,5 +125,6 @@ python tests/test_contracts.py
 
 ## Фазы (бриф §8)
 
-Ф0 каркас+контракт **(сейчас)** → Ф1 ядро `q_kernel` → Ф2 метрики → Ф3 калибровка
-→ Ф4 API целиком → Ф5 интеграция дашборда → Ф6 Docker/демо.
+Ф0 каркас+контракт ✓ → Ф1 ядро `q_kernel` ✓ → Ф2 метрики ✓ → Ф3 калибровка ✓
+→ Ф4 API целиком ✓ → Ф5 интеграция дашборда ✓ → Ф6 Docker/демо ✓; сверх брифа —
+статистика экспертной валидации (оценки и ранжирование).

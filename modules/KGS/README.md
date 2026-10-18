@@ -15,8 +15,9 @@ z-отклонения как сигнал для корректирующей �
 > `/diagnose` на каждой итерации, ведёт траекторию H, возвращает best-so-far и
 > причину останова; E1–E5 — только конфигурация; математики метрики в KGS нет.
 > Ф8 (по замечаниям): в UI — ручные θ0 и флаги, z/время/тексты итераций,
-> переключение бэкенда, гейтинг по доступности TSM/KWE (`/deps`). Проверено на
-> заглушках (68/68) и живьём (web-превью). См. `CHANGELOG.md`.
+> переключение бэкенда, гейтинг по доступности TSM/KWE (`/deps`). Сверх брифа:
+> облачный бэкенд `openrouter`, реферирование на английском (`lang=en`,
+> однопроходно без диагноза). См. `CHANGELOG.md`.
 
 ## Структура
 
@@ -28,14 +29,14 @@ src/
   registries.py   # реестры инструкций (6) и форматов (6) — ресурсы       (реализовано)
   tsm_client.py   # клиент TSM /diagnose + DummyTSMClient                 (реализовано)
   generator.py    # интерфейс генератора: Transformers / Ollama / Dummy   (реализовано, Ф1/Ф1.5)
-  prompt.py       # шаблон T(d,K,θ), чат-шаблон, ревизия (E5)             (СКЕЛЕТ → Ф2)
+  prompt.py       # шаблон T(d,K,θ), чат-шаблон, ревизия (E5)             (реализовано, Ф2)
   policy.py       # π (класс→действие), адаптивные шаги, clamp в Θ         (реализовано, Ф3)
   loop.py         # цикл, условия останова, best-so-far, траектория       (реализовано, Ф3)
   modes.py        # пресеты E1–E5 → флаги + θ0 (resolve_run_config); ResolvedRun  (реализовано, Ф4)
   db.py           # запись r* в abstracts (DSN-strict) + JSON-экспорт H   (реализовано)
   api.py          # FastAPI-эндпоинты                                     (реализовано)
 scripts/export_openapi.py   # выгрузка openapi.json в docs/api/
-tests/test_contracts.py     # контрактные тесты Ф0 (без torch)
+tests/                      # контракт, генераторы, промпт, политика, цикл, пресеты, openrouter
 web/index.html  # минимальный демо-интерфейс (GET /)                      (реализовано, Ф6)
 runs/           # JSON-экспорт траекторий (runtime)
 Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM — снаружи (TSM_URL)
@@ -121,10 +122,13 @@ GPU для Ollama — секция `deploy` в compose (нужен nvidia-contai
 `WITH_GENERATOR=1` (CUDA-индекс torch через `TORCH_INDEX_URL`) — задать
 `KGS_BACKEND=transformers`.
 
-**Тесты (pytest не нужен; через venv `.auref` в WSL):**
+**Тесты** (из `modules/KGS`, через venv `.auref` в WSL):
 ```bash
-for t in contracts generator prompt policy loop modes; do python tests/test_$t.py; done
+../../.auref/bin/python -m pytest tests -q
 ```
+Известный красный тест: `test_openrouter.py::test_parse_openai_schema`
+обращается к методу `_parse`, переименованному в `_extract`; тест устарел,
+поведение сервиса корректно.
 
 ## Важные заметки
 

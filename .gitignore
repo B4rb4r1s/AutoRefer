@@ -64,6 +64,10 @@ results/runs/
 results/figures/
 results/tables/
 
+# --- Рисунки анализа ---
+analysis/*.png
+analysis/*.svg
+
 # --- Portal: CSV-выгрузки экспериментов (runtime; не версионируем) ---
 portal/results/
 # Стейджинг загрузки документов и входящие каталоги PDF (runtime; вне VCS).

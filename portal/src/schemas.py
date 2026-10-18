@@ -75,7 +75,9 @@ class RunConfig(BaseModel):
     backend: Optional[str] = Field(
         default=None,
         description="бэкенд KGS: transformers | ollama | openrouter (облако) | dummy")
-    theta0: Optional[Theta0] = None
+    theta0: Optional[Theta0] = Field(
+        default=None,
+        description="стартовые параметры генерации θ₀; незаданные поля — значения по умолчанию KGS")
     t_max: Optional[int] = Field(default=None, ge=1, description="бюджет итераций T_max (итерационный режим)")
     # Размышление (reasoning) модели: None → дефолт KGS; False — отключить
     # (обычно для реферирования); True — включить. Параметр генерации, ось §9.
@@ -90,7 +92,9 @@ class RunConfig(BaseModel):
         description="контекстное окно: null — максимум модели, иначе токены")
 
     # Источник терминов (KWE) — используется при use_keywords=True.
-    terms: TermsSource = Field(default_factory=TermsSource)
+    terms: TermsSource = Field(
+        default_factory=TermsSource,
+        description="источник ключевых терминов (метод KWE и параметры); используется при use_keywords=true")
 
     # Диагностика (TSM, через KGS). Нужен для lang=ru; для lang=en диагноза нет.
     profile_id: Optional[str] = Field(default=None, description="калибровочный профиль TSM (обязателен для lang=ru)")
@@ -110,7 +114,7 @@ class RunRequest(BaseModel):
     text: Optional[str] = Field(default=None, description="текст документа (новая публикация)")
     title: Optional[str] = Field(default=None, description="заголовок новой публикации")
     publication_id: Optional[int] = Field(default=None, description="существующая публикация из БД")
-    config: RunConfig
+    config: RunConfig = Field(description="конфигурация прогона")
 
     @model_validator(mode="after")
     def _one_source(self) -> "RunRequest":
@@ -134,8 +138,10 @@ class CorpusSelection(BaseModel):
 
 class ExperimentRequest(BaseModel):
     """Эксперимент = конфигурация §4, применённая к подвыборке корпуса."""
-    config: RunConfig
-    selection: CorpusSelection = Field(default_factory=CorpusSelection)
+    config: RunConfig = Field(description="конфигурация, общая для всех документов выборки")
+    selection: CorpusSelection = Field(
+        default_factory=CorpusSelection,
+        description="выборка документов; по умолчанию — корпус 480 целиком")
 
 
 class FactorialDesign(BaseModel):
@@ -146,28 +152,37 @@ class FactorialDesign(BaseModel):
     совпадают с полями RunConfig (флаги режима, модель/бэкенд, θ0, T_max,
     источник терминов, профиль).
     """
-    use_keywords: Optional[List[bool]] = None
-    use_feedback: Optional[List[bool]] = None
-    revise: Optional[List[bool]] = None
-    model: Optional[List[str]] = None
-    backend: Optional[List[Optional[str]]] = None
-    # Ось ПАР «бэкенд · модель»: уровни вида "ollama|qwen2.5:7b-instruct",
-    # "openrouter|deepseek/deepseek-chat-v3-0324:free". Задаёт backend и model
-    # разом — независимые оси model × backend дали бы невалидные комбинации
-    # (модель принадлежит своему бэкенду). Основной способ сравнить локальные
-    # и облачные технологии, в т.ч. одну модель через разные бэкенды.
-    model_backend: Optional[List[str]] = None
-    think: Optional[List[Optional[bool]]] = None
-    # Уровни контекстного окна: null — максимум модели, иначе токены (4096/…).
-    num_ctx: Optional[List[Optional[int]]] = None
-    profile_id: Optional[List[str]] = None
-    terms_method: Optional[List[str]] = None
-    t_max: Optional[List[int]] = None
-    instruction: Optional[List[str]] = None
-    fmt: Optional[List[str]] = None
-    k: Optional[List[int]] = None
-    temperature: Optional[List[float]] = None
-    target_words: Optional[List[int]] = None
+    use_keywords: Optional[List[bool]] = Field(
+        default=None, description="уровни флага «с ключевыми терминами», напр. [false, true]")
+    use_feedback: Optional[List[bool]] = Field(
+        default=None, description="уровни флага итерационной генерации")
+    revise: Optional[List[bool]] = Field(default=None, description="уровни флага ревизии")
+    model: Optional[List[str]] = Field(
+        default=None,
+        description="модели генерации (бэкенд — из base); для смешения бэкендов — model_backend")
+    backend: Optional[List[Optional[str]]] = Field(
+        default=None, description="бэкенды генерации (модель по умолчанию каждого)")
+    # Независимые оси model × backend дали бы невалидные комбинации (модель
+    # принадлежит своему бэкенду) — поэтому пары задаются одним уровнем.
+    model_backend: Optional[List[str]] = Field(
+        default=None,
+        description="пары «бэкенд|модель», напр. \"ollama|qwen3:8b\", "
+                    "\"openrouter|deepseek/deepseek-chat-v3-0324:free\"; уровень задаёт "
+                    "бэкенд и модель разом — так сравниваются локальные и облачные модели")
+    think: Optional[List[Optional[bool]]] = Field(
+        default=None,
+        description="уровни режима размышления: null — по умолчанию KGS, false, true")
+    num_ctx: Optional[List[Optional[int]]] = Field(
+        default=None, description="уровни контекстного окна: null — максимум модели, иначе токены")
+    profile_id: Optional[List[str]] = Field(default=None, description="калибровочные профили TSM")
+    terms_method: Optional[List[str]] = Field(
+        default=None, description="методы извлечения терминов KWE (GET /api/kwe/methods)")
+    t_max: Optional[List[int]] = Field(default=None, description="бюджеты итераций")
+    instruction: Optional[List[str]] = Field(default=None, description="инструкции ι (id реестра KGS)")
+    fmt: Optional[List[str]] = Field(default=None, description="форматы подачи терминов f")
+    k: Optional[List[int]] = Field(default=None, description="числа терминов в промпте")
+    temperature: Optional[List[float]] = Field(default=None, description="температуры τ")
+    target_words: Optional[List[int]] = Field(default=None, description="целевые длины s, слов")
 
     def factors(self) -> Dict[str, list]:
         """Только варьируемые оси (непустые списки уровней)."""
@@ -177,8 +192,11 @@ class FactorialDesign(BaseModel):
 class StudyRequest(BaseModel):
     """Запуск факторного перебора над подвыборкой корпуса (§9)."""
     base: RunConfig = Field(description="фиксированная конфигурация; оси дизайна её перекрывают")
-    design: FactorialDesign = Field(default_factory=FactorialDesign)
-    selection: CorpusSelection = Field(default_factory=CorpusSelection)
+    design: FactorialDesign = Field(
+        default_factory=FactorialDesign,
+        description="оси перебора; сетка — декартово произведение непустых осей")
+    selection: CorpusSelection = Field(
+        default_factory=CorpusSelection, description="выборка документов, общая для всех конфигураций")
 
 
 class CalibrationRequest(BaseModel):
@@ -316,41 +334,55 @@ class ExpertRankingRequest(BaseModel):
 
 class RunAccepted(BaseModel):
     """Задача принята в фон (202)."""
-    run_id: int
-    status: RunStatusName = "pending"
+    run_id: int = Field(description="номер прогона: по нему опрашивать GET /api/runs/{run_id}")
+    status: RunStatusName = Field(default="pending", description="начальный статус")
 
 
 class RunInfo(BaseModel):
     """Строка portal_runs: состояние/конфигурация/результат прогона."""
-    run_id: int
-    kind: RunKind
-    status: RunStatusName
-    parent_id: Optional[int] = None
-    publication_id: Optional[int] = None
-    config: Dict[str, Any]
-    result: Optional[Dict[str, Any]] = None
-    progress: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
-    created_at: Optional[str] = None
-    started_at: Optional[str] = None
-    finished_at: Optional[str] = None
+    run_id: int = Field(description="номер прогона")
+    kind: RunKind = Field(
+        description="вид: single · experiment · experiment_item · study · calibration · "
+                    "ingest · ingest_item")
+    status: RunStatusName = Field(
+        description="pending · running · done · error · cancelled · interrupted "
+                    "(прерван перезапуском портала)")
+    parent_id: Optional[int] = Field(
+        default=None,
+        description="родительский прогон: эксперимент для документа, исследование для эксперимента")
+    publication_id: Optional[int] = Field(default=None, description="публикация, над которой прогон")
+    config: Dict[str, Any] = Field(description="полная конфигурация запуска (провенанс)")
+    result: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="итог; для документного прогона — summary, class, q, z, iterations, "
+                    "stop_reason, keywords, abstract_id, timings, trajectory; для "
+                    "эксперимента — агрегаты (total, processed, failed, mean_q, share_c1, by_class)")
+    progress: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="ход выполнения: шаг (step) у документного прогона, счётчики у пакетных")
+    error: Optional[str] = Field(default=None, description="причина сбоя при status=error")
+    created_at: Optional[str] = Field(default=None, description="время создания (ISO 8601)")
+    started_at: Optional[str] = Field(default=None, description="время начала выполнения")
+    finished_at: Optional[str] = Field(default=None, description="время завершения")
 
 
 class RunList(BaseModel):
-    total: int
-    items: List[RunInfo]
+    """Страница списка прогонов."""
+    total: int = Field(description="сколько прогонов подходит под фильтр (без учёта limit/offset)")
+    items: List[RunInfo] = Field(description="прогоны страницы, новые сверху")
 
 
 class ExperimentDetail(BaseModel):
     """Эксперимент (родительский прогон) + его элементы по документам."""
-    experiment: "RunInfo"
-    items: List["RunInfo"]
+    experiment: "RunInfo" = Field(description="сам эксперимент: конфигурация, прогресс, агрегаты")
+    items: List["RunInfo"] = Field(description="прогоны по документам выборки")
 
 
 class StudyDetail(BaseModel):
     """Исследование (факторный перебор) + его конфигурации-эксперименты."""
-    study: "RunInfo"
-    experiments: List["RunInfo"]
+    study: "RunInfo" = Field(
+        description="само исследование; в result.rows — сводка «бэкенд × модель × режим»")
+    experiments: List["RunInfo"] = Field(description="эксперименты — по одному на конфигурацию сетки")
 
 
 # ── Загрузка документов в корпус (фича ingest) ───────────────────────────
@@ -489,41 +521,44 @@ class PublicationDetail(BaseModel):
 
 class PublicationInfo(BaseModel):
     """Лёгкая строка публикации для выбора подвыборки (без текстов)."""
-    id: int
-    title: str
-    tag: Optional[str] = None
-    source: Optional[str] = None
-    chars: Optional[int] = None
-    has_clean: bool = False
-    has_author_abstract: bool = False
+    id: int = Field(description="номер публикации (publication_id)")
+    title: str = Field(description="заголовок")
+    tag: Optional[str] = Field(default=None, description="тег (научная область)")
+    source: Optional[str] = Field(default=None, description="набор: 480, 17k, portal и др.")
+    chars: Optional[int] = Field(default=None, description="длина текста, символов")
+    has_clean: bool = Field(default=False, description="есть очищенный текст")
+    has_author_abstract: bool = Field(default=False, description="есть авторский реферат")
 
 
 class PublicationList(BaseModel):
-    total: int
-    items: List[PublicationInfo]
+    """Страница списка публикаций."""
+    total: int = Field(description="сколько публикаций подходит под фильтр")
+    items: List[PublicationInfo] = Field(description="публикации страницы")
 
 
 class LoadModelRequest(BaseModel):
     """Прокси выбора модели: portal модели не грузит, зовёт KGS /load_model."""
-    model: str
+    model: str = Field(description="идентификатор модели; для ollama — тег, веса скачиваются при отсутствии")
     backend: Optional[str] = Field(
         default=None, description="transformers | ollama | openrouter | dummy")
 
 
 class ServiceStatus(BaseModel):
     """Индикатор доступности одного сервиса (§7)."""
-    status: Literal["ok", "unavailable", "error", "dummy", "not_configured"]
-    url: Optional[str] = None
-    latency_ms: Optional[float] = None
-    detail: Optional[str] = None
+    status: Literal["ok", "unavailable", "error", "dummy", "not_configured"] = Field(
+        description="ok — работает; dummy — клиент-заглушка; unavailable — не отвечает; "
+                    "error — отвечает с ошибкой; not_configured — не задано подключение")
+    url: Optional[str] = Field(default=None, description="опрошенный адрес")
+    latency_ms: Optional[float] = Field(default=None, description="время отклика, мс")
+    detail: Optional[str] = Field(default=None, description="пояснение (текст ошибки)")
 
 
 class ServicesResponse(BaseModel):
     """Индикаторы всех зависимостей портала."""
-    kwe: ServiceStatus
-    kgs: ServiceStatus
-    tsm: ServiceStatus
-    db: ServiceStatus
+    kwe: ServiceStatus = Field(description="KWE — извлечение терминов")
+    kgs: ServiceStatus = Field(description="KGS — генерация рефератов")
+    tsm: ServiceStatus = Field(description="TSM — диагностика и калибровка")
+    db: ServiceStatus = Field(description="база данных")
 
 
 class ErrorResponse(BaseModel):
@@ -535,6 +570,7 @@ class ErrorResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     """Собственный health портала (быстрый, без опроса соседей)."""
-    status: str
-    version: str
-    db: Literal["configured", "not_configured"]
+    status: str = Field(description="ok, если процесс жив")
+    version: str = Field(description="версия портала")
+    db: Literal["configured", "not_configured"] = Field(
+        description="задан ли DB_DSN (не факт соединения — его проверяет GET /api/services)")

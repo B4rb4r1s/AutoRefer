@@ -11,6 +11,13 @@
 разработки — *чем проще, тем лучше*: синхронные HTTP-вызовы, фоновые задачи без
 брокеров, состояние процессов в БД, чёткое разделение ответственности.
 
+**Документация по ролям** — в [`docs/`](docs/README.md):
+[руководство пользователя](docs/user-guide.md) (работа в портале),
+[памятка эксперту](docs/expert-guide.md),
+[руководство администратора](docs/admin-guide.md) (развёртывание и
+эксплуатация), [руководство программиста](docs/developer-guide.md)
+(устройство кода и доработки).
+
 ---
 
 ## 1. Состав системы
@@ -599,6 +606,10 @@ AutoRefer/
 ├── .env.example               # переменные окружения
 ├── REQUIREMENTS.md            # системные требования (железо, VRAM, объёмы)
 ├── API.md                     # руководство по интеграции: функции и вызовы
+├── docs/                      # документация по ролям: пользователь, эксперт,
+│                              #   администратор, программист; img/ — рисунки;
+│                              #   api-reference/ — справочник API (генерируется
+│                              #   tools/build_api_reference.py из OpenAPI)
 ├── portal/                    # оркестратор и главное приложение (:8080)
 │   ├── src/                   # api, orchestrator, experiments, study, calibration,
 │   │                          #   ingest, expert, questionnaire, clients/, db,
@@ -671,19 +682,21 @@ AutoRefer/
 
 ```bash
 # Портал (через WSL-venv .auref): контракты, клиенты, движки, экспертиза, e2e
-.auref/bin/python -m pytest portal/tests -q          # 133 (с БД) / 113 без БД
+.auref/bin/python -m pytest portal/tests -q          # 115 + 2 пропуска без БД
 # Компоненты — каждый из своего каталога, тем же интерпретатором:
-cd modules/KWE && ../../.auref/bin/python -m pytest tests -q   # 99 (~105 с)
-cd modules/KGS && ../../.auref/bin/python -m pytest tests -q   # 87
+cd modules/KWE && ../../.auref/bin/python -m pytest tests -q   # 99 (~1,5 мин)
+cd modules/KGS && ../../.auref/bin/python -m pytest tests -q   # 94
 cd modules/TSM && ../../.auref/bin/python -m pytest tests -q   # 76
+.auref/bin/python -m pytest data/tests -q                      # 17 (разбор PDF)
 ```
 
-Состояние на 2026-08-31: портал 113 passed + 2 skipped без БД (модули
-`test_data_page` и `test_e2e_run` целиком пропускаются, с БД добавляют 20
-тестов до 133), KWE 99/99, TSM 76/76, KGS 86 из 87 — красный
+Состояние на 2026-10-13: портал 115 passed + 2 skipped без БД (модули
+`test_data_page` и `test_e2e_run` целиком пропускаются), KWE 99/99, TSM 76/76,
+`data/tests` 17/17, KGS 93 из 94 — красный
 `test_openrouter.py::test_parse_openai_schema` обращается к методу
 `OpenAICompatGenerator._parse`, переименованному в `_extract` при рефакторинге
-генераторов; тест устарел, поведение сервиса корректно.
+генераторов; тест устарел, поведение сервиса корректно. Подробнее о тестах —
+[`docs/developer-guide.md`](docs/developer-guide.md), раздел 6.
 
 E2E-тесты портала и живой стенд используют локальную БД (`data/articles_pgdata`),
 поднимаемую через `docker compose up db`; без БД такие тесты пропускаются.

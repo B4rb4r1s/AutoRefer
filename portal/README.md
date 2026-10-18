@@ -36,20 +36,31 @@ src/
   results.py      # CSV-выгрузка результатов эксперимента        (реализовано, Ф3)
   calibration.py  # запуск калибровки через TSM (§6)             (реализовано, Ф4)
   study.py        # факторный перебор Главы 4 (§9): сетка+раннер (реализовано, Ф6)
+  ingest.py       # загрузка PDF: разбор в стейджинг → запись в корпус (сверх брифа)
+  expert.py       # экспертиза: отбор выборки, критерии и недостатки (сверх брифа)
+  questionnaire.py # анкета эксперта в Markdown: выгрузка и разбор   (сверх брифа)
 web/              # операторский интерфейс (vanilla JS, без сборки):
                   #   index.html + run.js — консоль запуска (§4)
                   #   experiments.html + experiments.js — эксперименты (§5)
                   #   studies.html + studies.js — факторный перебор (§9)
                   #   calibration.html + calibration.js — калибровка (§6)
                   #   history.html + history.js — история из БД
+                  #   data.html + data.js — обзор БД, загрузка PDF, уборка
+                  #   expert-studies.html + .js — экспертиза (оператор)
+                  #   expert.html + expert.js — рабочее место эксперта
                   #   common.js — индикаторы, палитра c1…c7, рендер результата
                   #   styles.css — светлая/тёмная тема
-tests/            # контракты, клиенты (MockTransport), live-БД (skip без PG)
+tests/            # контракты, клиенты, движки, экспертиза, live-БД (skip без PG)
 scripts/export_openapi.py   # выгрузка openapi.json в docs/api/
 results/          # CSV-выгрузки экспериментов (runtime, вне VCS)
 ```
 
 ## Контракт API
+
+Ниже — основные операции. Полный перечень (около 50, включая страницу
+«Данные», загрузку PDF, провенанс исследований и ранжирование) — в Swagger
+`/docs` и в `docs/api/portal.openapi.json`; описание для интеграторов — в
+корневом `API.md`.
 
 | Метод | Путь | Назначение |
 |------|------|-----------|
@@ -169,19 +180,13 @@ docker run --rm -p 8080:8080 -e KWE_URL=http://kwe:8008 \
 ## Тесты
 
 ```bash
-# Контракты API, клиенты, оркестратор на фейках (сервисы и БД не нужны):
-.auref/bin/python portal/tests/test_contracts.py
-.auref/bin/python portal/tests/test_clients.py
-.auref/bin/python portal/tests/test_orchestrator.py
-.auref/bin/python portal/tests/test_experiments.py
-.auref/bin/python portal/tests/test_calibration.py
-.auref/bin/python portal/tests/test_study.py
-# Слой прогонов и живой e2e (прогон/эксперимент/калибровка/исследование; PG, иначе SKIP):
-.auref/bin/python portal/tests/test_db_runs.py
-.auref/bin/python portal/tests/test_e2e_run.py
-# или всё разом:
-.auref/bin/python -m pytest portal/tests -q
+.auref/bin/python -m pytest portal/tests -q     # из корня репозитория
 ```
+
+Без базы e2e-модули (`test_e2e_run`, `test_data_page`) пропускаются. С базой
+(ищется по `DB_DSN`, затем `localhost:5534` и `:5535`) они пишут тестовые
+прогоны и публикации и убирают их за собой — не направляйте их на удалённую
+исследовательскую БД. Подробнее — `docs/developer-guide.md`, раздел 6.
 
 ## Результаты на диске
 

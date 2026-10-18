@@ -325,15 +325,18 @@
         "properties": {
           "tsm_url": {
             "type": "string",
-            "title": "Tsm Url"
+            "title": "Tsm Url",
+            "description": "Адрес TSM"
           },
           "tsm_ok": {
             "type": "boolean",
-            "title": "Tsm Ok"
+            "title": "Tsm Ok",
+            "description": "TSM отвечает (или включена его заглушка): доступен режим с диагнозом"
           },
           "tsm_mode": {
             "type": "string",
-            "title": "Tsm Mode"
+            "title": "Tsm Mode",
+            "description": "`live` — настоящий TSM, `dummy` — заглушка"
           },
           "kwe_url": {
             "anyOf": [
@@ -344,7 +347,8 @@
                 "type": "null"
               }
             ],
-            "title": "Kwe Url"
+            "title": "Kwe Url",
+            "description": "Адрес KWE, если задан `KWE_URL`"
           },
           "kwe_ok": {
             "anyOf": [
@@ -355,22 +359,26 @@
                 "type": "null"
               }
             ],
-            "title": "Kwe Ok"
+            "title": "Kwe Ok",
+            "description": "KWE отвечает; пусто — KWE не опрашивался"
           },
           "backends": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Backends"
+            "title": "Backends",
+            "description": "Бэкенды, доступные для выбора"
           },
           "default_backend": {
             "type": "string",
-            "title": "Default Backend"
+            "title": "Default Backend",
+            "description": "Бэкенд по умолчанию"
           },
           "dummy": {
             "type": "boolean",
-            "title": "Dummy"
+            "title": "Dummy",
+            "description": "Включена заглушка генератора (`KGS_DUMMY`)"
           }
         },
         "type": "object",
@@ -420,27 +428,33 @@
         "properties": {
           "status": {
             "type": "string",
-            "title": "Status"
+            "title": "Status",
+            "description": "`ok`, если процесс жив"
           },
           "backend": {
             "type": "string",
-            "title": "Backend"
+            "title": "Backend",
+            "description": "Бэкенд по умолчанию: `transformers`, `ollama`, `openrouter` или `dummy`"
           },
           "model": {
             "type": "string",
-            "title": "Model"
+            "title": "Model",
+            "description": "Модель по умолчанию"
           },
           "dummy": {
             "type": "boolean",
-            "title": "Dummy"
+            "title": "Dummy",
+            "description": "Включена заглушка генератора (`KGS_DUMMY`)"
           },
           "tsm_url": {
             "type": "string",
-            "title": "Tsm Url"
+            "title": "Tsm Url",
+            "description": "Адрес TSM, к которому обращается цикл"
           },
           "db": {
             "type": "string",
-            "title": "Db"
+            "title": "Db",
+            "description": "`configured` — задан `DB_DSN` и рефераты сохраняются; `unset` — не сохраняются"
           }
         },
         "type": "object",
@@ -452,21 +466,24 @@
           "tsm_url",
           "db"
         ],
-        "title": "HealthResponse"
+        "title": "HealthResponse",
+        "description": "Состояние сервиса и его конфигурация генерации."
       },
       "IterateRequest": {
         "properties": {
           "original_text": {
             "type": "string",
             "minLength": 1,
-            "title": "Original Text"
+            "title": "Original Text",
+            "description": "d — текст статьи"
           },
           "keywords": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Keywords"
+            "title": "Keywords",
+            "description": "K — ключевые термины по убыванию веса. KGS термины не извлекает"
           },
           "profile_id": {
             "anyOf": [
@@ -477,7 +494,8 @@
                 "type": "null"
               }
             ],
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Калибровочный профиль TSM. Обязателен при `lang=ru`"
           },
           "lang": {
             "type": "string",
@@ -486,6 +504,7 @@
               "en"
             ],
             "title": "Lang",
+            "description": "Язык реферата: `ru` — цикл с диагнозом; `en` — один проход без диагноза и без терминов",
             "default": "ru"
           },
           "mode": {
@@ -504,7 +523,8 @@
                 "type": "null"
               }
             ],
-            "title": "Mode"
+            "title": "Mode",
+            "description": "Пресет режима E1–E5 — задаёт три флага ниже. Флаг, переданный явно, перекрывает пресет"
           },
           "use_keywords": {
             "anyOf": [
@@ -515,7 +535,8 @@
                 "type": "null"
               }
             ],
-            "title": "Use Keywords"
+            "title": "Use Keywords",
+            "description": "Подавать ли модели ключевые термины"
           },
           "use_feedback": {
             "anyOf": [
@@ -526,7 +547,8 @@
                 "type": "null"
               }
             ],
-            "title": "Use Feedback"
+            "title": "Use Feedback",
+            "description": "Итерационный режим с коррекцией по диагнозу; `false` — один проход"
           },
           "revise": {
             "anyOf": [
@@ -537,7 +559,8 @@
                 "type": "null"
               }
             ],
-            "title": "Revise"
+            "title": "Revise",
+            "description": "Ревизия: на шаге коррекции модель правит свой предыдущий реферат, а не пишет заново (только в итерационном режиме)"
           },
           "theta0": {
             "anyOf": [
@@ -547,7 +570,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Стартовые параметры θ₀. Пусто — значения по умолчанию сервиса"
           },
           "t_max": {
             "anyOf": [
@@ -559,7 +583,8 @@
                 "type": "null"
               }
             ],
-            "title": "T Max"
+            "title": "T Max",
+            "description": "Бюджет итераций. Пусто — из конфигурации (`KGS_T_MAX`, по умолчанию 5)"
           },
           "model": {
             "anyOf": [
@@ -570,7 +595,8 @@
                 "type": "null"
               }
             ],
-            "title": "Model"
+            "title": "Model",
+            "description": "Модель генерации (`GET /models`). Пусто — модель по умолчанию выбранного бэкенда"
           },
           "backend": {
             "anyOf": [
@@ -587,7 +613,8 @@
                 "type": "null"
               }
             ],
-            "title": "Backend"
+            "title": "Backend",
+            "description": "Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса"
           },
           "think": {
             "anyOf": [
@@ -598,7 +625,8 @@
                 "type": "null"
               }
             ],
-            "title": "Think"
+            "title": "Think",
+            "description": "Режим размышления reasoning-моделей. Пусто — как в конфигурации сервиса"
           },
           "num_ctx": {
             "anyOf": [
@@ -610,7 +638,8 @@
                 "type": "null"
               }
             ],
-            "title": "Num Ctx"
+            "title": "Num Ctx",
+            "description": "Контекстное окно Ollama в токенах (вход и выход вместе). Пусто — максимум модели"
           },
           "publication_id": {
             "anyOf": [
@@ -621,7 +650,8 @@
                 "type": "null"
               }
             ],
-            "title": "Publication Id"
+            "title": "Publication Id",
+            "description": "Публикация в БД. Если задана, лучший реферат сохраняется в `abstracts`, а TSM записывает его метрики"
           }
         },
         "type": "object",
@@ -635,7 +665,8 @@
         "properties": {
           "best_summary": {
             "type": "string",
-            "title": "Best Summary"
+            "title": "Best Summary",
+            "description": "r* — лучший реферат траектории (по максимуму Q)"
           },
           "best_q": {
             "anyOf": [
@@ -646,15 +677,18 @@
                 "type": "null"
               }
             ],
-            "title": "Best Q"
+            "title": "Best Q",
+            "description": "Q* — его метрика (пусто при `lang=en`)"
           },
           "best_iteration": {
             "type": "integer",
-            "title": "Best Iteration"
+            "title": "Best Iteration",
+            "description": "Номер итерации лучшего реферата"
           },
           "total_iterations": {
             "type": "integer",
-            "title": "Total Iterations"
+            "title": "Total Iterations",
+            "description": "Сколько итераций выполнено"
           },
           "reached_target": {
             "anyOf": [
@@ -665,27 +699,32 @@
                 "type": "null"
               }
             ],
-            "title": "Reached Target"
+            "title": "Reached Target",
+            "description": "Попала ли последняя итерация в целевую зону c1 (пусто при `lang=en`)"
           },
           "stop_reason": {
             "type": "string",
-            "title": "Stop Reason"
+            "title": "Stop Reason",
+            "description": "Причина останова: `reached_target`, `q_early_stop`, `t_max_reached`, `stagnation`, `stuck_theta`, `single_pass`"
           },
           "trajectory": {
             "items": {
               "$ref": "#/components/schemas/IterationRecord"
             },
             "type": "array",
-            "title": "Trajectory"
+            "title": "Trajectory",
+            "description": "Траектория H — все итерации"
           },
           "resolved": {
             "additionalProperties": true,
             "type": "object",
-            "title": "Resolved"
+            "title": "Resolved",
+            "description": "Фактически применённая конфигурация: флаги после разбора пресета, θ₀, язык — для воспроизводимости"
           },
           "model": {
             "type": "string",
-            "title": "Model"
+            "title": "Model",
+            "description": "Модель, которая генерировала"
           },
           "abstract_id": {
             "anyOf": [
@@ -696,7 +735,8 @@
                 "type": "null"
               }
             ],
-            "title": "Abstract Id"
+            "title": "Abstract Id",
+            "description": "Номер лучшего реферата в БД, если он был записан"
           },
           "trajectory_file": {
             "anyOf": [
@@ -707,7 +747,8 @@
                 "type": "null"
               }
             ],
-            "title": "Trajectory File"
+            "title": "Trajectory File",
+            "description": "Путь к JSON-файлу траектории на сервере (`runs/`)"
           }
         },
         "type": "object",
@@ -727,14 +768,17 @@
         "properties": {
           "iteration": {
             "type": "integer",
-            "title": "Iteration"
+            "title": "Iteration",
+            "description": "Номер итерации, с 0"
           },
           "theta": {
-            "$ref": "#/components/schemas/Theta"
+            "$ref": "#/components/schemas/Theta",
+            "description": "Параметры θ, с которыми сгенерирован этот вариант"
           },
           "summary_text": {
             "type": "string",
-            "title": "Summary Text"
+            "title": "Summary Text",
+            "description": "Текст реферата этой итерации"
           },
           "z": {
             "anyOf": [
@@ -744,7 +788,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "z-отклонения (пусто при `lang=en`)"
           },
           "class": {
             "anyOf": [
@@ -764,7 +809,8 @@
                 "type": "null"
               }
             ],
-            "title": "Class"
+            "title": "Class",
+            "description": "Диагноз c1…c7 (пусто при `lang=en`)"
           },
           "q": {
             "anyOf": [
@@ -775,26 +821,31 @@
                 "type": "null"
               }
             ],
-            "title": "Q"
+            "title": "Q",
+            "description": "Метрика Q (пусто при `lang=en`)"
           },
           "action": {
             "type": "string",
             "title": "Action",
+            "description": "Что политика изменила в θ после диагноза; пусто, если на этой итерации цикл остановился",
             "default": ""
           },
           "seconds": {
             "type": "number",
             "title": "Seconds",
+            "description": "Длительность итерации, с: генерация и диагноз",
             "default": 0.0
           },
           "gen_seconds": {
             "type": "number",
             "title": "Gen Seconds",
+            "description": "Из них — генерация, с",
             "default": 0.0
           },
           "diag_seconds": {
             "type": "number",
             "title": "Diag Seconds",
+            "description": "Из них — вызов TSM `/diagnose`, с",
             "default": 0.0
           }
         },
@@ -811,7 +862,8 @@
         "properties": {
           "model": {
             "type": "string",
-            "title": "Model"
+            "title": "Model",
+            "description": "Идентификатор модели; для `ollama` — тег, веса будут скачаны при отсутствии"
           },
           "backend": {
             "anyOf": [
@@ -828,28 +880,33 @@
                 "type": "null"
               }
             ],
-            "title": "Backend"
+            "title": "Backend",
+            "description": "Бэкенд. Пусто — бэкенд по умолчанию сервиса"
           }
         },
         "type": "object",
         "required": [
           "model"
         ],
-        "title": "LoadModelRequest"
+        "title": "LoadModelRequest",
+        "description": "Запрос на предзагрузку модели."
       },
       "LoadModelResponse": {
         "properties": {
           "status": {
             "type": "string",
-            "title": "Status"
+            "title": "Status",
+            "description": "`ok` — модель готова к генерации"
           },
           "model": {
             "type": "string",
-            "title": "Model"
+            "title": "Model",
+            "description": "Идентификатор загруженной модели"
           },
           "backend": {
             "type": "string",
-            "title": "Backend"
+            "title": "Backend",
+            "description": "Бэкенд, в который она загружена"
           }
         },
         "type": "object",
@@ -858,21 +915,25 @@
           "model",
           "backend"
         ],
-        "title": "LoadModelResponse"
+        "title": "LoadModelResponse",
+        "description": "Результат предзагрузки модели."
       },
       "ModelInfo": {
         "properties": {
           "id": {
             "type": "string",
-            "title": "Id"
+            "title": "Id",
+            "description": "Идентификатор для поля `model` (тег Ollama, репозиторий Hugging Face, id облачной модели)"
           },
           "loaded": {
             "type": "boolean",
-            "title": "Loaded"
+            "title": "Loaded",
+            "description": "Модель уже загружена в память"
           },
           "backend": {
             "type": "string",
-            "title": "Backend"
+            "title": "Backend",
+            "description": "Бэкенд, которому принадлежит модель"
           }
         },
         "type": "object",
@@ -881,20 +942,23 @@
           "loaded",
           "backend"
         ],
-        "title": "ModelInfo"
+        "title": "ModelInfo",
+        "description": "Модель в перечне бэкенда."
       },
       "ModelsResponse": {
         "properties": {
           "default": {
             "type": "string",
-            "title": "Default"
+            "title": "Default",
+            "description": "Модель по умолчанию для этого бэкенда"
           },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ModelInfo"
             },
             "type": "array",
-            "title": "Models"
+            "title": "Models",
+            "description": "Доступные модели"
           }
         },
         "type": "object",
@@ -902,7 +966,8 @@
           "default",
           "models"
         ],
-        "title": "ModelsResponse"
+        "title": "ModelsResponse",
+        "description": "Перечень моделей бэкенда."
       },
       "RegistriesResponse": {
         "properties": {
@@ -911,14 +976,16 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Instructions"
+            "title": "Instructions",
+            "description": "Допустимые значения `theta.instruction`"
           },
           "formats": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Formats"
+            "title": "Formats",
+            "description": "Допустимые значения `theta.fmt`"
           }
         },
         "type": "object",
@@ -934,14 +1001,16 @@
           "original_text": {
             "type": "string",
             "minLength": 1,
-            "title": "Original Text"
+            "title": "Original Text",
+            "description": "d — текст статьи"
           },
           "keywords": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Keywords"
+            "title": "Keywords",
+            "description": "K — ключевые термины по убыванию веса. Пустой список — генерация без терминов. KGS термины не извлекает"
           },
           "profile_id": {
             "anyOf": [
@@ -952,7 +1021,8 @@
                 "type": "null"
               }
             ],
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Калибровочный профиль TSM. Обязателен при `lang=ru`, при `lang=en` не используется"
           },
           "lang": {
             "type": "string",
@@ -961,6 +1031,7 @@
               "en"
             ],
             "title": "Lang",
+            "description": "Язык реферата: `ru` — с диагнозом TSM; `en` — без диагноза и без терминов",
             "default": "ru"
           },
           "theta": {
@@ -971,7 +1042,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Параметры генерации θ. Пусто — θ₀ из конфигурации"
           },
           "model": {
             "anyOf": [
@@ -982,7 +1054,8 @@
                 "type": "null"
               }
             ],
-            "title": "Model"
+            "title": "Model",
+            "description": "Модель генерации (`GET /models`). Пусто — модель по умолчанию выбранного бэкенда"
           },
           "backend": {
             "anyOf": [
@@ -999,7 +1072,8 @@
                 "type": "null"
               }
             ],
-            "title": "Backend"
+            "title": "Backend",
+            "description": "Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса"
           },
           "think": {
             "anyOf": [
@@ -1010,7 +1084,8 @@
                 "type": "null"
               }
             ],
-            "title": "Think"
+            "title": "Think",
+            "description": "Режим размышления reasoning-моделей. Пусто — как в конфигурации сервиса. Параметр генерации, не часть θ"
           },
           "num_ctx": {
             "anyOf": [
@@ -1022,7 +1097,8 @@
                 "type": "null"
               }
             ],
-            "title": "Num Ctx"
+            "title": "Num Ctx",
+            "description": "Контекстное окно Ollama в токенах (вход и выход вместе). Пусто — максимум модели"
           },
           "publication_id": {
             "anyOf": [
@@ -1033,7 +1109,8 @@
                 "type": "null"
               }
             ],
-            "title": "Publication Id"
+            "title": "Publication Id",
+            "description": "Публикация в БД. Если задана, реферат сохраняется в `abstracts`, а TSM записывает его метрики"
           }
         },
         "type": "object",
@@ -1047,7 +1124,8 @@
         "properties": {
           "summary": {
             "type": "string",
-            "title": "Summary"
+            "title": "Summary",
+            "description": "Текст реферата"
           },
           "class": {
             "anyOf": [
@@ -1067,7 +1145,8 @@
                 "type": "null"
               }
             ],
-            "title": "Class"
+            "title": "Class",
+            "description": "Диагностический класс c1…c7 (пусто при `lang=en`)"
           },
           "q": {
             "anyOf": [
@@ -1078,7 +1157,8 @@
                 "type": "null"
               }
             ],
-            "title": "Q"
+            "title": "Q",
+            "description": "Метрика качества Q (пусто при `lang=en`)"
           },
           "z": {
             "anyOf": [
@@ -1088,11 +1168,13 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "z-отклонения по осям (пусто при `lang=en`)"
           },
           "model": {
             "type": "string",
-            "title": "Model"
+            "title": "Model",
+            "description": "Модель, которая сгенерировала реферат"
           },
           "abstract_id": {
             "anyOf": [
@@ -1103,7 +1185,8 @@
                 "type": "null"
               }
             ],
-            "title": "Abstract Id"
+            "title": "Abstract Id",
+            "description": "Номер реферата в БД, если он был записан"
           }
         },
         "type": "object",
@@ -1119,11 +1202,13 @@
           "instruction": {
             "type": "string",
             "title": "Instruction",
+            "description": "ι — инструкция (стиль реферата): ключ реестра `GET /registries`",
             "default": "INSTR_NEUTRAL"
           },
           "fmt": {
             "type": "string",
             "title": "Fmt",
+            "description": "f — формат подачи ключевых терминов: ключ реестра `GET /registries`",
             "default": "FMT_LIST"
           },
           "k": {
@@ -1131,6 +1216,7 @@
             "maximum": 30.0,
             "minimum": 5.0,
             "title": "K",
+            "description": "Сколько первых (самых весомых) терминов подать модели",
             "default": 15
           },
           "temperature": {
@@ -1138,6 +1224,7 @@
             "maximum": 0.9,
             "minimum": 0.1,
             "title": "Temperature",
+            "description": "τ — температура генерации",
             "default": 0.3
           },
           "target_words": {
@@ -1150,7 +1237,8 @@
                 "type": "null"
               }
             ],
-            "title": "Target Words"
+            "title": "Target Words",
+            "description": "s — целевая длина реферата в словах. Пусто — длина по умолчанию для инструкции (150; сжатая — 100, детализирующая — 200)"
           },
           "instruction_text": {
             "anyOf": [
@@ -1161,7 +1249,8 @@
                 "type": "null"
               }
             ],
-            "title": "Instruction Text"
+            "title": "Instruction Text",
+            "description": "Свой текст системной инструкции вместо ключа `instruction` (только для стартового θ₀)"
           },
           "format_template": {
             "anyOf": [
@@ -1172,7 +1261,8 @@
                 "type": "null"
               }
             ],
-            "title": "Format Template"
+            "title": "Format Template",
+            "description": "Свой шаблон блока терминов с плейсхолдером `{keywords}` вместо формата `fmt` (только для стартового θ₀)"
           },
           "user_template": {
             "anyOf": [
@@ -1183,7 +1273,8 @@
                 "type": "null"
               }
             ],
-            "title": "User Template"
+            "title": "User Template",
+            "description": "Свой текст пользовательского сообщения вместо штатной шапки запроса; подставляются `{target_words}` и `{document}` (если `{document}` не упомянут, текст статьи дописывается в конец). В режиме ревизии (E5) не действует"
           }
         },
         "type": "object",
@@ -1227,15 +1318,18 @@
         "properties": {
           "lex": {
             "type": "number",
-            "title": "Lex"
+            "title": "Lex",
+            "description": "Лексическая ось (ROUGE-L): > 0 — избыточное копирование оригинала, < 0 — утрата терминологии"
           },
           "sem": {
             "type": "number",
-            "title": "Sem"
+            "title": "Sem",
+            "description": "Семантическая ось (BERTScore): < 0 — смысл передан не полностью, > 0 — семантический выброс"
           },
           "comp": {
             "type": "number",
-            "title": "Comp"
+            "title": "Comp",
+            "description": "Ось сжатия: > 0 — реферат длиннее нормы, < 0 — короче"
           }
         },
         "type": "object",

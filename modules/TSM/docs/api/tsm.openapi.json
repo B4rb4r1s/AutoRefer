@@ -84,8 +84,13 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "Идентификатор профиля из `GET /profiles`",
+              "examples": [
+                "calib-480-v15-rRl"
+              ],
               "title": "Profile Id"
-            }
+            },
+            "description": "Идентификатор профиля из `GET /profiles`"
           }
         ],
         "responses": {
@@ -412,6 +417,7 @@
           "source": {
             "type": "string",
             "title": "Source",
+            "description": "Набор публикаций (`publications.source`) с авторскими рефератами",
             "default": "480"
           },
           "tag": {
@@ -423,41 +429,49 @@
                 "type": "null"
               }
             ],
-            "title": "Tag"
+            "title": "Tag",
+            "description": "Ограничить выборку тегом (научной областью)"
           },
           "h_lex": {
             "type": "number",
             "title": "H Lex",
+            "description": "Асимметрия ядра штрафа по лексической оси (1 — симметрично)",
             "default": 1.0
           },
           "h_sem": {
             "type": "number",
             "title": "H Sem",
+            "description": "Асимметрия по семантической оси: > 1 — мягче штраф за положительные отклонения",
             "default": 2.0
           },
           "h_comp": {
             "type": "number",
             "title": "H Comp",
+            "description": "Асимметрия по оси сжатия",
             "default": 1.5
           },
           "beta": {
             "type": "number",
             "title": "Beta",
+            "description": "Крутизна перехода между ветвями асимметричного ядра",
             "default": 2.0
           },
           "alpha": {
             "type": "number",
             "title": "Alpha",
+            "description": "Перцентиль (%) для порогов классов: чем больше, тем строже целевая зона",
             "default": 20.0
           },
           "kfold": {
             "type": "integer",
             "title": "Kfold",
+            "description": "Число фолдов для оценки μ/σ; < 2 — обычные среднее и стандартное отклонение",
             "default": 5
           },
           "bootstrap": {
             "type": "integer",
             "title": "Bootstrap",
+            "description": "Число бутстрэп-повторов для доверительных интервалов; 0 — не считать",
             "default": 0
           },
           "encoder": {
@@ -469,7 +483,8 @@
                 "type": "null"
               }
             ],
-            "title": "Encoder"
+            "title": "Encoder",
+            "description": "Энкодер BERTScore. Пусто — `TSM_ENCODER` (по умолчанию `ai-forever/ruRoberta-large`)"
           },
           "label": {
             "anyOf": [
@@ -480,7 +495,8 @@
                 "type": "null"
               }
             ],
-            "title": "Label"
+            "title": "Label",
+            "description": "Подпись профиля для списков выбора"
           }
         },
         "type": "object",
@@ -491,26 +507,31 @@
         "properties": {
           "profile_id": {
             "type": "string",
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Идентификатор созданного профиля"
           },
           "corpus_size": {
             "type": "integer",
-            "title": "Corpus Size"
+            "title": "Corpus Size",
+            "description": "Число пар «оригинал — авторский реферат» в выборке"
           },
           "outliers_removed": {
             "type": "integer",
-            "title": "Outliers Removed"
+            "title": "Outliers Removed",
+            "description": "Сколько пар отсеяно как выбросы (3σ)"
           },
           "method": {
             "type": "string",
-            "title": "Method"
+            "title": "Method",
+            "description": "Оценка нормировки: `kfold_avg` (по фолдам) или `plain`"
           },
           "normality_p": {
             "additionalProperties": {
               "type": "number"
             },
             "type": "object",
-            "title": "Normality P"
+            "title": "Normality P",
+            "description": "p-значения проверки нормальности распределений по осям"
           }
         },
         "type": "object",
@@ -521,25 +542,30 @@
           "method",
           "normality_p"
         ],
-        "title": "CalibrateResponse"
+        "title": "CalibrateResponse",
+        "description": "Итог калибровки: созданный профиль и характеристики выборки."
       },
       "DiagnoseFromMetricsRequest": {
         "properties": {
           "s_lex": {
             "type": "number",
-            "title": "S Lex"
+            "title": "S Lex",
+            "description": "ROUGE-L (precision) реферата относительно оригинала"
           },
           "s_sem": {
             "type": "number",
-            "title": "S Sem"
+            "title": "S Sem",
+            "description": "BERTScore F1, посчитанный тем же энкодером, что и в профиле"
           },
           "s_comp": {
             "type": "number",
-            "title": "S Comp"
+            "title": "S Comp",
+            "description": "Коэффициент сжатия в единицах профиля"
           },
           "profile_id": {
             "type": "string",
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Калибровочный профиль (`GET /profiles`)"
           },
           "target_comp_mean": {
             "anyOf": [
@@ -551,7 +577,8 @@
                 "type": "null"
               }
             ],
-            "title": "Target Comp Mean"
+            "title": "Target Comp Mean",
+            "description": "Целевой коэффициент сжатия (целевая длина / длина оригинала). Если задан, заменяет среднее оси сжатия из профиля"
           }
         },
         "type": "object",
@@ -569,16 +596,19 @@
           "original_text": {
             "type": "string",
             "minLength": 1,
-            "title": "Original Text"
+            "title": "Original Text",
+            "description": "Текст оригинала"
           },
           "summary_text": {
             "type": "string",
             "minLength": 1,
-            "title": "Summary Text"
+            "title": "Summary Text",
+            "description": "Текст реферата"
           },
           "profile_id": {
             "type": "string",
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Калибровочный профиль (`GET /profiles`)"
           },
           "publication_id": {
             "anyOf": [
@@ -589,7 +619,8 @@
                 "type": "null"
               }
             ],
-            "title": "Publication Id"
+            "title": "Publication Id",
+            "description": "Публикация в БД. Вместе с `abstract_id` включает запись метрик в `similarity_metrics`"
           },
           "abstract_id": {
             "anyOf": [
@@ -600,7 +631,8 @@
                 "type": "null"
               }
             ],
-            "title": "Abstract Id"
+            "title": "Abstract Id",
+            "description": "Реферат в БД. Вместе с `publication_id` включает запись метрик"
           },
           "target_words": {
             "anyOf": [
@@ -612,7 +644,8 @@
                 "type": "null"
               }
             ],
-            "title": "Target Words"
+            "title": "Target Words",
+            "description": "Целевая длина реферата в словах. Если задана, сжатие оценивается относительно цели, а не нормы корпуса"
           }
         },
         "type": "object",
@@ -627,7 +660,8 @@
       "DiagnoseResponse": {
         "properties": {
           "z": {
-            "$ref": "#/components/schemas/ZScores"
+            "$ref": "#/components/schemas/ZScores",
+            "description": "Отклонения по трём осям в единицах σ калибровочного корпуса"
           },
           "class": {
             "type": "string",
@@ -640,11 +674,13 @@
               "c6",
               "c7"
             ],
-            "title": "Class"
+            "title": "Class",
+            "description": "Диагноз: c1 — целевая зона; c2 — избыточное копирование; c3 — семантическая неполнота; c4 — лексическая неполнота; c5 — недостаточное сжатие; c6 — избыточное сжатие; c7 — семантический выброс"
           },
           "q": {
             "type": "number",
-            "title": "Q"
+            "title": "Q",
+            "description": "Метрика качества Q ∈ (0, 1]; сравнима только внутри одного профиля"
           },
           "metrics": {
             "anyOf": [
@@ -654,7 +690,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Сырые базовые метрики"
           },
           "components": {
             "anyOf": [
@@ -664,7 +701,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Вклады четырёх компонент в Q (с равными весами)"
           }
         },
         "type": "object",
@@ -711,15 +749,18 @@
         "properties": {
           "status": {
             "type": "string",
-            "title": "Status"
+            "title": "Status",
+            "description": "`ok`, если процесс жив"
           },
           "profiles_count": {
             "type": "integer",
-            "title": "Profiles Count"
+            "title": "Profiles Count",
+            "description": "Число доступных калибровочных профилей"
           },
           "db": {
             "type": "string",
-            "title": "Db"
+            "title": "Db",
+            "description": "`configured` — задан `DB_DSN`, метрики записываются; `unset` — не записываются"
           }
         },
         "type": "object",
@@ -728,13 +769,15 @@
           "profiles_count",
           "db"
         ],
-        "title": "HealthResponse"
+        "title": "HealthResponse",
+        "description": "Состояние сервиса."
       },
       "ProfileSummary": {
         "properties": {
           "profile_id": {
             "type": "string",
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Идентификатор профиля"
           },
           "label": {
             "anyOf": [
@@ -745,7 +788,8 @@
                 "type": "null"
               }
             ],
-            "title": "Label"
+            "title": "Label",
+            "description": "Подпись профиля"
           },
           "created_at": {
             "anyOf": [
@@ -756,7 +800,8 @@
                 "type": "null"
               }
             ],
-            "title": "Created At"
+            "title": "Created At",
+            "description": "Время создания"
           },
           "encoder": {
             "anyOf": [
@@ -767,7 +812,8 @@
                 "type": "null"
               }
             ],
-            "title": "Encoder"
+            "title": "Encoder",
+            "description": "Энкодер BERTScore профиля"
           },
           "corpus_size": {
             "anyOf": [
@@ -778,32 +824,38 @@
                 "type": "null"
               }
             ],
-            "title": "Corpus Size"
+            "title": "Corpus Size",
+            "description": "Размер калибровочной выборки"
           }
         },
         "type": "object",
         "required": [
           "profile_id"
         ],
-        "title": "ProfileSummary"
+        "title": "ProfileSummary",
+        "description": "Краткие сведения о профиле для списков выбора."
       },
       "QComponents": {
         "properties": {
           "q_lex": {
             "type": "number",
-            "title": "Q Lex"
+            "title": "Q Lex",
+            "description": "Лексическая компонента, (0, 1]"
           },
           "q_sem": {
             "type": "number",
-            "title": "Q Sem"
+            "title": "Q Sem",
+            "description": "Семантическая компонента, (0, 1]"
           },
           "q_comp": {
             "type": "number",
-            "title": "Q Comp"
+            "title": "Q Comp",
+            "description": "Компонента сжатия, (0, 1]"
           },
           "q_align": {
             "type": "number",
-            "title": "Q Align"
+            "title": "Q Align",
+            "description": "Согласованность лексической и семантической осей, (0, 1]"
           }
         },
         "type": "object",
@@ -820,14 +872,16 @@
         "properties": {
           "profile_id": {
             "type": "string",
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Профиль, относительно которого считается Q"
           },
           "documents": {
             "items": {
               "$ref": "#/components/schemas/RankingDocument"
             },
             "type": "array",
-            "title": "Documents"
+            "title": "Documents",
+            "description": "Документы с наборами и рангами"
           },
           "method": {
             "type": "string",
@@ -839,11 +893,13 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Bootstrap",
+            "description": "Число бутстрэп-повторов (ДИ попарной точности)",
             "default": 2000
           },
           "seed": {
             "type": "integer",
             "title": "Seed",
+            "description": "Зерно генератора для воспроизводимости бутстрэпа",
             "default": 0
           }
         },
@@ -859,11 +915,13 @@
         "properties": {
           "cand_id": {
             "type": "integer",
-            "title": "Cand Id"
+            "title": "Cand Id",
+            "description": "Номер кандидата в наборе документа"
           },
           "abstract_id": {
             "type": "integer",
-            "title": "Abstract Id"
+            "title": "Abstract Id",
+            "description": "Реферат кандидата; метрики берутся из БД"
           }
         },
         "type": "object",
@@ -878,14 +936,16 @@
         "properties": {
           "expert": {
             "type": "string",
-            "title": "Expert"
+            "title": "Expert",
+            "description": "Код эксперта"
           },
           "ranks": {
             "additionalProperties": {
               "type": "integer"
             },
             "type": "object",
-            "title": "Ranks"
+            "title": "Ranks",
+            "description": "Ранги кандидатов: `{cand_id: ранг}`, 1 — лучший; равные ранги — ничья"
           }
         },
         "type": "object",
@@ -899,21 +959,24 @@
         "properties": {
           "item_id": {
             "type": "integer",
-            "title": "Item Id"
+            "title": "Item Id",
+            "description": "Номер документа в экспертном исследовании"
           },
           "candidates": {
             "items": {
               "$ref": "#/components/schemas/RankingCandidate"
             },
             "type": "array",
-            "title": "Candidates"
+            "title": "Candidates",
+            "description": "Рефераты-кандидаты"
           },
           "rankings": {
             "items": {
               "$ref": "#/components/schemas/RankingDocRanking"
             },
             "type": "array",
-            "title": "Rankings"
+            "title": "Rankings",
+            "description": "Упорядочения экспертов"
           }
         },
         "type": "object",
@@ -928,15 +991,18 @@
         "properties": {
           "lex": {
             "type": "number",
-            "title": "Lex"
+            "title": "Lex",
+            "description": "ROUGE-L (precision) реферата относительно оригинала"
           },
           "sem": {
             "type": "number",
-            "title": "Sem"
+            "title": "Sem",
+            "description": "BERTScore F1 реферата относительно оригинала (энкодер — из профиля)"
           },
           "comp": {
             "type": "number",
-            "title": "Comp"
+            "title": "Comp",
+            "description": "Коэффициент сжатия: длина реферата / длина оригинала (единица — из профиля, по умолчанию символы)"
           }
         },
         "type": "object",
@@ -985,15 +1051,18 @@
         "properties": {
           "item_id": {
             "type": "integer",
-            "title": "Item Id"
+            "title": "Item Id",
+            "description": "Номер позиции экспертного исследования"
           },
           "abstract_id": {
             "type": "integer",
-            "title": "Abstract Id"
+            "title": "Abstract Id",
+            "description": "Реферат позиции; его метрики TSM берёт из БД"
           },
           "role": {
             "type": "string",
             "title": "Role",
+            "description": "Роль в выборке: `core` (случайное ядро), `strata` (добор классов), `anchor_*` (якоря)",
             "default": "core"
           },
           "class": {
@@ -1005,7 +1074,8 @@
                 "type": "null"
               }
             ],
-            "title": "Class"
+            "title": "Class",
+            "description": "Диагноз реферата c1…c7"
           }
         },
         "type": "object",
@@ -1020,11 +1090,13 @@
         "properties": {
           "item_id": {
             "type": "integer",
-            "title": "Item Id"
+            "title": "Item Id",
+            "description": "Номер позиции"
           },
           "expert": {
             "type": "string",
-            "title": "Expert"
+            "title": "Expert",
+            "description": "Код эксперта"
           },
           "coherence": {
             "anyOf": [
@@ -1035,7 +1107,8 @@
                 "type": "null"
               }
             ],
-            "title": "Coherence"
+            "title": "Coherence",
+            "description": "Связность, 1–5"
           },
           "consistency": {
             "anyOf": [
@@ -1046,7 +1119,8 @@
                 "type": "null"
               }
             ],
-            "title": "Consistency"
+            "title": "Consistency",
+            "description": "Фактологическая согласованность с документом, 1–5"
           },
           "fluency": {
             "anyOf": [
@@ -1057,7 +1131,8 @@
                 "type": "null"
               }
             ],
-            "title": "Fluency"
+            "title": "Fluency",
+            "description": "Беглость (языковая правильность), 1–5"
           },
           "relevance": {
             "anyOf": [
@@ -1068,14 +1143,16 @@
                 "type": "null"
               }
             ],
-            "title": "Relevance"
+            "title": "Relevance",
+            "description": "Релевантность содержания, 1–5"
           },
           "defects": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Defects"
+            "title": "Defects",
+            "description": "Коды отмеченных недостатков"
           }
         },
         "type": "object",
@@ -1090,28 +1167,32 @@
         "properties": {
           "profile_id": {
             "type": "string",
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "Профиль, относительно которого считаются Q и z"
           },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ValidationItem"
             },
             "type": "array",
-            "title": "Items"
+            "title": "Items",
+            "description": "Позиции выборки"
           },
           "ratings": {
             "items": {
               "$ref": "#/components/schemas/ValidationRating"
             },
             "type": "array",
-            "title": "Ratings"
+            "title": "Ratings",
+            "description": "Оценки экспертов"
           },
           "experts": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Experts"
+            "title": "Experts",
+            "description": "Коды экспертов. Пусто — все из `ratings`"
           },
           "defect_map": {
             "additionalProperties": {
@@ -1143,11 +1224,13 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Bootstrap",
+            "description": "Число бутстрэп-повторов для доверительных интервалов",
             "default": 2000
           },
           "seed": {
             "type": "integer",
             "title": "Seed",
+            "description": "Зерно генератора для воспроизводимости бутстрэпа",
             "default": 0
           }
         },
@@ -1164,15 +1247,18 @@
         "properties": {
           "lex": {
             "type": "number",
-            "title": "Lex"
+            "title": "Lex",
+            "description": "Лексическая ось: > 0 — избыточное копирование оригинала, < 0 — утрата терминологии"
           },
           "sem": {
             "type": "number",
-            "title": "Sem"
+            "title": "Sem",
+            "description": "Семантическая ось: < 0 — смысл передан не полностью, > 0 — семантический выброс"
           },
           "comp": {
             "type": "number",
-            "title": "Comp"
+            "title": "Comp",
+            "description": "Ось сжатия: > 0 — реферат длиннее нормы (или цели), < 0 — короче"
           }
         },
         "type": "object",

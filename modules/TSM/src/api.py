@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Path
 
 from . import calibration, db, service, validation
 from .config import settings
@@ -156,7 +156,9 @@ def get_profiles() -> list[ProfileSummary]:
                               "гиперпараметры h/β/α, пороги q_thr и границы ν, "
                               "метрическая конвенция и метаданные калибровки",
          responses={**ERR_PROFILE_404})
-def get_profile(profile_id: str):
+def get_profile(profile_id: str = Path(
+        description="Идентификатор профиля из `GET /profiles`",
+        examples=["calib-480-v15-rRl"])):
     """Всё содержимое профиля — для воспроизводимости расчёта на стороне клиента.
 
     Метрическая конвенция (вид ROUGE, единицы сжатия, флаг лемматизации, имя

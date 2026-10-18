@@ -105,8 +105,10 @@
                   "type": "null"
                 }
               ],
+              "description": "publications.tag (научная область)",
               "title": "Tag"
-            }
+            },
+            "description": "publications.tag (научная область)"
           },
           {
             "name": "limit",
@@ -116,9 +118,11 @@
               "type": "integer",
               "maximum": 1000,
               "minimum": 1,
+              "description": "размер страницы",
               "default": 50,
               "title": "Limit"
-            }
+            },
+            "description": "размер страницы"
           },
           {
             "name": "offset",
@@ -127,9 +131,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
+              "description": "сдвиг от начала списка",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "сдвиг от начала списка"
           }
         ],
         "responses": {
@@ -198,8 +204,10 @@
                   "type": "null"
                 }
               ],
+              "description": "вид прогона: single, experiment, experiment_item, study, calibration, ingest, ingest_item",
               "title": "Kind"
-            }
+            },
+            "description": "вид прогона: single, experiment, experiment_item, study, calibration, ingest, ingest_item"
           },
           {
             "name": "status",
@@ -214,8 +222,10 @@
                   "type": "null"
                 }
               ],
+              "description": "статус: pending, running, done, error, cancelled, interrupted",
               "title": "Status"
-            }
+            },
+            "description": "статус: pending, running, done, error, cancelled, interrupted"
           },
           {
             "name": "parent_id",
@@ -230,8 +240,10 @@
                   "type": "null"
                 }
               ],
+              "description": "только дочерние прогоны указанного родителя",
               "title": "Parent Id"
-            }
+            },
+            "description": "только дочерние прогоны указанного родителя"
           },
           {
             "name": "limit",
@@ -241,9 +253,11 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
+              "description": "размер страницы",
               "default": 50,
               "title": "Limit"
-            }
+            },
+            "description": "размер страницы"
           },
           {
             "name": "offset",
@@ -252,9 +266,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
+              "description": "сдвиг от начала списка",
               "default": 0,
               "title": "Offset"
-            }
+            },
+            "description": "сдвиг от начала списка"
           }
         ],
         "responses": {
@@ -386,8 +402,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер прогона — `run_id` из ответа запускающей операции",
               "title": "Run Id"
-            }
+            },
+            "description": "Номер прогона — `run_id` из ответа запускающей операции"
           }
         ],
         "responses": {
@@ -459,8 +477,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер прогона — `run_id` из ответа запускающей операции",
               "title": "Run Id"
-            }
+            },
+            "description": "Номер прогона — `run_id` из ответа запускающей операции"
           }
         ],
         "responses": {
@@ -614,8 +634,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер эксперимента — `run_id` из ответа `POST /api/experiments`",
               "title": "Experiment Id"
-            }
+            },
+            "description": "Номер эксперимента — `run_id` из ответа `POST /api/experiments`"
           }
         ],
         "responses": {
@@ -687,8 +709,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер эксперимента — `run_id` из ответа `POST /api/experiments`",
               "title": "Experiment Id"
-            }
+            },
+            "description": "Номер эксперимента — `run_id` из ответа `POST /api/experiments`"
           }
         ],
         "responses": {
@@ -872,8 +896,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`"
           }
         ],
         "responses": {
@@ -945,8 +971,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`"
           }
         ],
         "responses": {
@@ -1014,8 +1042,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`"
           }
         ],
         "responses": {
@@ -1083,8 +1113,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`"
           }
         ],
         "responses": {
@@ -1158,8 +1190,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер факторного исследования — `run_id` из ответа `POST /api/studies`"
           }
         ],
         "responses": {
@@ -1812,8 +1846,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер партии загрузки — `run_id` из ответа предпросмотра",
               "title": "Run Id"
-            }
+            },
+            "description": "Номер партии загрузки — `run_id` из ответа предпросмотра"
           }
         ],
         "responses": {
@@ -1885,8 +1921,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер партии загрузки — `run_id` из ответа предпросмотра",
               "title": "Run Id"
-            }
+            },
+            "description": "Номер партии загрузки — `run_id` из ответа предпросмотра"
           },
           {
             "name": "idx",
@@ -1894,8 +1932,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Порядковый номер документа в партии (`idx` из манифеста)",
               "title": "Idx"
-            }
+            },
+            "description": "Порядковый номер документа в партии (`idx` из манифеста)"
           }
         ],
         "responses": {
@@ -1965,8 +2005,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер партии загрузки — `run_id` из ответа предпросмотра",
               "title": "Run Id"
-            }
+            },
+            "description": "Номер партии загрузки — `run_id` из ответа предпросмотра"
           }
         ],
         "requestBody": {
@@ -2252,8 +2294,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           }
         ],
         "responses": {
@@ -2323,8 +2367,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           }
         ],
         "responses": {
@@ -2394,8 +2440,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           },
           {
             "name": "expert",
@@ -2474,8 +2522,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           }
         ],
         "requestBody": {
@@ -2563,8 +2613,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           }
         ],
         "responses": {
@@ -2634,8 +2686,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           }
         ],
         "requestBody": {
@@ -2725,8 +2779,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           },
           {
             "name": "expert",
@@ -2815,8 +2871,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           }
         ],
         "requestBody": {
@@ -2906,8 +2964,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           },
           {
             "name": "profile_id",
@@ -3053,8 +3113,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           },
           {
             "name": "profile_id",
@@ -3192,8 +3254,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           },
           {
             "name": "table",
@@ -3329,8 +3393,10 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`",
               "title": "Study Id"
-            }
+            },
+            "description": "Номер экспертного исследования (`study_id`); не путать с факторными исследованиями `/api/studies`"
           },
           {
             "name": "status",
@@ -4044,14 +4110,16 @@
       "ExperimentDetail": {
         "properties": {
           "experiment": {
-            "$ref": "#/components/schemas/RunInfo"
+            "$ref": "#/components/schemas/RunInfo",
+            "description": "сам эксперимент: конфигурация, прогресс, агрегаты"
           },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RunInfo"
             },
             "type": "array",
-            "title": "Items"
+            "title": "Items",
+            "description": "прогоны по документам выборки"
           }
         },
         "type": "object",
@@ -4065,10 +4133,12 @@
       "ExperimentRequest": {
         "properties": {
           "config": {
-            "$ref": "#/components/schemas/RunConfig"
+            "$ref": "#/components/schemas/RunConfig",
+            "description": "конфигурация, общая для всех документов выборки"
           },
           "selection": {
-            "$ref": "#/components/schemas/CorpusSelection"
+            "$ref": "#/components/schemas/CorpusSelection",
+            "description": "выборка документов; по умолчанию — корпус 480 целиком"
           }
         },
         "type": "object",
@@ -4381,7 +4451,8 @@
                 "type": "null"
               }
             ],
-            "title": "Use Keywords"
+            "title": "Use Keywords",
+            "description": "уровни флага «с ключевыми терминами», напр. [false, true]"
           },
           "use_feedback": {
             "anyOf": [
@@ -4395,7 +4466,8 @@
                 "type": "null"
               }
             ],
-            "title": "Use Feedback"
+            "title": "Use Feedback",
+            "description": "уровни флага итерационной генерации"
           },
           "revise": {
             "anyOf": [
@@ -4409,7 +4481,8 @@
                 "type": "null"
               }
             ],
-            "title": "Revise"
+            "title": "Revise",
+            "description": "уровни флага ревизии"
           },
           "model": {
             "anyOf": [
@@ -4423,7 +4496,8 @@
                 "type": "null"
               }
             ],
-            "title": "Model"
+            "title": "Model",
+            "description": "модели генерации (бэкенд — из base); для смешения бэкендов — model_backend"
           },
           "backend": {
             "anyOf": [
@@ -4444,7 +4518,8 @@
                 "type": "null"
               }
             ],
-            "title": "Backend"
+            "title": "Backend",
+            "description": "бэкенды генерации (модель по умолчанию каждого)"
           },
           "model_backend": {
             "anyOf": [
@@ -4458,7 +4533,8 @@
                 "type": "null"
               }
             ],
-            "title": "Model Backend"
+            "title": "Model Backend",
+            "description": "пары «бэкенд|модель», напр. \"ollama|qwen3:8b\", \"openrouter|deepseek/deepseek-chat-v3-0324:free\"; уровень задаёт бэкенд и модель разом — так сравниваются локальные и облачные модели"
           },
           "think": {
             "anyOf": [
@@ -4479,7 +4555,8 @@
                 "type": "null"
               }
             ],
-            "title": "Think"
+            "title": "Think",
+            "description": "уровни режима размышления: null — по умолчанию KGS, false, true"
           },
           "num_ctx": {
             "anyOf": [
@@ -4500,7 +4577,8 @@
                 "type": "null"
               }
             ],
-            "title": "Num Ctx"
+            "title": "Num Ctx",
+            "description": "уровни контекстного окна: null — максимум модели, иначе токены"
           },
           "profile_id": {
             "anyOf": [
@@ -4514,7 +4592,8 @@
                 "type": "null"
               }
             ],
-            "title": "Profile Id"
+            "title": "Profile Id",
+            "description": "калибровочные профили TSM"
           },
           "terms_method": {
             "anyOf": [
@@ -4528,7 +4607,8 @@
                 "type": "null"
               }
             ],
-            "title": "Terms Method"
+            "title": "Terms Method",
+            "description": "методы извлечения терминов KWE (GET /api/kwe/methods)"
           },
           "t_max": {
             "anyOf": [
@@ -4542,7 +4622,8 @@
                 "type": "null"
               }
             ],
-            "title": "T Max"
+            "title": "T Max",
+            "description": "бюджеты итераций"
           },
           "instruction": {
             "anyOf": [
@@ -4556,7 +4637,8 @@
                 "type": "null"
               }
             ],
-            "title": "Instruction"
+            "title": "Instruction",
+            "description": "инструкции ι (id реестра KGS)"
           },
           "fmt": {
             "anyOf": [
@@ -4570,7 +4652,8 @@
                 "type": "null"
               }
             ],
-            "title": "Fmt"
+            "title": "Fmt",
+            "description": "форматы подачи терминов f"
           },
           "k": {
             "anyOf": [
@@ -4584,7 +4667,8 @@
                 "type": "null"
               }
             ],
-            "title": "K"
+            "title": "K",
+            "description": "числа терминов в промпте"
           },
           "temperature": {
             "anyOf": [
@@ -4598,7 +4682,8 @@
                 "type": "null"
               }
             ],
-            "title": "Temperature"
+            "title": "Temperature",
+            "description": "температуры τ"
           },
           "target_words": {
             "anyOf": [
@@ -4612,7 +4697,8 @@
                 "type": "null"
               }
             ],
-            "title": "Target Words"
+            "title": "Target Words",
+            "description": "целевые длины s, слов"
           }
         },
         "type": "object",
@@ -4636,11 +4722,13 @@
         "properties": {
           "status": {
             "type": "string",
-            "title": "Status"
+            "title": "Status",
+            "description": "ok, если процесс жив"
           },
           "version": {
             "type": "string",
-            "title": "Version"
+            "title": "Version",
+            "description": "версия портала"
           },
           "db": {
             "type": "string",
@@ -4648,7 +4736,8 @@
               "configured",
               "not_configured"
             ],
-            "title": "Db"
+            "title": "Db",
+            "description": "задан ли DB_DSN (не факт соединения — его проверяет GET /api/services)"
           }
         },
         "type": "object",
@@ -4823,7 +4912,8 @@
         "properties": {
           "model": {
             "type": "string",
-            "title": "Model"
+            "title": "Model",
+            "description": "идентификатор модели; для ollama — тег, веса скачиваются при отсутствии"
           },
           "backend": {
             "anyOf": [
@@ -4999,11 +5089,13 @@
         "properties": {
           "id": {
             "type": "integer",
-            "title": "Id"
+            "title": "Id",
+            "description": "номер публикации (publication_id)"
           },
           "title": {
             "type": "string",
-            "title": "Title"
+            "title": "Title",
+            "description": "заголовок"
           },
           "tag": {
             "anyOf": [
@@ -5014,7 +5106,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tag"
+            "title": "Tag",
+            "description": "тег (научная область)"
           },
           "source": {
             "anyOf": [
@@ -5025,7 +5118,8 @@
                 "type": "null"
               }
             ],
-            "title": "Source"
+            "title": "Source",
+            "description": "набор: 480, 17k, portal и др."
           },
           "chars": {
             "anyOf": [
@@ -5036,16 +5130,19 @@
                 "type": "null"
               }
             ],
-            "title": "Chars"
+            "title": "Chars",
+            "description": "длина текста, символов"
           },
           "has_clean": {
             "type": "boolean",
             "title": "Has Clean",
+            "description": "есть очищенный текст",
             "default": false
           },
           "has_author_abstract": {
             "type": "boolean",
             "title": "Has Author Abstract",
+            "description": "есть авторский реферат",
             "default": false
           }
         },
@@ -5061,14 +5158,16 @@
         "properties": {
           "total": {
             "type": "integer",
-            "title": "Total"
+            "title": "Total",
+            "description": "сколько публикаций подходит под фильтр"
           },
           "items": {
             "items": {
               "$ref": "#/components/schemas/PublicationInfo"
             },
             "type": "array",
-            "title": "Items"
+            "title": "Items",
+            "description": "публикации страницы"
           }
         },
         "type": "object",
@@ -5076,7 +5175,8 @@
           "total",
           "items"
         ],
-        "title": "PublicationList"
+        "title": "PublicationList",
+        "description": "Страница списка публикаций."
       },
       "PublicationsDeleteRequest": {
         "properties": {
@@ -5204,7 +5304,8 @@
         "properties": {
           "run_id": {
             "type": "integer",
-            "title": "Run Id"
+            "title": "Run Id",
+            "description": "номер прогона: по нему опрашивать GET /api/runs/{run_id}"
           },
           "status": {
             "type": "string",
@@ -5217,6 +5318,7 @@
               "interrupted"
             ],
             "title": "Status",
+            "description": "начальный статус",
             "default": "pending"
           }
         },
@@ -5308,7 +5410,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "стартовые параметры генерации θ₀; незаданные поля — значения по умолчанию KGS"
           },
           "t_max": {
             "anyOf": [
@@ -5349,7 +5452,8 @@
             "description": "контекстное окно: null — максимум модели, иначе токены"
           },
           "terms": {
-            "$ref": "#/components/schemas/TermsSource"
+            "$ref": "#/components/schemas/TermsSource",
+            "description": "источник ключевых терминов (метод KWE и параметры); используется при use_keywords=true"
           },
           "profile_id": {
             "anyOf": [
@@ -5378,7 +5482,8 @@
         "properties": {
           "run_id": {
             "type": "integer",
-            "title": "Run Id"
+            "title": "Run Id",
+            "description": "номер прогона"
           },
           "kind": {
             "type": "string",
@@ -5391,7 +5496,8 @@
               "ingest",
               "ingest_item"
             ],
-            "title": "Kind"
+            "title": "Kind",
+            "description": "вид: single · experiment · experiment_item · study · calibration · ingest · ingest_item"
           },
           "status": {
             "type": "string",
@@ -5403,7 +5509,8 @@
               "cancelled",
               "interrupted"
             ],
-            "title": "Status"
+            "title": "Status",
+            "description": "pending · running · done · error · cancelled · interrupted (прерван перезапуском портала)"
           },
           "parent_id": {
             "anyOf": [
@@ -5414,7 +5521,8 @@
                 "type": "null"
               }
             ],
-            "title": "Parent Id"
+            "title": "Parent Id",
+            "description": "родительский прогон: эксперимент для документа, исследование для эксперимента"
           },
           "publication_id": {
             "anyOf": [
@@ -5425,12 +5533,14 @@
                 "type": "null"
               }
             ],
-            "title": "Publication Id"
+            "title": "Publication Id",
+            "description": "публикация, над которой прогон"
           },
           "config": {
             "additionalProperties": true,
             "type": "object",
-            "title": "Config"
+            "title": "Config",
+            "description": "полная конфигурация запуска (провенанс)"
           },
           "result": {
             "anyOf": [
@@ -5442,7 +5552,8 @@
                 "type": "null"
               }
             ],
-            "title": "Result"
+            "title": "Result",
+            "description": "итог; для документного прогона — summary, class, q, z, iterations, stop_reason, keywords, abstract_id, timings, trajectory; для эксперимента — агрегаты (total, processed, failed, mean_q, share_c1, by_class)"
           },
           "progress": {
             "anyOf": [
@@ -5454,7 +5565,8 @@
                 "type": "null"
               }
             ],
-            "title": "Progress"
+            "title": "Progress",
+            "description": "ход выполнения: шаг (step) у документного прогона, счётчики у пакетных"
           },
           "error": {
             "anyOf": [
@@ -5465,7 +5577,8 @@
                 "type": "null"
               }
             ],
-            "title": "Error"
+            "title": "Error",
+            "description": "причина сбоя при status=error"
           },
           "created_at": {
             "anyOf": [
@@ -5476,7 +5589,8 @@
                 "type": "null"
               }
             ],
-            "title": "Created At"
+            "title": "Created At",
+            "description": "время создания (ISO 8601)"
           },
           "started_at": {
             "anyOf": [
@@ -5487,7 +5601,8 @@
                 "type": "null"
               }
             ],
-            "title": "Started At"
+            "title": "Started At",
+            "description": "время начала выполнения"
           },
           "finished_at": {
             "anyOf": [
@@ -5498,7 +5613,8 @@
                 "type": "null"
               }
             ],
-            "title": "Finished At"
+            "title": "Finished At",
+            "description": "время завершения"
           }
         },
         "type": "object",
@@ -5515,14 +5631,16 @@
         "properties": {
           "total": {
             "type": "integer",
-            "title": "Total"
+            "title": "Total",
+            "description": "сколько прогонов подходит под фильтр (без учёта limit/offset)"
           },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RunInfo"
             },
             "type": "array",
-            "title": "Items"
+            "title": "Items",
+            "description": "прогоны страницы, новые сверху"
           }
         },
         "type": "object",
@@ -5530,7 +5648,8 @@
           "total",
           "items"
         ],
-        "title": "RunList"
+        "title": "RunList",
+        "description": "Страница списка прогонов."
       },
       "RunRequest": {
         "properties": {
@@ -5571,7 +5690,8 @@
             "description": "существующая публикация из БД"
           },
           "config": {
-            "$ref": "#/components/schemas/RunConfig"
+            "$ref": "#/components/schemas/RunConfig",
+            "description": "конфигурация прогона"
           }
         },
         "type": "object",
@@ -5725,7 +5845,8 @@
               "dummy",
               "not_configured"
             ],
-            "title": "Status"
+            "title": "Status",
+            "description": "ok — работает; dummy — клиент-заглушка; unavailable — не отвечает; error — отвечает с ошибкой; not_configured — не задано подключение"
           },
           "url": {
             "anyOf": [
@@ -5736,7 +5857,8 @@
                 "type": "null"
               }
             ],
-            "title": "Url"
+            "title": "Url",
+            "description": "опрошенный адрес"
           },
           "latency_ms": {
             "anyOf": [
@@ -5747,7 +5869,8 @@
                 "type": "null"
               }
             ],
-            "title": "Latency Ms"
+            "title": "Latency Ms",
+            "description": "время отклика, мс"
           },
           "detail": {
             "anyOf": [
@@ -5758,7 +5881,8 @@
                 "type": "null"
               }
             ],
-            "title": "Detail"
+            "title": "Detail",
+            "description": "пояснение (текст ошибки)"
           }
         },
         "type": "object",
@@ -5771,16 +5895,20 @@
       "ServicesResponse": {
         "properties": {
           "kwe": {
-            "$ref": "#/components/schemas/ServiceStatus"
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "KWE — извлечение терминов"
           },
           "kgs": {
-            "$ref": "#/components/schemas/ServiceStatus"
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "KGS — генерация рефератов"
           },
           "tsm": {
-            "$ref": "#/components/schemas/ServiceStatus"
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "TSM — диагностика и калибровка"
           },
           "db": {
-            "$ref": "#/components/schemas/ServiceStatus"
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "база данных"
           }
         },
         "type": "object",
@@ -5796,14 +5924,16 @@
       "StudyDetail": {
         "properties": {
           "study": {
-            "$ref": "#/components/schemas/RunInfo"
+            "$ref": "#/components/schemas/RunInfo",
+            "description": "само исследование; в result.rows — сводка «бэкенд × модель × режим»"
           },
           "experiments": {
             "items": {
               "$ref": "#/components/schemas/RunInfo"
             },
             "type": "array",
-            "title": "Experiments"
+            "title": "Experiments",
+            "description": "эксперименты — по одному на конфигурацию сетки"
           }
         },
         "type": "object",
@@ -5821,10 +5951,12 @@
             "description": "фиксированная конфигурация; оси дизайна её перекрывают"
           },
           "design": {
-            "$ref": "#/components/schemas/FactorialDesign"
+            "$ref": "#/components/schemas/FactorialDesign",
+            "description": "оси перебора; сетка — декартово произведение непустых осей"
           },
           "selection": {
-            "$ref": "#/components/schemas/CorpusSelection"
+            "$ref": "#/components/schemas/CorpusSelection",
+            "description": "выборка документов, общая для всех конфигураций"
           }
         },
         "type": "object",

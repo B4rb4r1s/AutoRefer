@@ -19,11 +19,12 @@ from collections import Counter
 from urllib.parse import quote
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 
 import psycopg
 from fastapi import (BackgroundTasks, FastAPI, File, Form, HTTPException, Query,
                      UploadFile)
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -167,6 +168,21 @@ ERR_409 = {409: {"model": ErrorResponse,
 ERR_422 = {422: {"model": ErrorResponse,
                  "description": "Запрос не проходит валидацию контракта"}}
 
+# Идентификаторы в пути — общие типы с описанием для OpenAPI.
+RunIdPath = Annotated[int, PathParam(
+    description="Номер прогона — `run_id` из ответа запускающей операции")]
+ExperimentIdPath = Annotated[int, PathParam(
+    description="Номер эксперимента — `run_id` из ответа `POST /api/experiments`")]
+StudyIdPath = Annotated[int, PathParam(
+    description="Номер факторного исследования — `run_id` из ответа `POST /api/studies`")]
+IngestIdPath = Annotated[int, PathParam(
+    description="Номер партии загрузки — `run_id` из ответа предпросмотра")]
+IngestIdxPath = Annotated[int, PathParam(
+    description="Порядковый номер документа в партии (`idx` из манифеста)")]
+ExpertStudyIdPath = Annotated[int, PathParam(
+    description="Номер экспертного исследования (`study_id`); не путать с "
+                "факторными исследованиями `/api/studies`")]
+
 app = FastAPI(
     title="AutoRefer Portal — оркестратор автоматического реферирования",
     summary="Единая точка входа: текст статьи → ключевые термины → реферат → "
@@ -304,9 +320,10 @@ def publications(
         default=None,
         description="publications.source; по умолчанию целевой корпус "
                     "(480), пустая строка — без фильтра"),
-    tag: Optional[str] = Query(default=None),
-    limit: int = Query(default=50, ge=1, le=1000),
-    offset: int = Query(default=0, ge=0),
+    tag: Optional[str] = Query(default=None,
+                               description="publications.tag (научная область)"),
+    limit: int = Query(default=50, ge=1, le=1000, description="размер страницы"),
+    offset: int = Query(default=0, ge=0, description="сдвиг от начала списка"),
 ) -> PublicationList:
     if source is None:
         source = settings.default_source
@@ -335,11 +352,17 @@ def publications(
                               "запрошенная страница",
          responses={**COMMON_RESPONSES})
 def list_runs(
-    kind: Optional[str] = Query(default=None),
-    status: Optional[str] = Query(default=None),
-    parent_id: Optional[int] = Query(default=None),
-    limit: int = Query(default=50, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    kind: Optional[str] = Query(
+        default=None,
+        description="вид прогона: single, experiment, experiment_item, study, "
+                    "calibration, ingest, ingest_item"),
+    status: Optional[str] = Query(
+        default=None,
+        description="статус: pending, running, done, error, cancelled, interrupted"),
+    parent_id: Optional[int] = Query(
+        default=None, description="только дочерние прогоны указанного родителя"),
+    limit: int = Query(default=50, ge=1, le=500, description="размер страницы"),
+    offset: int = Query(default=0, ge=0, description="сдвиг от начала списка"),
 ) -> RunList:
     with _db() as db:
         total, rows = db.list_runs(
@@ -364,7 +387,7 @@ def list_runs(
          response_description="Полная карточка прогона: вид, статус, "
                               "конфигурация, прогресс, результат и тайминги",
          responses={**COMMON_RESPONSES, **ERR_404})
-def get_run(run_id: int) -> RunInfo:
+def get_run(run_id: RunIdPath) -> RunInfo:
     with _db() as db:
         row = db.get_run(run_id)
     if row is None:
@@ -429,7 +452,7 @@ def create_run(request: RunRequest,
           response_description="Отмена принята; прогон перейдёт в статус "
                                "`cancelled` на ближайшей границе шага",
           responses={**COMMON_RESPONSES, **ERR_404, **ERR_409})
-def cancel_run(run_id: int) -> RunAccepted:
+def cancel_run(run_id: RunIdPath) -> RunAccepted:
     with _db() as db:
         row = db.get_run(run_id)
         if row is None:
@@ -490,7 +513,7 @@ def create_experiment(request: ExperimentRequest,
          response_description="Эксперимент и список его элементов "
                               "(по одному на документ выборки)",
          responses={**COMMON_RESPONSES, **ERR_404})
-def get_experiment(experiment_id: int) -> ExperimentDetail:
+def get_experiment(experiment_id: ExperimentIdPath) -> ExperimentDetail:
     with _db() as db:
         row = db.get_run(experiment_id)
         if row is None or row["kind"] != "experiment":
@@ -514,7 +537,7 @@ def get_experiment(experiment_id: int) -> ExperimentDetail:
          responses={200: {"content": {"text/csv": {}},
                           "description": "CSV-файл во вложении"},
                     **COMMON_RESPONSES, **ERR_404})
-def export_experiment(experiment_id: int) -> Response:
+def export_experiment(experiment_id: ExperimentIdPath) -> Response:
     with _db() as db:
         row = db.get_run(experiment_id)
         if row is None or row["kind"] != "experiment":
@@ -608,7 +631,7 @@ def preview_study(request: StudyRequest) -> dict:
          response_description="Исследование со сводкой и список его "
                               "экспериментов-конфигураций",
          responses={**COMMON_RESPONSES, **ERR_404})
-def get_study(study_id: int) -> StudyDetail:
+def get_study(study_id: StudyIdPath) -> StudyDetail:
     with _db() as db:
         row = db.get_run(study_id)
         if row is None or row["kind"] != "study":
@@ -635,7 +658,7 @@ def get_study(study_id: int) -> StudyDetail:
          responses={200: {"content": {"text/csv": {}},
                           "description": "CSV-файл во вложении"},
                     **COMMON_RESPONSES, **ERR_404})
-def export_study(study_id: int) -> Response:
+def export_study(study_id: StudyIdPath) -> Response:
     with _db() as db:
         row = db.get_run(study_id)
         if row is None or row["kind"] != "study":
@@ -657,7 +680,7 @@ def export_study(study_id: int) -> Response:
          responses={200: {"content": {"application/json": {}},
                           "description": "JSON-файл во вложении"},
                     **COMMON_RESPONSES, **ERR_404})
-def export_study_provenance(study_id: int) -> Response:
+def export_study_provenance(study_id: StudyIdPath) -> Response:
     """Скачать полную запись исследования одним JSON.
 
     Содержит **что** запускали (дизайн осей, база конфигурации, размер
@@ -688,7 +711,7 @@ def export_study_provenance(study_id: int) -> Response:
           response_description="Карта записанных файлов: имя таблицы → путь "
                                "в каталоге исследования",
           responses={**COMMON_RESPONSES, **ERR_404})
-def write_study_tables_now(study_id: int) -> dict:
+def write_study_tables_now(study_id: StudyIdPath) -> dict:
     """Регенерировать таблицы в results/ из БД.
 
     Таблицы — производные от БД, поэтому восстановимы в любой момент: если
@@ -709,7 +732,7 @@ def write_study_tables_now(study_id: int) -> dict:
           response_description="Возобновление принято: тот же `run_id`, "
                                "перебор продолжится с недоделанных ячеек",
           responses={**COMMON_RESPONSES, **ERR_400, **ERR_404})
-def resume_study(study_id: int,
+def resume_study(study_id: StudyIdPath,
                  background_tasks: BackgroundTasks) -> RunAccepted:
     """Продолжить прерванный перебор, ничего не пересчитывая заново.
 
@@ -1082,7 +1105,7 @@ def ingest_preview_scan(request: IngestScanRequest,
          response_description="Карточка партии с манифестом разбора и "
                               "элементами по документам",
          responses={**COMMON_RESPONSES, **ERR_404})
-def get_ingest(run_id: int) -> IngestDetail:
+def get_ingest(run_id: IngestIdPath) -> IngestDetail:
     with _db() as db:
         row = db.get_run(run_id)
         if row is None or row["kind"] != "ingest":
@@ -1100,7 +1123,7 @@ def get_ingest(run_id: int) -> IngestDetail:
                               "ляжет в `clean_text`, плюс имя файла, "
                               "заголовок и число проблемных символов",
          responses={**COMMON_RESPONSES, **ERR_404})
-def ingest_item_text(run_id: int, idx: int):
+def ingest_item_text(run_id: IngestIdPath, idx: IngestIdxPath):
     """Текст одного разобранного документа из стейджинга.
 
     Манифест партии содержит только сводку; полный текст берётся отсюда —
@@ -1129,7 +1152,7 @@ def ingest_item_text(run_id: int, idx: int):
           response_description="Фиксация принята: возвращён тот же `run_id`, "
                                "итог записи — в его `result`",
           responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
-def commit_ingest(run_id: int, request: IngestCommitRequest,
+def commit_ingest(run_id: IngestIdPath, request: IngestCommitRequest,
                   background_tasks: BackgroundTasks) -> RunAccepted:
     """**Шаг 2 из 2**: записать отобранные документы партии в `publications`.
 
@@ -1339,7 +1362,7 @@ def list_expert_studies(limit: int = Query(default=100, ge=1, le=500)):
          response_description="Карточка исследования, состав выборки и "
                               "прогресс каждого эксперта",
          responses={**COMMON_RESPONSES, **ERR_404})
-def get_expert_study(study_id: int) -> ExpertStudyDetail:
+def get_expert_study(study_id: ExpertStudyIdPath) -> ExpertStudyDetail:
     with _db() as db:
         row = db.get_expert_study(study_id)
         if row is None:
@@ -1364,7 +1387,7 @@ def get_expert_study(study_id: int) -> ExpertStudyDetail:
                               "тексты и его собственные ранее сохранённые "
                               "ответы",
          responses={**COMMON_RESPONSES, **ERR_404})
-def expert_worklist(study_id: int, expert: str = Query(...)):
+def expert_worklist(study_id: ExpertStudyIdPath, expert: str = Query(...)):
     """Рабочий список одного эксперта — **слепой**.
 
     В выдачу не попадают ни модель, ни метод извлечения, ни класс, ни
@@ -1426,7 +1449,7 @@ def expert_worklist(study_id: int, expert: str = Query(...)):
                       "Закрытое исследование правок не принимает (`409`).",
           response_description="Оценка сохранена",
           responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
-def save_expert_rating(study_id: int, request: ExpertRatingRequest):
+def save_expert_rating(study_id: ExpertStudyIdPath, request: ExpertRatingRequest):
     with _db() as db:
         study = db.get_expert_study(study_id)
         if study is None:
@@ -1451,7 +1474,7 @@ def save_expert_rating(study_id: int, request: ExpertRatingRequest):
           summary="Сохранить упорядочение набора (ranking)",
           response_description="Упорядочение сохранено",
           responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
-def save_expert_ranking(study_id: int, request: ExpertRankingRequest):
+def save_expert_ranking(study_id: ExpertStudyIdPath, request: ExpertRankingRequest):
     """Аналог сохранения оценки для формата `ranking`.
 
     Записываются ранги кандидатов одного документа: 1 — лучший реферат,
@@ -1480,7 +1503,7 @@ def save_expert_ranking(study_id: int, request: ExpertRankingRequest):
          response_description="Сырые оценки всех экспертов по всем позициям "
                               "вместе с автоматическим диагнозом",
          responses={**COMMON_RESPONSES, **ERR_404})
-def get_expert_ratings(study_id: int):
+def get_expert_ratings(study_id: ExpertStudyIdPath):
     """Сырые данные для статистики (согласие экспертов, корреляции с Q).
 
     Считать коэффициенты здесь portal не будет — это математика оценки, её
@@ -1511,7 +1534,7 @@ def get_expert_ratings(study_id: int):
                           "description": "Markdown-файл во вложении"},
                     **COMMON_RESPONSES, **ERR_404})
 def expert_questionnaire(
-    study_id: int,
+    study_id: ExpertStudyIdPath,
     expert: str = Query(...),
     original: str = Query(default="full",
                           description="full | short | none — сколько текста документа включать"),
@@ -1558,7 +1581,7 @@ def expert_questionnaire(
           response_description="Сколько позиций найдено в файле и сколько "
                                "ответов записано",
           responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
-def import_expert_questionnaire(study_id: int, request: QuestionnaireImport):
+def import_expert_questionnaire(study_id: ExpertStudyIdPath, request: QuestionnaireImport):
     """Разобрать заполненный файл анкеты и записать ответы.
 
     Вид анкеты (оценка или ранжирование) определяется по служебной метке в
@@ -1622,7 +1645,7 @@ def import_expert_questionnaire(study_id: int, request: QuestionnaireImport):
                                "для диаграммы рассеяния",
           responses={**COMMON_RESPONSES, **ERR_400, **ERR_404})
 def analyze_expert_study(
-    study_id: int,
+    study_id: ExpertStudyIdPath,
     profile_id: Optional[str] = Query(default=None,
                                       description="по умолчанию — профиль прогонов выборки"),
     scope: str = Query(default="core", description="core | all"),
@@ -1720,7 +1743,7 @@ def _analyze_ranking_study(db, study_id: int, profile_id: Optional[str],
                                "в каталоге исследования",
           responses={**COMMON_RESPONSES, **ERR_400, **ERR_404})
 def write_expert_tables(
-    study_id: int,
+    study_id: ExpertStudyIdPath,
     profile_id: Optional[str] = Query(default=None),
     scope: str = Query(default="core"),
     method: str = Query(default="spearman"),
@@ -1750,7 +1773,7 @@ def write_expert_tables(
                           "description": "CSV-файл во вложении"},
                     **COMMON_RESPONSES, **ERR_400, **ERR_404, **ERR_422})
 def export_expert_study(
-    study_id: int,
+    study_id: ExpertStudyIdPath,
     table: str = Query(default="correlations",
                        description="correlations | agreement | defects | points"),
     profile_id: Optional[str] = Query(default=None),
@@ -1775,7 +1798,7 @@ def export_expert_study(
             response_description="Исследование удалено; возвращён его "
                                  "идентификатор",
             responses={**COMMON_RESPONSES, **ERR_404})
-def delete_expert_study(study_id: int):
+def delete_expert_study(study_id: ExpertStudyIdPath):
     """Каскадно удаляет позиции, экспертов и их оценки (например, пилот).
 
     Рефераты и публикации не трогаются — исследование лишь ссылается на них.
@@ -1794,7 +1817,7 @@ def delete_expert_study(study_id: int):
                       "исследование можно переоткрыть для добора ответов.",
           response_description="Новый статус исследования",
           responses={**COMMON_RESPONSES, **ERR_404, **ERR_422})
-def set_expert_study_status(study_id: int, status: str = Query(...)):
+def set_expert_study_status(study_id: ExpertStudyIdPath, status: str = Query(...)):
     if status not in ("draft", "open", "closed"):
         raise HTTPException(status_code=422, detail="status: draft | open | closed")
     with _db() as db:

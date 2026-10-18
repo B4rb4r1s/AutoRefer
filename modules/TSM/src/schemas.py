@@ -23,16 +23,21 @@ class ErrorResponse(BaseModel):
 
 class ZScores(BaseModel):
     """z-отклонения относительно калибровочного профиля."""
-    lex: float
-    sem: float
-    comp: float
+    lex: float = Field(description="Лексическая ось: > 0 — избыточное копирование "
+                                   "оригинала, < 0 — утрата терминологии")
+    sem: float = Field(description="Семантическая ось: < 0 — смысл передан не "
+                                   "полностью, > 0 — семантический выброс")
+    comp: float = Field(description="Ось сжатия: > 0 — реферат длиннее нормы "
+                                    "(или цели), < 0 — короче")
 
 
 class RawMetrics(BaseModel):
     """Сырые базовые метрики (для прозрачности)."""
-    lex: float
-    sem: float
-    comp: float
+    lex: float = Field(description="ROUGE-L (precision) реферата относительно оригинала")
+    sem: float = Field(description="BERTScore F1 реферата относительно оригинала "
+                                   "(энкодер — из профиля)")
+    comp: float = Field(description="Коэффициент сжатия: длина реферата / длина "
+                                    "оригинала (единица — из профиля, по умолчанию символы)")
 
 
 # ── /diagnose ───────────────────────────────────────────────────────────
@@ -43,47 +48,66 @@ class DiagnoseRequest(BaseModel):
     пишутся в similarity_metrics (FK). Иначе диагноз считается в памяти и не
     записывается (см. бриф §6 и решение Ф0).
     """
-    original_text: str = Field(min_length=1)
-    summary_text: str = Field(min_length=1)
-    profile_id: str
-    publication_id: Optional[int] = None
-    abstract_id: Optional[int] = None
-    # Целевая длина реферата (в СЛОВАХ), заданная оператором при генерации.
+    original_text: str = Field(min_length=1, description="Текст оригинала")
+    summary_text: str = Field(min_length=1, description="Текст реферата")
+    profile_id: str = Field(description="Калибровочный профиль (`GET /profiles`)")
+    publication_id: Optional[int] = Field(
+        default=None,
+        description="Публикация в БД. Вместе с `abstract_id` включает запись "
+                    "метрик в `similarity_metrics`")
+    abstract_id: Optional[int] = Field(
+        default=None,
+        description="Реферат в БД. Вместе с `publication_id` включает запись метрик")
     # Если указана — ось сжатия нормируется относительно ЦЕЛИ, а не корпуса:
     #   μ_comp = target_words / слов(оригинал),  σ_comp — из калибровки.
-    # Тогда реферат короче цели → z_comp<0 → «избыточное сжатие» (см. service).
-    target_words: Optional[int] = Field(default=None, gt=0)
+    target_words: Optional[int] = Field(
+        default=None, gt=0,
+        description="Целевая длина реферата в словах. Если задана, сжатие "
+                    "оценивается относительно цели, а не нормы корпуса")
 
 
 class QComponents(BaseModel):
     """Покомпонентные вклады в Q (бриф §2): Q = ¼·(q_lex+q_sem+q_comp+q_align)."""
-    q_lex: float
-    q_sem: float
-    q_comp: float
-    q_align: float
+    q_lex: float = Field(description="Лексическая компонента, (0, 1]")
+    q_sem: float = Field(description="Семантическая компонента, (0, 1]")
+    q_comp: float = Field(description="Компонента сжатия, (0, 1]")
+    q_align: float = Field(description="Согласованность лексической и "
+                                       "семантической осей, (0, 1]")
 
 
 class DiagnoseResponse(BaseModel):
     """Выход диагностики. Поле `class` сериализуется через алиас."""
     model_config = ConfigDict(populate_by_name=True)
 
-    z: ZScores
-    diag_class: DiagClass = Field(alias="class")
-    q: float
-    metrics: Optional[RawMetrics] = None
-    components: Optional[QComponents] = None
+    z: ZScores = Field(description="Отклонения по трём осям в единицах σ "
+                                   "калибровочного корпуса")
+    diag_class: DiagClass = Field(
+        alias="class",
+        description="Диагноз: c1 — целевая зона; c2 — избыточное копирование; "
+                    "c3 — семантическая неполнота; c4 — лексическая неполнота; "
+                    "c5 — недостаточное сжатие; c6 — избыточное сжатие; "
+                    "c7 — семантический выброс")
+    q: float = Field(description="Метрика качества Q ∈ (0, 1]; сравнима только "
+                                 "внутри одного профиля")
+    metrics: Optional[RawMetrics] = Field(default=None,
+                                          description="Сырые базовые метрики")
+    components: Optional[QComponents] = Field(
+        default=None, description="Вклады четырёх компонент в Q (с равными весами)")
 
 
 # ── /diagnose/from-metrics ──────────────────────────────────────────────
 class DiagnoseFromMetricsRequest(BaseModel):
     """Для дашборда и батч-раннера: метрики уже посчитаны, пересчёта нет."""
-    s_lex: float
-    s_sem: float
-    s_comp: float
-    profile_id: str
-    # Опциональная подмена среднего оси сжатия (целевая длина/длина оригинала).
-    # Если задано — z_comp = (s_comp − target_comp_mean) / σ_comp (σ из профиля).
-    target_comp_mean: Optional[float] = Field(default=None, gt=0)
+    s_lex: float = Field(description="ROUGE-L (precision) реферата относительно оригинала")
+    s_sem: float = Field(description="BERTScore F1, посчитанный тем же энкодером, "
+                                     "что и в профиле")
+    s_comp: float = Field(description="Коэффициент сжатия в единицах профиля")
+    profile_id: str = Field(description="Калибровочный профиль (`GET /profiles`)")
+    # z_comp = (s_comp − target_comp_mean) / σ_comp (σ из профиля).
+    target_comp_mean: Optional[float] = Field(
+        default=None, gt=0,
+        description="Целевой коэффициент сжатия (целевая длина / длина "
+                    "оригинала). Если задан, заменяет среднее оси сжатия из профиля")
 
 
 # ── /calibrate ──────────────────────────────────────────────────────────
@@ -94,63 +118,94 @@ class CalibrateRequest(BaseModel):
     опциональный `tag`. k-fold и бутстрэп — опциональны: `kfold` < 2 → обычные
     mean/std; `bootstrap` == 0 → без доверительных интервалов.
     """
-    source: str = "480"
-    tag: Optional[str] = None
-    h_lex: float = 1.0     # лексическая ось симметрична; настраиваемо на всякий случай
-    h_sem: float = 2.0
-    h_comp: float = 1.5
-    beta: float = 2.0
-    alpha: float = 20.0
-    kfold: int = 5         # < 2 → обычная оценка mean/std (без фолдов)
-    bootstrap: int = 0     # 0 → без бутстрэп-CI; >0 — число ресэмплов
-    encoder: Optional[str] = None
-    label: Optional[str] = None
+    source: str = Field(default="480",
+                        description="Набор публикаций (`publications.source`) с "
+                                    "авторскими рефератами")
+    tag: Optional[str] = Field(default=None,
+                               description="Ограничить выборку тегом (научной областью)")
+    h_lex: float = Field(default=1.0,
+                         description="Асимметрия ядра штрафа по лексической оси "
+                                     "(1 — симметрично)")
+    h_sem: float = Field(default=2.0,
+                         description="Асимметрия по семантической оси: > 1 — мягче "
+                                     "штраф за положительные отклонения")
+    h_comp: float = Field(default=1.5, description="Асимметрия по оси сжатия")
+    beta: float = Field(default=2.0,
+                        description="Крутизна перехода между ветвями асимметричного ядра")
+    alpha: float = Field(default=20.0,
+                         description="Перцентиль (%) для порогов классов: чем "
+                                     "больше, тем строже целевая зона")
+    kfold: int = Field(default=5,
+                       description="Число фолдов для оценки μ/σ; < 2 — обычные "
+                                   "среднее и стандартное отклонение")
+    bootstrap: int = Field(default=0,
+                           description="Число бутстрэп-повторов для доверительных "
+                                       "интервалов; 0 — не считать")
+    encoder: Optional[str] = Field(
+        default=None,
+        description="Энкодер BERTScore. Пусто — `TSM_ENCODER` "
+                    "(по умолчанию `ai-forever/ruRoberta-large`)")
+    label: Optional[str] = Field(default=None, description="Подпись профиля для списков выбора")
 
 
 class CalibrateResponse(BaseModel):
-    profile_id: str
-    corpus_size: int
-    outliers_removed: int
-    method: str  # "kfold_avg" | "plain"
-    normality_p: dict[str, float]
+    """Итог калибровки: созданный профиль и характеристики выборки."""
+    profile_id: str = Field(description="Идентификатор созданного профиля")
+    corpus_size: int = Field(description="Число пар «оригинал — авторский реферат» в выборке")
+    outliers_removed: int = Field(description="Сколько пар отсеяно как выбросы (3σ)")
+    method: str = Field(description="Оценка нормировки: `kfold_avg` (по фолдам) "
+                                    "или `plain`")
+    normality_p: dict[str, float] = Field(
+        description="p-значения проверки нормальности распределений по осям")
 
 
 # ── /profiles ───────────────────────────────────────────────────────────
 class ProfileSummary(BaseModel):
-    profile_id: str
-    label: Optional[str] = None
-    created_at: Optional[str] = None
-    encoder: Optional[str] = None
-    corpus_size: Optional[int] = None
+    """Краткие сведения о профиле для списков выбора."""
+    profile_id: str = Field(description="Идентификатор профиля")
+    label: Optional[str] = Field(default=None, description="Подпись профиля")
+    created_at: Optional[str] = Field(default=None, description="Время создания")
+    encoder: Optional[str] = Field(default=None, description="Энкодер BERTScore профиля")
+    corpus_size: Optional[int] = Field(default=None,
+                                       description="Размер калибровочной выборки")
 
 
 # ── /health ─────────────────────────────────────────────────────────────
 class HealthResponse(BaseModel):
-    status: str
-    profiles_count: int
-    db: str  # "configured" | "unset"
+    """Состояние сервиса."""
+    status: str = Field(description="`ok`, если процесс жив")
+    profiles_count: int = Field(description="Число доступных калибровочных профилей")
+    db: str = Field(description="`configured` — задан `DB_DSN`, метрики "
+                                "записываются; `unset` — не записываются")
 
 
 # ── /validation/analyze (экспертная валидация, § 4.3.4) ─────────────────
 class ValidationItem(BaseModel):
     """Позиция экспертной выборки: реферат и его роль в дизайне."""
-    item_id: int
-    abstract_id: int
-    role: str = "core"                    # core | strata | anchor_*
-    diag_class: Optional[str] = Field(default=None, alias="class")
+    item_id: int = Field(description="Номер позиции экспертного исследования")
+    abstract_id: int = Field(description="Реферат позиции; его метрики TSM берёт из БД")
+    role: str = Field(default="core",
+                      description="Роль в выборке: `core` (случайное ядро), "
+                                  "`strata` (добор классов), `anchor_*` (якоря)")
+    diag_class: Optional[str] = Field(default=None, alias="class",
+                                      description="Диагноз реферата c1…c7")
 
     model_config = ConfigDict(populate_by_name=True)
 
 
 class ValidationRating(BaseModel):
     """Оценка позиции одним экспертом (шкалы 1–5 + отмеченные недостатки)."""
-    item_id: int
-    expert: str
-    coherence: Optional[int] = None
-    consistency: Optional[int] = None
-    fluency: Optional[int] = None
-    relevance: Optional[int] = None
-    defects: list[str] = Field(default_factory=list)
+    item_id: int = Field(description="Номер позиции")
+    expert: str = Field(description="Код эксперта")
+    coherence: Optional[int] = Field(default=None, description="Связность, 1–5")
+    consistency: Optional[int] = Field(
+        default=None, description="Фактологическая согласованность с документом, 1–5")
+    fluency: Optional[int] = Field(default=None,
+                                   description="Беглость (языковая правильность), 1–5")
+    relevance: Optional[int] = Field(default=None,
+                                     description="Релевантность содержания, 1–5")
+    defects: list[str] = Field(default_factory=list,
+                               description="Коды отмеченных недостатков")
 
 
 class ValidationRequest(BaseModel):
@@ -159,44 +214,51 @@ class ValidationRequest(BaseModel):
     Автоматические оценки TSM берёт сам: сохранённые метрики из БД + профиль.
     Portal их не считает и не присылает.
     """
-    profile_id: str
-    items: list[ValidationItem]
-    ratings: list[ValidationRating]
-    experts: list[str] = Field(default_factory=list)
+    profile_id: str = Field(description="Профиль, относительно которого считаются Q и z")
+    items: list[ValidationItem] = Field(description="Позиции выборки")
+    ratings: list[ValidationRating] = Field(description="Оценки экспертов")
+    experts: list[str] = Field(default_factory=list,
+                               description="Коды экспертов. Пусто — все из `ratings`")
     defect_map: dict[str, str] = Field(
         default_factory=dict,
         description="код недостатка → диагностический класс, напр. {\"copying\": \"c2\"}")
     scope: str = Field(default="core", description="core — случайное ядро | all — вся выборка")
     method: str = Field(default="spearman", description="spearman | kendall")
     vote: str = Field(default="majority", description="majority | any")
-    bootstrap: int = Field(default=2000, ge=0)
-    seed: int = 0
+    bootstrap: int = Field(default=2000, ge=0,
+                           description="Число бутстрэп-повторов для доверительных интервалов")
+    seed: int = Field(default=0, description="Зерно генератора для воспроизводимости бутстрэпа")
 
 
 # ── /validation/analyze-ranking (ранжирование, § 4.3.4) ─────────────────
 class RankingCandidate(BaseModel):
     """Реферат-кандидат набора: связь cand_id ↔ реферат (для подъёма метрик)."""
-    cand_id: int
-    abstract_id: int
+    cand_id: int = Field(description="Номер кандидата в наборе документа")
+    abstract_id: int = Field(description="Реферат кандидата; метрики берутся из БД")
 
 
 class RankingDocRanking(BaseModel):
     """Упорядочение набора одним экспертом: {cand_id: ранг}, 1 — лучший."""
-    expert: str
-    ranks: dict[str, int] = Field(default_factory=dict)
+    expert: str = Field(description="Код эксперта")
+    ranks: dict[str, int] = Field(
+        default_factory=dict,
+        description="Ранги кандидатов: `{cand_id: ранг}`, 1 — лучший; равные "
+                    "ранги — ничья")
 
 
 class RankingDocument(BaseModel):
     """Документ с набором рефератов и упорядочениями экспертов."""
-    item_id: int
-    candidates: list[RankingCandidate]
-    rankings: list[RankingDocRanking] = Field(default_factory=list)
+    item_id: int = Field(description="Номер документа в экспертном исследовании")
+    candidates: list[RankingCandidate] = Field(description="Рефераты-кандидаты")
+    rankings: list[RankingDocRanking] = Field(default_factory=list,
+                                              description="Упорядочения экспертов")
 
 
 class RankingAnalyzeRequest(BaseModel):
     """Вход анализа ранжирования: документы, наборы и ранги (метрики — из БД)."""
-    profile_id: str
-    documents: list[RankingDocument]
+    profile_id: str = Field(description="Профиль, относительно которого считается Q")
+    documents: list[RankingDocument] = Field(description="Документы с наборами и рангами")
     method: str = Field(default="spearman", description="spearman | kendall")
-    bootstrap: int = Field(default=2000, ge=0)
-    seed: int = 0
+    bootstrap: int = Field(default=2000, ge=0,
+                           description="Число бутстрэп-повторов (ДИ попарной точности)")
+    seed: int = Field(default=0, description="Зерно генератора для воспроизводимости бутстрэпа")
