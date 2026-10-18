@@ -23,12 +23,15 @@ FIGURES_DIR = RESULTS_DIR / "figures"
 TABLES_DIR = RESULTS_DIR / "tables"
 
 # ── Палитра (референс-инстанс dataviz, светлая поверхность) ──────────────
-SLOTS = ["#2a78d6",  # 1 blue
-         "#1baf7a",  # 2 aqua
-         "#eda100",  # 3 yellow
-         "#008300",  # 4 green
-         "#4a3aa7",  # 5 violet
-         "#e34948"]  # 6 red
+SLOTS = [
+    "#2a78d6",  # 0 blue
+    "#1baf7a",  # 1 aqua
+    "#eda100",  # 2 yellow
+    "#008300",  # 3 green
+    "#4a3aa7",  # 4 violet
+    "#e34948",  # 5 red
+    "#8C1BE9",  # 6
+]
 
 INK = "#0b0b0b"          # основной текст
 INK_2 = "#52514e"        # подписи осей
@@ -46,8 +49,11 @@ TERMS_COLORS = {  # dep_tree (предложенный KWE) — всегда с�
     "dep_tree": SLOTS[0], "tfidf": SLOTS[1], "spacy": SLOTS[2],
     "keybert": SLOTS[3], "textrank": SLOTS[4], "rutermextract": SLOTS[5],
 }
-FAMILY_COLORS = {"LLM": SLOTS[0], "трансформер": SLOTS[1],
-                 "экстрактивный": SLOTS[2]}
+FAMILY_COLORS = {
+    "LLM": SLOTS[0], 
+    "трансформер": SLOTS[6],
+    "экстрактивный": SLOTS[2]
+}
 FAMILY_MARKERS = {"LLM": "o", "трансформер": "s", "экстрактивный": "^"}
 
 # Классы c1…c7 — ЕДИНЫЕ цвета с TSM-дашбордом и порталом
@@ -113,7 +119,7 @@ def savefig(fig: plt.Figure, name: str, subdir: str | None = None) -> Path:
     out = FIGURES_DIR / subdir if subdir else FIGURES_DIR
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{name}.png"
-    fig.savefig(path, bbox_inches="tight", facecolor="white")
+    fig.savefig(path, bbox_inches="tight", facecolor="white", dpi=600)
     return path
 
 

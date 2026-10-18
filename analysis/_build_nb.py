@@ -539,8 +539,7 @@ ax.set_xlabel("Средняя Q в режиме E4 (профиль α=15)")
 ax.set_title("Ablation источника терминов в контуре обратной связи\\n"
              "(маркеры — модели; чёрная черта — среднее по моделям)")
 ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=8.5)
-ax.grid(axis="x")
-ax.grid(axis="y", visible=False)
+ax.grid(True)
 ST.savefig(fig, "block4_F4A_terms_ablation")
 plt.show()
 """)
@@ -866,8 +865,7 @@ handles = [plt.Line2D([], [], marker=ST.FAMILY_MARKERS[f], color=c, ls="",
 ax.legend(handles=handles, loc="lower right", fontsize=8.5)
 ax.set_xlabel("Средняя Q в режиме E1 (профиль α=15, ruRoberta; 95% CI)")
 ax.set_title("Сравнение методов реферирования по метрике Q (базовая линия E1)")
-ax.grid(axis="x")
-ax.grid(axis="y", visible=False)
+ax.grid(True)
 ST.savefig(fig, "block1_F1A_methods_q")
 plt.show()
 """)
@@ -902,87 +900,287 @@ md("""
 канонического профиля; распределение диагностических классов по семействам.
 Проверка: дают ли разные ТИПЫ методов разные характерные классы (метрика
 диагностична), а не сводится к одному числу.
+
+**Эталон на рисунках — авторские рефераты** (479 пар «документ — авторский
+реферат», диагноз тем же ядром TSM). Он даёт читателю опорную точку: видно,
+что целевая зона — не абстрактная область вокруг нуля, а место, где лежат
+живые человеческие рефераты, и насколько к ним подходят машинные.
+
+**Как это читать — три оговорки.**
+
+1. Профиль откалиброван на этих же парах, поэтому облако центрировано
+   (среднее 0, с.к.о. 1) **по построению**, а не по измерению. Это
+   эталон-ориентир, а не независимая контрольная группа.
+2. Доля авторских рефератов в целевой зоне — **следствие выбора α**, а не
+   свойство людей: при α=15 внутрь по каждой оси проходит ≈85 %, и 0,85³ ≈
+   0,61, если считать оси независимыми. Наблюдаемые 62,6 % на ядре
+   калибровки (без 67 отбракованных 3σ) ложатся ровно сюда — это внутренняя
+   проверка согласованности, а не результат.
+3. На рисунках показаны все 479 пар, включая отбракованные при калибровке:
+   на F2A они помечены полыми маркерами, в долях классов (53,9 % целевой
+   зоны) учтены наравне с прочими.
+
+Содержательный вывод от сопоставления: однопроходная генерация LLM (48,2 %
+целевой зоны) подходит вплотную к уровню авторских рефератов, тогда как
+дообученные трансформеры (8,2 %) и экстрактивные методы (0 %) остаются
+далеко, причём каждое семейство — со своим характерным классом отклонения.
 """)
 
-code("""
+code(r"""
 # Рис. F2A: z-пространство с границами зон (две проекции)
+from matplotlib.colors import to_rgba
+from matplotlib.legend_handler import HandlerTuple
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch, Rectangle
+from scipy import stats as sps
+
 nu15 = Q.nu_dict(prof15)
+
+# Эталон — авторские рефераты: те самые пары, на которых калиброван профиль.
+# Диагноз считается ТЕМ ЖЕ ядром TSM, что и для машинных рефератов.
+# Оговорка: облако центрировано ПО ПОСТРОЕНИЮ (μ/σ оценены на нём же), поэтому
+# это ориентир-эталон, а не независимая контрольная группа.
+author = Q.diagnose_raw(prof15, D.load_calibration_pairs())
+print(f"Авторские рефераты: n = {len(author)}, "
+      f"в целевой зоне {100 * (author['class'] == 'c1').mean():.1f} %, "
+      f"средняя Q = {author['q'].mean():.3f}; "
+      f"без выбросов калибровки (n = {(~author['is_outlier']).sum()}) — "
+      f"{100 * (author.loc[~author['is_outlier'], 'class'] == 'c1').mean():.1f} %")
+
+# Потолок лексической оси: s_lex = 1,0 (реферат целиком лежит в документе).
+z_sat = (1.0 - prof15.mu.lex) / prof15.sigma.lex
+
+# Четыре группы. Каждая опознаётся ТРЕМЯ независимыми признаками — цветом,
+# штриховкой с типом линии и формой маркера, — чтобы рисунок читался и в
+# чёрно-белой печати, где цвет вырождается в близкие оттенки серого.
+GROUPS = [
+    ("авторские рефераты (эталон)", author, ST.INK,
+     dict(hatch="....", ls="-", marker="*", ms=19)),
+    ("LLM", e1_all[e1_all["family"] == "LLM"], ST.FAMILY_COLORS["LLM"],
+     dict(hatch="///", ls="-.", marker="o", ms=11)),
+    ("трансформер", e1_all[e1_all["family"] == "трансформер"],
+     ST.FAMILY_COLORS["трансформер"],
+     dict(hatch="\\\\\\", ls="--", marker="s", ms=10)),
+    ("экстрактивный", e1_all[e1_all["family"] == "экстрактивный"],
+     ST.FAMILY_COLORS["экстрактивный"],
+     dict(hatch="xxx", ls=":", marker="^", ms=12)),
+]
+PROJ = (("z_lex", "z_sem", "lex", "sem"), ("z_comp", "z_sem", "comp", "sem"))
+MASS = (0.5, 0.9)                 # доли массы: заливка и внешний контур
+RNG = np.random.default_rng(20261006)
+
+
+def hdr_levels(grid: np.ndarray, masses=MASS) -> list[float]:
+    # Docstring на апострофах: ячейка целиком лежит внутри тройной строки
+    # билдера, и тройные кавычки оборвали бы её при сборке ноутбука.
+    '''Уровни плотности, выше которых лежит заданная доля массы (HDR).
+
+    Ячейки сетки равновелики, поэтому доля массы — это доля суммы плотностей.
+    '''
+    flat = np.sort(grid.ravel())[::-1]
+    share = np.cumsum(flat) / flat.sum()
+    return [float(flat[min(int(np.searchsorted(share, m)), flat.size - 1)])
+            for m in masses]
+
+
+def draw_zone(ax, x, y, colour, st) -> None:
+    '''Область, занимаемая группой: 50 % массы заливкой, 90 % — тонким контуром.
+
+    Вместо тысяч точек — форма зоны: при трёх тысячах наблюдений облака
+    перекрывают друг друга и ничего не показывают.
+    '''
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    # Вырожденная ось (у экстрактивных методов z_lex тождественно равен
+    # потолку): оценка плотности неприменима, рисуем размах по второй оси.
+    if x.std() < 1e-9 or y.std() < 1e-9:
+        flat_x = x.std() < 1e-9
+        pos = float(np.median(x if flat_x else y))
+        other = y if flat_x else x
+        q1, q3 = np.percentile(other, [25, 75])
+        p5, p95 = np.percentile(other, [5, 95])
+        span = np.diff(ax.get_xlim() if flat_x else ax.get_ylim())[0]
+        half = 0.012 * span
+        xy = (pos - half, q1) if flat_x else (q1, pos - half)
+        w, h = (2 * half, q3 - q1) if flat_x else (q3 - q1, 2 * half)
+        ax.add_patch(Rectangle(xy, w, h, facecolor=to_rgba(colour, 0.16),
+                               hatch=st["hatch"], edgecolor=colour,
+                               lw=1.8, ls=st["ls"], zorder=3))
+        line = ([pos, pos], [p5, p95]) if flat_x else ([p5, p95], [pos, pos])
+        ax.plot(*line, color=colour, ls=st["ls"], lw=1.0, alpha=0.6, zorder=3)
+        return
+
+    sub = slice(None) if x.size <= 1200 else RNG.choice(x.size, 1200, False)
+    kde = sps.gaussian_kde(np.vstack([x[sub], y[sub]]))
+    pad_x, pad_y = 0.12 * np.ptp(x), 0.12 * np.ptp(y)
+    gx = np.linspace(x.min() - pad_x, x.max() + pad_x, 160)
+    gy = np.linspace(y.min() - pad_y, y.max() + pad_y, 160)
+    GX, GY = np.meshgrid(gx, gy)
+    ZZ = kde(np.vstack([GX.ravel(), GY.ravel()])).reshape(GX.shape)
+    l50, l90 = hdr_levels(ZZ)
+
+    ax.contourf(GX, GY, ZZ, levels=[l50, ZZ.max() * 1.01],
+                colors=[to_rgba(colour, 0.15)], zorder=2)
+    hatched = ax.contourf(GX, GY, ZZ, levels=[l50, ZZ.max() * 1.01],
+                          colors=["none"], hatches=[st["hatch"]], zorder=2)
+    hatched.set_edgecolor(to_rgba(colour, 0.55))
+    hatched.set_linewidth(0)
+    ax.contour(GX, GY, ZZ, levels=[l50], colors=[colour],
+               linestyles=st["ls"], linewidths=1.9, zorder=3)
+    ax.contour(GX, GY, ZZ, levels=[l90], colors=[to_rgba(colour, 0.45)],
+               linestyles=st["ls"], linewidths=0.9, zorder=3)
+
+
 fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.6), sharey=True)
 
-def zone_lines(ax, xnu, ynu):
-    for v in (-xnu["lo"], xnu["hi"]):
-        ax.axvline(v, color=ST.INK_MUTED, lw=1.0, ls="--", zorder=1)
-    for v in (-ynu["lo"], ynu["hi"]):
-        ax.axhline(v, color=ST.INK_MUTED, lw=1.0, ls="--", zorder=1)
 
 def axis_lims(vals, bound_lo, bound_hi, cap=25.0):
     lo = min(float(np.quantile(vals, 0.005)), -bound_lo) - 0.8
     hi = max(float(np.quantile(vals, 0.995)), bound_hi) + 0.8
     return max(lo, -cap), min(hi, cap)
 
-for fam in ["LLM", "трансформер", "экстрактивный"]:
-    g = e1_all[e1_all["family"] == fam]
-    for ax, (xc, yc) in zip(axes, (("z_lex", "z_sem"), ("z_comp", "z_sem"))):
-        ax.scatter(g[xc], g[yc], s=11, alpha=0.35, lw=0,
-                   color=ST.FAMILY_COLORS[fam],
-                   marker=ST.FAMILY_MARKERS[fam], label=fam)
 
-zone_lines(axes[0], nu15["lex"], nu15["sem"])
-axes[0].set_xlabel("z_lex (лексическое перекрытие)")
-axes[0].set_ylabel("z_sem (семантическая близость)")
-zone_lines(axes[1], nu15["comp"], nu15["sem"])
-axes[1].set_xlabel("z_comp (коэффициент сжатия)")
-
-ylims = axis_lims(e1_all["z_sem"], nu15["sem"]["lo"], nu15["sem"]["hi"])
-axes[0].set_xlim(*axis_lims(e1_all["z_lex"], nu15["lex"]["lo"],
-                            nu15["lex"]["hi"]))
-axes[1].set_xlim(*axis_lims(e1_all["z_comp"], nu15["comp"]["lo"],
-                            nu15["comp"]["hi"]))
-for ax in axes:
+allz = pd.concat([e1_all[["z_lex", "z_sem", "z_comp"]],
+                  author[["z_lex", "z_sem", "z_comp"]]], ignore_index=True)
+ylims = axis_lims(allz["z_sem"], nu15["sem"]["lo"], nu15["sem"]["hi"])
+for ax, (xc, _, xk, _) in zip(axes, PROJ):
+    ax.set_xlim(*axis_lims(allz[xc], nu15[xk]["lo"], nu15[xk]["hi"]))
     ax.set_ylim(*ylims)
-n_out = int(((e1_all["z_sem"] < ylims[0]) | (e1_all["z_sem"] > ylims[1])).sum())
-if n_out:
-    axes[0].annotate(f"вне поля по z_sem: {n_out} точек (0.5% хвост)",
-                     xy=(0.98, 0.02), xycoords="axes fraction", ha="right",
-                     fontsize=8, color=ST.INK_MUTED)
-leg = axes[0].legend(loc="upper left", fontsize=8.5, markerscale=1.8)
-for lh in leg.legend_handles:
-    lh.set_alpha(1.0)
-fig.suptitle("Диагностическое пространство z (E1; пунктир — границы зон ν, α=15)",
-             y=0.98)
+
+# Целевая зона c1 — прямоугольник пересечения границ, а не четыре пунктира.
+# Заливка уходит под зоны групп, а контур — поверх них: иначе рамка, задающая
+# систему отсчёта всего рисунка, теряется под заливками.
+for ax, (xc, yc, xk, yk) in zip(axes, PROJ):
+    xnu, ynu = nu15[xk], nu15[yk]
+    box = dict(xy=(-xnu["lo"], -ynu["lo"]),
+               width=xnu["lo"] + xnu["hi"], height=ynu["lo"] + ynu["hi"])
+    ax.add_patch(Rectangle(**box, facecolor=to_rgba(ST.CLASS_COLORS["c1"], 0.13),
+                           edgecolor="none", zorder=1))
+    # Обводка нейтральная, а не зелёная: зелёный занят семейством
+    # трансформеров, и в чёрно-белой печати две зелёные пунктирные линии
+    # сливаются. Заливка остаётся цветом класса c1 — связь с F2C сохранена.
+    ax.add_patch(Rectangle(**box, facecolor="none", lw=1.5, ls=(0, (7, 4)),
+                           edgecolor=ST.INK_2, zorder=4.5))
+
+for _, g, colour, st in GROUPS:
+    for ax, (xc, yc, _, _) in zip(axes, PROJ):
+        draw_zone(ax, g[xc], g[yc], colour, st)
+
+# Медиана и межквартильный размах — главный количественный ориентир рисунка,
+# поэтому рисуются поверх всего и крупнее зон.
+for _, g, colour, st in GROUPS:
+    for ax, (xc, yc, _, _) in zip(axes, PROJ):
+        qs = g[[xc, yc]].quantile([0.25, 0.5, 0.75])
+        ax.errorbar(qs.loc[0.5, xc], qs.loc[0.5, yc],
+                    xerr=[[qs.loc[0.5, xc] - qs.loc[0.25, xc]],
+                          [qs.loc[0.75, xc] - qs.loc[0.5, xc]]],
+                    yerr=[[qs.loc[0.5, yc] - qs.loc[0.25, yc]],
+                          [qs.loc[0.75, yc] - qs.loc[0.5, yc]]],
+                    # Обводка маркера тёмная, а не белая: светлые заливки
+                    # (экстрактивные) в оттенках серого сливаются с фоном.
+                    fmt=st["marker"], ms=st["ms"], mfc=colour, mec=ST.INK,
+                    mew=1.4, ecolor=colour, elinewidth=2.4, capsize=3.5,
+                    capthick=1.8, zorder=6)
+
+axes[0].set_xlabel(r"$z_{lex}$ (лексическое перекрытие)")
+axes[0].set_ylabel(r"$z_{sem}$ (семантическая близость)")
+axes[1].set_xlabel(r"$z_{comp}$ (коэффициент сжатия)")
+
+# Вертикальная «стена» экстрактивных методов — не артефакт отрисовки:
+# при дословном копировании s_lex = 1,0, и ось упирается в свой потолок.
+z_sat_tex = f"{z_sat:.2f}".replace(".", "{,}")
+axes[0].annotate(r"$s_{lex}=1{,}0$ — дословное" "\n"
+                 r"копирование ($z_{lex}=" + z_sat_tex + r"$)",
+                 xy=(z_sat, ylims[0] + 0.30 * (ylims[1] - ylims[0])),
+                 xytext=(-10, 0), textcoords="offset points",
+                 ha="right", va="center",
+                 # Тёмный текст, а не цвет семейства: жёлто-оранжевый в
+                 # оттенках серого выцветает до нечитаемого.
+                 fontsize=8, color=ST.INK_2,
+                 bbox=dict(boxstyle="square,pad=0.25", facecolor="white",
+                           edgecolor="none", alpha=0.75))
+
+# Отдельный режим отказа внутри семейства трансформеров: вторая доля их зоны.
+MBART = "mBART-Gazeta"
+if (e1_all["method_label"] == MBART).any():
+    gm = e1_all[e1_all["method_label"] == MBART]
+    axes[0].annotate(MBART + ":\nвырожденный режим",
+                     xy=(gm["z_lex"].median(), gm["z_sem"].median()),
+                     xytext=(22, 16), textcoords="offset points",
+                     fontsize=8, color=ST.INK_2,
+                     arrowprops=dict(arrowstyle="-", lw=0.8,
+                                     color=ST.INK_MUTED))
+
+handles = [(Patch(facecolor=to_rgba(c, 0.15), edgecolor=c, hatch=st["hatch"],
+                  ls=st["ls"], lw=1.4),
+            Line2D([], [], ls="", marker=st["marker"],
+                   ms=st["ms"] * 0.62, mfc=c, mec=ST.INK, mew=1.0))
+           for _, _, c, st in GROUPS]
+handles.append(Patch(facecolor=to_rgba(ST.CLASS_COLORS["c1"], 0.13),
+                     edgecolor=ST.INK_2, ls=(0, (7, 4)), lw=1.5))
+axes[0].legend(handles, [lbl for lbl, *_ in GROUPS]
+               + ["целевая зона c1 (по двум осям)"],
+               handler_map={tuple: HandlerTuple(ndivide=None, pad=0.6)},
+               loc="upper left", fontsize=8, labelspacing=0.6,
+               handlelength=3.4, borderpad=0.5)
+fig.suptitle("Диагностическое пространство z (E1, "r"$\alpha=15$)" "\n"
+             "заливка — 50 % массы группы, тонкий контур — 90 %, "
+             "маркер — медиана с квартилями",
+             y=1.03, fontsize=10.5, linespacing=1.5)
 ST.savefig(fig, "block2_F2A_z_scatter")
 plt.show()
 """)
 
-code("""
+code(r"""
 # Т2B + рис. F2C: распределение классов c1–c7 по семействам
 t2b = (e1_all.groupby(["family", "class"]).size().rename("n").reset_index())
 t2b["share"] = t2b.groupby("family")["n"].transform(lambda s: s / s.sum())
+
+# Эталон отдельной строкой: авторские рефераты целиком (479, вместе с
+# отбракованными при калибровке). Доля целевой зоны здесь — следствие выбора
+# α, а не независимое измерение: профиль построен на этих же парах.
+t_auth = (author["class"].value_counts().rename("n")
+          .rename_axis("class").reset_index())
+t_auth["family"] = "авторские"
+t_auth["share"] = t_auth["n"] / t_auth["n"].sum()
+t2b = pd.concat([t2b, t_auth[["family", "class", "n", "share"]]],
+                ignore_index=True)
 ST.save_table(t2b, "block2_class_by_family", markdown=True)
+
+ROWS = ["авторские", "LLM", "трансформер", "экстрактивный"]
+ROW_LABELS = ["Авторские рефераты (эталон)", "Большие языковые модели",
+              "Дообученные трансформеры", "Экстрактивные методы"]
 pv = (t2b.pivot(index="family", columns="class", values="share")
-      .reindex(["LLM", "трансформер", "экстрактивный"])
+      .reindex(ROWS)
       .reindex(columns=D.CLASS_ORDER).fillna(0))
 ST.show((pv * 100).round(1), index=True)
 keynums["b2_class_by_family"] = pv.round(4).to_dict(orient="index")
+ns = t2b.groupby("family")["n"].sum().reindex(ROWS)
 
-fig, ax = plt.subplots(figsize=(7.6, 3.6))
+fig, ax = plt.subplots(figsize=(9.6, 3.0))
 left = np.zeros(len(pv))
 for cls in D.CLASS_ORDER:
     vals = pv[cls].values * 100
-    ax.barh(np.arange(len(pv)), vals, left=left, height=0.62,
+    ax.barh(np.arange(len(pv)), vals, left=left, height=0.52,
             color=ST.CLASS_COLORS[cls], label=D.CLASS_LABELS[cls],
             edgecolor="white", lw=1.2)
     for yi, (v, l) in enumerate(zip(vals, left)):
-        if v >= 6:
-            ax.text(l + v / 2, yi, f"{v:.0f}%", va="center", ha="center",
-                    fontsize=8, color="white", fontweight="bold")
+        # Было 6 — тогда c2/c7 у ряда семейств оставались без числа. Ниже 4 %
+        # подпись шире своего сегмента и залезает на соседний, так что
+        # мелочь остаётся только в легенде.
+        if v >= 4:
+            ax.text(l + v / 2, yi, f"{v:.1f}%", va="center", ha="center",
+                    fontsize=7.5 if v < 7 else 8, color="white",
+                    fontweight="bold")
     left += vals
 ax.set_yticks(np.arange(len(pv)))
-ax.set_yticklabels(pv.index)
+ax.set_yticklabels([f"{lbl}\nn = {int(n)}" for lbl, n in zip(ROW_LABELS, ns)])
 ax.invert_yaxis()
+ax.axhline(0.5, color=ST.AXIS, lw=1.0, ls=":")   # эталон ↔ сопоставляемые
 ax.set_xlabel("Доля рефератов, %")
-ax.set_title("Диагностические классы по семействам методов (E1, α=15)")
-ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncols=2,
+# ax.set_title("Диагностические классы по семействам методов (E1, "+r"$\alpha=15$"+")")
+ax.legend(loc="upper center",
+          bbox_to_anchor=(0.5, -0.26),
+          ncols=3,
           fontsize=8)
 ax.grid(axis="x")
 ax.grid(axis="y", visible=False)
@@ -998,7 +1196,7 @@ Q от α не зависит (см. блок 6), поэтому Q-диагра�
 Ниже — то же E1-пространство и те же семейства при трёх α.
 """)
 
-code("""
+code(r"""
 # Пересчёт классов E1-датасета под тремя α (z фиксированы, меняются только ν).
 ALPHAS = (10, 15, 20)
 profs_a = {a: Q.load_alpha_profile(a) for a in ALPHAS}
@@ -1014,7 +1212,7 @@ for ax, a in zip(axes, ALPHAS):
     nu = Q.nu_dict(profs_a[a])
     for fam in ["LLM", "трансформер", "экстрактивный"]:
         g = e1_alpha[e1_alpha["family"] == fam]
-        ax.scatter(g["z_lex"], g["z_sem"], s=8, alpha=0.30, lw=0,
+        ax.scatter(g["z_lex"], g["z_sem"], s=10, alpha=0.40, lw=0,
                    color=ST.FAMILY_COLORS[fam], marker=ST.FAMILY_MARKERS[fam],
                    label=fam if a == 10 else None)
     for v in (-nu["lex"]["lo"], nu["lex"]["hi"]):
@@ -1022,16 +1220,16 @@ for ax, a in zip(axes, ALPHAS):
     for v in (-nu["sem"]["lo"], nu["sem"]["hi"]):
         ax.axhline(v, color=ST.INK_MUTED, lw=1.0, ls="--")
     share_c1 = float((e1_alpha[f"class_a{a}"] == "c1").mean())
-    ax.set_title(f"α={a}  (доля c1 = {share_c1*100:.0f}%)")
-    ax.set_xlabel("z_lex (лексическое перекрытие)")
-axes[0].set_ylabel("z_sem (семантическая близость)")
+    ax.set_title(r"$\alpha=$"+f"{a}  (доля c1 = {share_c1*100:.0f}%)")
+    ax.set_xlabel(r"$z_{lex}$ (лексическое перекрытие)")
+axes[0].set_ylabel(r"$z_{sem}$ (семантическая близость)")
 axes[0].set_xlim(*xlim)
 axes[0].set_ylim(*ylim)
 leg = axes[0].legend(loc="lower right", fontsize=8, markerscale=1.8)
 for lh in leg.legend_handles:
     lh.set_alpha(1.0)
-fig.suptitle("F2D. Сужение целевой зоны с ростом α (E1; точки одинаковы, "
-             "сдвигаются только границы ν)", y=1.02)
+fig.suptitle("F2D. Сужение целевой зоны "+r"c"+"ростом "+r"$\alpha$"+" (E1; точки одинаковы, "
+             "сдвигаются только границы "+r"$\nu$"+")", y=1.02)
 ST.savefig(fig, "block2_F2D_zones_by_alpha")
 plt.show()
 """)
