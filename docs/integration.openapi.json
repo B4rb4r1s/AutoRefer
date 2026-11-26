@@ -1,0 +1,1149 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AutoRefer — API для встраивания",
+    "version": "1.0.0",
+    "description": "Генерация и проверка рефератов без обращения к БД AutoRefer. Для пакетной обработки вызывающая система запускает отдельный запрос на каждый элемент."
+  },
+  "tags": [
+    {
+      "name": "KGS",
+      "description": "Реферирование"
+    },
+    {
+      "name": "TSM",
+      "description": "Проверка качества"
+    }
+  ],
+  "paths": {
+    "/summarize": {
+      "post": {
+        "tags": [
+          "KGS"
+        ],
+        "summary": "Однопроходное реферирование (одна генерация)",
+        "description": "Синхронный запрос по одному документу. Для lang=ru передайте profile_id готового профиля TSM. При lang=en поля диагноза равны null.",
+        "operationId": "summarize_summarize_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KGSSummarizeRequest"
+              },
+              "example": {
+                "original_text": "Исследована прочность сварных соединений. Сравнение выполнено для двух режимов сварки.",
+                "lang": "ru",
+                "profile_id": "calib-480-v15-rRl",
+                "theta": {
+                  "target_words": 100
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Реферат и его диагноз: класс c1…c7, метрика Q и z-отклонения (пусты при lang=en); `abstract_id` — если реферат записан в БД",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KGSSummarizeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушен контракт запроса: для `lang=ru` не передан `profile_id`, либо θ вне допустимой области Θ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Отказ внешней зависимости: генератор не выдал пригодный текст (пустой ответ, обрыв по длине, не тот язык) либо недоступен TSM `/diagnose`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KGSErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "{baseUrl}",
+            "description": "Базовый адрес KGS; замените на адрес развёртывания",
+            "variables": {
+              "baseUrl": {
+                "default": "http://localhost:8010"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/iterate": {
+      "post": {
+        "tags": [
+          "KGS"
+        ],
+        "summary": "Итерационное реферирование с коррекцией по диагнозу",
+        "description": "Синхронный запрос по одному документу. Для lang=ru передайте profile_id. Итерации оцениваются TSM по полной статье. Для нескольких прогонов вызывайте операцию отдельно для каждого элемента.",
+        "operationId": "iterate_iterate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KGSIterateRequest"
+              },
+              "example": {
+                "original_text": "Исследована прочность сварных соединений. Сравнение выполнено для двух режимов сварки.",
+                "profile_id": "calib-480-v15-rRl",
+                "aspect": "сварка",
+                "use_feedback": true,
+                "revise": true,
+                "t_max": 3,
+                "theta0": {
+                  "target_words": 100
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Лучший реферат r*, его Q*, причина останова, полная траектория итераций (класс, Q, z, θ, время, текст) и разрешённая конфигурация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KGSIterateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нарушен контракт запроса: для `lang=ru` не передан `profile_id`, либо θ вне допустимой области Θ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Отказ внешней зависимости: генератор не выдал пригодный текст (пустой ответ, обрыв по длине, не тот язык) либо недоступен TSM `/diagnose`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KGSErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "{baseUrl}",
+            "description": "Базовый адрес KGS; замените на адрес развёртывания",
+            "variables": {
+              "baseUrl": {
+                "default": "http://localhost:8010"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "/diagnose": {
+      "post": {
+        "tags": [
+          "TSM"
+        ],
+        "summary": "Диагноз пары «оригинал — реферат» по двум текстам",
+        "description": "Синхронная оценка готового реферата по полному исходному тексту. Поле target_words задаёт опорную длину для оценки сжатия; при отсутствии поля применяется норма профиля.",
+        "operationId": "diagnose_diagnose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TSMDiagnoseRequest"
+              },
+              "example": {
+                "original_text": "Исследована прочность сварных соединений. Сравнение выполнено для двух режимов сварки.",
+                "summary_text": "Сопоставлена прочность соединений, полученных при двух режимах сварки.",
+                "profile_id": "calib-480-v15-rRl",
+                "target_words": 100
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Диагноз: z по трём осям, класс c1…c7, метрика Q, покомпонентные вклады и сырые метрики",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSMDiagnoseResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Профиль с таким `profile_id` не найден в хранилище",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSMErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Профиль не откалиброван (нет μ/σ по осям), либо нарушено ограничение на состав полей запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequest"
+                }
+              }
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "{baseUrl}",
+            "description": "Базовый адрес TSM; замените на адрес развёртывания",
+            "variables": {
+              "baseUrl": {
+                "default": "http://localhost:8020"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "InvalidRequest": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "loc",
+                    "msg",
+                    "type"
+                  ],
+                  "properties": {
+                    "loc": {
+                      "type": "array",
+                      "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                        ]
+                      }
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "KGSErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "Человекочитаемая причина отказа (русский язык)",
+            "examples": [
+              "Генератор: модель вернула пустой ответ"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "description": "Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."
+      },
+      "KGSGenerationOptions": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "title": "Instruction",
+            "description": "ι — инструкция (стиль реферата): ключ реестра `GET /registries`",
+            "default": "INSTR_NEUTRAL"
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 0.9,
+            "minimum": 0.1,
+            "title": "Temperature",
+            "description": "τ — температура генерации",
+            "default": 0.3
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 50.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words",
+            "description": "s — целевая длина реферата в словах. Пусто — длина по умолчанию для инструкции (150; сжатая — 100, детализирующая — 200)"
+          }
+        },
+        "type": "object",
+        "title": "Theta",
+        "description": "Основные параметры генерации. Целевая длина указана в словах."
+      },
+      "KGSIterateRequest": {
+        "properties": {
+          "original_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Original Text",
+            "description": "d — текст статьи"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect",
+            "description": "Предметная область, на которой фокусируется реферат. Если поле не задано, генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id",
+            "description": "Готовый профиль TSM. Обязателен при lang=ru."
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "ru",
+              "en"
+            ],
+            "title": "Lang",
+            "description": "Язык реферата: `ru` — цикл с диагнозом; `en` — один проход без диагноза и без терминов",
+            "default": "ru"
+          },
+          "use_feedback": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Feedback",
+            "description": "Итерационный режим с коррекцией по диагнозу; `false` — один проход"
+          },
+          "revise": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revise",
+            "description": "Ревизия: на шаге коррекции модель правит свой предыдущий реферат, а не пишет заново (только в итерационном режиме)"
+          },
+          "theta0": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KGSGenerationOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Стартовые параметры θ₀. Пусто — значения по умолчанию сервиса"
+          },
+          "t_max": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Max",
+            "description": "Бюджет итераций. Пусто — из конфигурации (`KGS_T_MAX`, по умолчанию 5)"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "Модель генерации (`GET /models`). Пусто — модель по умолчанию выбранного бэкенда"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "transformers",
+                  "ollama",
+                  "openrouter",
+                  "dummy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend",
+            "description": "Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_text"
+        ],
+        "title": "IterateRequest",
+        "description": "Генерация по одному тексту. Для lang=ru требуется готовый профиль TSM."
+      },
+      "KGSIterateResponse": {
+        "properties": {
+          "best_summary": {
+            "type": "string",
+            "title": "Best Summary",
+            "description": "r* — лучший реферат траектории (по максимуму Q)"
+          },
+          "best_q": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Q",
+            "description": "Q* — его метрика (пусто при `lang=en`)"
+          },
+          "best_iteration": {
+            "type": "integer",
+            "title": "Best Iteration",
+            "description": "Номер итерации лучшего реферата"
+          },
+          "total_iterations": {
+            "type": "integer",
+            "title": "Total Iterations",
+            "description": "Сколько итераций выполнено"
+          },
+          "reached_target": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reached Target",
+            "description": "Попала ли последняя итерация в целевую зону c1 (пусто при `lang=en`)"
+          },
+          "stop_reason": {
+            "type": "string",
+            "title": "Stop Reason",
+            "description": "Причина останова: `reached_target`, `q_early_stop`, `t_max_reached`, `stagnation`, `stuck_theta`, `single_pass`"
+          },
+          "trajectory": {
+            "items": {
+              "$ref": "#/components/schemas/KGSIterationRecord"
+            },
+            "type": "array",
+            "title": "Trajectory",
+            "description": "Траектория H — все итерации"
+          },
+          "resolved": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Resolved",
+            "description": "Фактически применённая конфигурация: флаги после разбора пресета, θ₀, язык и аспект (если задан) — для воспроизводимости"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "Модель, которая генерировала"
+          },
+          "abstract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract Id",
+            "description": "Номер лучшего реферата в БД, если он был записан"
+          },
+          "trajectory_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trajectory File",
+            "description": "Путь к JSON-файлу траектории на сервере (`runs/`)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "best_summary",
+          "best_iteration",
+          "total_iterations",
+          "stop_reason",
+          "trajectory",
+          "resolved",
+          "model"
+        ],
+        "title": "IterateResponse",
+        "description": "Выход /iterate: best-so-far r*, причина останова, полная траектория H."
+      },
+      "KGSIterationRecord": {
+        "properties": {
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration",
+            "description": "Номер итерации, с 0"
+          },
+          "theta": {
+            "$ref": "#/components/schemas/KGSTheta",
+            "description": "Параметры θ, с которыми сгенерирован этот вариант"
+          },
+          "summary_text": {
+            "type": "string",
+            "title": "Summary Text",
+            "description": "Текст реферата этой итерации"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KGSZScores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "z-отклонения (пусто при `lang=en`)"
+          },
+          "class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "c1",
+                  "c2",
+                  "c3",
+                  "c4",
+                  "c5",
+                  "c6",
+                  "c7"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class",
+            "description": "Диагноз c1…c7 (пусто при `lang=en`)"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q",
+            "description": "Метрика Q (пусто при `lang=en`)"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "Что политика изменила в θ после диагноза; пусто, если на этой итерации цикл остановился",
+            "default": ""
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds",
+            "description": "Длительность итерации, с: генерация и диагноз",
+            "default": 0.0
+          },
+          "gen_seconds": {
+            "type": "number",
+            "title": "Gen Seconds",
+            "description": "Из них — генерация, с",
+            "default": 0.0
+          },
+          "diag_seconds": {
+            "type": "number",
+            "title": "Diag Seconds",
+            "description": "Из них — вызов TSM `/diagnose`, с",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "iteration",
+          "theta",
+          "summary_text"
+        ],
+        "title": "IterationRecord",
+        "description": "Одна итерация траектории H (бриф §4, шаг 3)."
+      },
+      "KGSSummarizeRequest": {
+        "properties": {
+          "original_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Original Text",
+            "description": "d — текст статьи"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect",
+            "description": "Предметная область, на которой фокусируется реферат. Если поле не задано, генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id",
+            "description": "Готовый профиль TSM. Обязателен при lang=ru."
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "ru",
+              "en"
+            ],
+            "title": "Lang",
+            "description": "Язык реферата: `ru` — с диагнозом TSM; `en` — без диагноза и без терминов",
+            "default": "ru"
+          },
+          "theta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KGSGenerationOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Параметры генерации θ. Пусто — θ₀ из конфигурации"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "Модель генерации (`GET /models`). Пусто — модель по умолчанию выбранного бэкенда"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "transformers",
+                  "ollama",
+                  "openrouter",
+                  "dummy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend",
+            "description": "Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_text"
+        ],
+        "title": "SummarizeRequest",
+        "description": "Однопроходная генерация по одному документу."
+      },
+      "KGSSummarizeResponse": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "Текст реферата"
+          },
+          "class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "c1",
+                  "c2",
+                  "c3",
+                  "c4",
+                  "c5",
+                  "c6",
+                  "c7"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class",
+            "description": "Диагностический класс c1…c7 (пусто при `lang=en`)"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q",
+            "description": "Метрика качества Q (пусто при `lang=en`)"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KGSZScores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "z-отклонения по осям (пусто при `lang=en`)"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "Модель, которая сгенерировала реферат"
+          },
+          "abstract_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract Id",
+            "description": "Номер реферата в БД, если он был записан"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "model"
+        ],
+        "title": "SummarizeResponse",
+        "description": "Выход /summarize: реферат + диагноз от TSM (диагноз пуст для lang=en)."
+      },
+      "KGSTheta": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "title": "Instruction",
+            "description": "ι — инструкция (стиль реферата): ключ реестра `GET /registries`",
+            "default": "INSTR_NEUTRAL"
+          },
+          "fmt": {
+            "type": "string",
+            "title": "Fmt",
+            "description": "f — формат подачи ключевых терминов: ключ реестра `GET /registries`",
+            "default": "FMT_LIST"
+          },
+          "k": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 5.0,
+            "title": "K",
+            "description": "Сколько первых (самых весомых) терминов подать модели",
+            "default": 15
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 0.9,
+            "minimum": 0.1,
+            "title": "Temperature",
+            "description": "τ — температура генерации",
+            "default": 0.3
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 50.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words",
+            "description": "s — целевая длина реферата в словах. Пусто — длина по умолчанию для инструкции (150; сжатая — 100, детализирующая — 200)"
+          },
+          "instruction_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction Text",
+            "description": "Свой текст системной инструкции вместо ключа `instruction` (только для стартового θ₀)"
+          },
+          "format_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Template",
+            "description": "Свой шаблон блока терминов с плейсхолдером `{keywords}` вместо формата `fmt` (только для стартового θ₀)"
+          },
+          "user_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Template",
+            "description": "Свой текст пользовательского сообщения вместо штатной шапки запроса; подставляются `{target_words}` и `{document}` (если `{document}` не упомянут, текст статьи дописывается в конец). В режиме ревизии (E5) не действует"
+          }
+        },
+        "type": "object",
+        "title": "Theta",
+        "description": "θ = (k, f, ι, τ, s). Границы Θ проверяются здесь; политика их держит\nчерез clamping (policy.clamp_theta)."
+      },
+      "KGSZScores": {
+        "properties": {
+          "lex": {
+            "type": "number",
+            "title": "Lex",
+            "description": "Лексическая ось (ROUGE-L): > 0 — избыточное копирование оригинала, < 0 — утрата терминологии"
+          },
+          "sem": {
+            "type": "number",
+            "title": "Sem",
+            "description": "Семантическая ось (BERTScore): < 0 — смысл передан не полностью, > 0 — семантический выброс"
+          },
+          "comp": {
+            "type": "number",
+            "title": "Comp",
+            "description": "Ось сжатия: > 0 — реферат длиннее нормы, < 0 — короче"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lex",
+          "sem",
+          "comp"
+        ],
+        "title": "ZScores",
+        "description": "z-отклонения относительно калибровочного профиля (из TSM)."
+      },
+      "TSMDiagnoseRequest": {
+        "properties": {
+          "original_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Original Text",
+            "description": "Текст оригинала"
+          },
+          "summary_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Summary Text",
+            "description": "Текст реферата"
+          },
+          "profile_id": {
+            "type": "string",
+            "title": "Profile Id",
+            "description": "Идентификатор готового профиля TSM."
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words",
+            "description": "Целевая длина реферата в словах. Если задана, сжатие оценивается относительно цели, а не нормы корпуса"
+          }
+        },
+        "type": "object",
+        "required": [
+          "original_text",
+          "summary_text",
+          "profile_id"
+        ],
+        "title": "DiagnoseRequest",
+        "description": "Оригинал, готовый реферат и идентификатор готового профиля TSM."
+      },
+      "TSMDiagnoseResponse": {
+        "properties": {
+          "z": {
+            "$ref": "#/components/schemas/TSMZScores",
+            "description": "Отклонения по трём осям в единицах σ калибровочного корпуса"
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "c1",
+              "c2",
+              "c3",
+              "c4",
+              "c5",
+              "c6",
+              "c7"
+            ],
+            "title": "Class",
+            "description": "Диагноз: c1 — целевая зона; c2 — избыточное копирование; c3 — семантическая неполнота; c4 — лексическая неполнота; c5 — недостаточное сжатие; c6 — избыточное сжатие; c7 — семантический выброс"
+          },
+          "q": {
+            "type": "number",
+            "title": "Q",
+            "description": "Метрика качества Q ∈ (0, 1]; сравнима только внутри одного профиля"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TSMRawMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Сырые базовые метрики"
+          },
+          "components": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TSMQComponents"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Вклады четырёх компонент в Q (с равными весами)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "z",
+          "class",
+          "q"
+        ],
+        "title": "DiagnoseResponse",
+        "description": "Выход диагностики. Поле `class` сериализуется через алиас."
+      },
+      "TSMErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "Человекочитаемая причина отказа (русский язык)",
+            "examples": [
+              "Профиль 'calib-480-v15-rRl' не найден"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "description": "Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."
+      },
+      "TSMQComponents": {
+        "properties": {
+          "q_lex": {
+            "type": "number",
+            "title": "Q Lex",
+            "description": "Лексическая компонента, (0, 1]"
+          },
+          "q_sem": {
+            "type": "number",
+            "title": "Q Sem",
+            "description": "Семантическая компонента, (0, 1]"
+          },
+          "q_comp": {
+            "type": "number",
+            "title": "Q Comp",
+            "description": "Компонента сжатия, (0, 1]"
+          },
+          "q_align": {
+            "type": "number",
+            "title": "Q Align",
+            "description": "Согласованность лексической и семантической осей, (0, 1]"
+          }
+        },
+        "type": "object",
+        "required": [
+          "q_lex",
+          "q_sem",
+          "q_comp",
+          "q_align"
+        ],
+        "title": "QComponents",
+        "description": "Покомпонентные вклады в Q (бриф §2): Q = ¼·(q_lex+q_sem+q_comp+q_align)."
+      },
+      "TSMRawMetrics": {
+        "properties": {
+          "lex": {
+            "type": "number",
+            "title": "Lex",
+            "description": "ROUGE-L (precision) реферата относительно оригинала"
+          },
+          "sem": {
+            "type": "number",
+            "title": "Sem",
+            "description": "BERTScore F1 реферата относительно оригинала (энкодер — из профиля)"
+          },
+          "comp": {
+            "type": "number",
+            "title": "Comp",
+            "description": "Коэффициент сжатия: длина реферата / длина оригинала (единица — из профиля, по умолчанию символы)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lex",
+          "sem",
+          "comp"
+        ],
+        "title": "RawMetrics",
+        "description": "Сырые базовые метрики (для прозрачности)."
+      },
+      "TSMZScores": {
+        "properties": {
+          "lex": {
+            "type": "number",
+            "title": "Lex",
+            "description": "Лексическая ось: > 0 — избыточное копирование оригинала, < 0 — утрата терминологии"
+          },
+          "sem": {
+            "type": "number",
+            "title": "Sem",
+            "description": "Семантическая ось: < 0 — смысл передан не полностью, > 0 — семантический выброс"
+          },
+          "comp": {
+            "type": "number",
+            "title": "Comp",
+            "description": "Ось сжатия: > 0 — реферат длиннее нормы (или цели), < 0 — короче"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lex",
+          "sem",
+          "comp"
+        ],
+        "title": "ZScores",
+        "description": "z-отклонения относительно калибровочного профиля."
+      }
+    }
+  }
+}
