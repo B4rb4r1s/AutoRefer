@@ -84,12 +84,14 @@ CREATE TABLE abstracts (
     text            TEXT NOT NULL,
     model_id        INTEGER REFERENCES models(id) ON DELETE SET NULL,
     keywords_config JSONB,
+    aspect          VARCHAR(255),
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON COLUMN abstracts.abstract_type   IS 'author — авторский, machine — сгенерированный';
 COMMENT ON COLUMN abstracts.model_id        IS 'NULL для авторских рефератов';
 COMMENT ON COLUMN abstracts.keywords_config IS 'JSON: ключевые слова, поданные на вход модели';
+COMMENT ON COLUMN abstracts.aspect          IS 'Предметная область аспектного реферата (NULL — обычный реферат)';
 
 -- ============================================================
 -- Метрики сходства
@@ -124,6 +126,7 @@ CREATE INDEX idx_pub_kw_publication   ON publication_keywords(publication_id);
 CREATE INDEX idx_pub_kw_keyword       ON publication_keywords(keyword_id);
 CREATE INDEX idx_abstracts_publication ON abstracts(publication_id);
 CREATE INDEX idx_abstracts_type        ON abstracts(abstract_type);
+CREATE INDEX IF NOT EXISTS idx_abstracts_aspect ON abstracts(publication_id, aspect) WHERE aspect IS NOT NULL;
 CREATE INDEX idx_metrics_publication   ON similarity_metrics(publication_id);
 CREATE INDEX idx_metrics_abstract      ON similarity_metrics(abstract_id);
 CREATE INDEX idx_publications_tag      ON publications(tag);

@@ -179,6 +179,18 @@ def test_revise_passes_previous_draft():
     assert "черновик" not in gen.calls[0][1]["content"].lower()
 
 
+def test_revise_keeps_aspect_on_both_iterations():
+    gen = RecordingGenerator()
+    tsm = ScriptedTSM([("c5", 0.4), ("c5", 0.4)])
+    run = _run(revise=True, t_max=2, aspect="поршневые двигатели")
+    run_loop(gen, tsm, run)
+    assert len(gen.calls) == 2
+    for messages in gen.calls:
+        assert 'Предметная область: "поршневые двигатели"' in messages[1]["content"]
+        assert run.original_text in messages[1]["content"]
+    assert "черновик" in gen.calls[1][1]["content"].lower()
+
+
 def test_response_shape_and_resolved():
     resp = run_loop(DummyGenerator(), ScriptedTSM([("c3", 0.5)]), _run(mode="E4"))
     assert resp.model == "dummy"

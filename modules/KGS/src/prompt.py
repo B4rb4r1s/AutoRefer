@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Dict, List
 
 from .registries import default_length_for, get_instruction, render_keywords
@@ -75,6 +76,26 @@ _REVISE_HEAD_EN = (
 )
 
 _HEADS = {"ru": (_USER_HEAD, _REVISE_HEAD), "en": (_USER_HEAD_EN, _REVISE_HEAD_EN)}
+_ASPECT_PROMPTS = {
+    "ru": (
+        "Предметная область",
+        "Если в пользовательском сообщении задана предметная область, сосредоточь "
+        "реферат на относящихся к ней целях, методах, результатах и выводах статьи. "
+        "Оставь только необходимый контекст. Используй предложенные ключевые термины "
+        "лишь там, где они относятся к этой области, даже если другие указания требуют "
+        "включить весь список. Опирайся на исходную статью. Если сведений по этой "
+        "области в ней нет, прямо укажи на это в ответе.",
+    ),
+    "en": (
+        "Subject area",
+        "If the user message specifies a subject area, focus the abstract on the "
+        "article's objectives, methods, results and conclusions relevant to that area. "
+        "Keep only essential context. Use supplied keywords only where relevant to "
+        "that area, even if other instructions ask to include every keyword. Base the "
+        "abstract on the source article. If it contains no information about that "
+        "area, say so explicitly in the response.",
+    ),
+}
 
 
 def _select_keywords(theta: Theta, keywords: List[str]) -> List[str]:
@@ -124,7 +145,12 @@ def _user(theta: Theta, user_head: str, **fmt) -> str:
     return user
 
 
-def _messages(system: str, user: str, keywords_block: str) -> List[Dict[str, str]]:
+def _messages(system: str, user: str, keywords_block: str, *,
+              lang: str, aspect: str | None) -> List[Dict[str, str]]:
+    if aspect is not None:
+        label, instruction = _ASPECT_PROMPTS.get(lang, _ASPECT_PROMPTS["ru"])
+        system = f"{system}\n\n{instruction}"
+        user = f"{label}: {json.dumps(aspect, ensure_ascii=False)}\n\n{user}"
     if keywords_block:
         user = f"{user}\n\n{keywords_block}"
     return [
@@ -138,6 +164,8 @@ def build_prompt(
     document: str,
     keywords: List[str],
     lang: str = "ru",
+    *,
+    aspect: str | None = None,
 ) -> List[Dict[str, str]]:
     """T(d, K, θ) → чат-сообщения [system, user] (однопроходная генерация).
 
@@ -153,6 +181,8 @@ def build_prompt(
         user=_user(theta, user_head,
                    target_words=_target_words(theta), document=document),
         keywords_block=keywords_block,
+        lang=lang,
+        aspect=aspect,
     )
 
 
@@ -162,6 +192,8 @@ def build_revise_prompt(
     keywords: List[str],
     previous_summary: str,
     lang: str = "ru",
+    *,
+    aspect: str | None = None,
 ) -> List[Dict[str, str]]:
     """Запрос режима ревизии (E5): правка предыдущего реферата (бриф §5).
 
@@ -179,4 +211,6 @@ def build_revise_prompt(
             previous_summary=previous_summary,
         ),
         keywords_block=keywords_block,
+        lang=lang,
+        aspect=aspect,
     )

@@ -305,7 +305,7 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
     model_name = getattr(generator, "id", None) or _gen_service.default_model
     abstract_id = writer.write_best(
         run.publication_id, model_name, resp.best_summary,
-        _keywords_config(run, resp, generator),
+        _keywords_config(run, resp, generator), aspect=run.aspect,
     )
     # Метрики r* пишет TSM — только для диагностируемых прогонов (lang=ru).
     # Для lang=en диагноза нет (метрика русская), TSM не зовём.
@@ -367,6 +367,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         publication_id=req.publication_id,
         lang=req.lang,
         diagnose=(req.lang == "ru"),
+        aspect=req.aspect,
     )
     generator = _gen_service.ensure(req.model, req.backend)
     resp = _run(generator, run)

@@ -49,6 +49,7 @@ PORTAL_MIGRATIONS = [
     _DATA_DIR / "migrations" / "2026_07_portal_ingest.sql",
     _DATA_DIR / "migrations" / "2026_07_expert_ranking.sql",
     _DATA_DIR / "migrations" / "2026_07_expert_full.sql",
+    _DATA_DIR / "migrations" / "2026_11_aspect_abstracts.sql",
 ]
 
 _RUN_COLUMNS = ("id, kind, parent_id, status, publication_id, config, result, "

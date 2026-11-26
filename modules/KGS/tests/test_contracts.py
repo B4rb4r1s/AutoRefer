@@ -15,6 +15,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 # Изолируем окружение ДО импорта config/app: dummy-режим, БД не настроена,
 # траектории пишем во временный каталог.
@@ -31,6 +32,7 @@ if str(_KGS_ROOT) not in sys.path:
 from fastapi.testclient import TestClient  # noqa: E402
 
 from src.api import app  # noqa: E402
+from src import api as kgs_api  # noqa: E402
 from src import db, policy  # noqa: E402
 from src.generator import DummyGenerator  # noqa: E402
 from src.modes import resolve_flags  # noqa: E402
@@ -204,6 +206,35 @@ def test_iterate_live():
     assert body["stop_reason"] and body["resolved"]["use_feedback"] is True
     assert body["trajectory_file"]        # траектория экспортирована в файл
     assert body["abstract_id"] is None    # БД не настроена → не пишем
+
+
+def test_aspect_in_generation_and_persistence():
+    original_text = "Научная статья о сварке и о производстве поршневых двигателей."
+    payload = {"original_text": original_text, "profile_id": "p",
+               "aspect": "  сварка  ", "publication_id": 17}
+    for path, options in (("/summarize", {}), ("/iterate", {"use_feedback": False})):
+        generator = Mock(wraps=DummyGenerator(), id="dummy", backend="dummy")
+        writer = Mock()
+        writer.write_best.return_value = 42
+        tsm = Mock(wraps=DummyTSMClient())
+        with patch.object(kgs_api._gen_service, "ensure", return_value=generator), \
+             patch.object(kgs_api, "_tsm_client", tsm), \
+             patch.object(db, "get_writer", return_value=writer):
+            response = client.post(path, json={**payload, **options})
+
+        assert response.status_code == 200, response.text
+        assert response.json()["abstract_id"] == 42
+        messages = generator.generate.call_args.args[0]
+        assert 'Предметная область: "сварка"' in messages[1]["content"]
+        assert original_text in messages[1]["content"]
+        assert writer.write_best.call_args.kwargs["aspect"] == "сварка"
+        assert writer.write_best.call_args.args[3]["resolved"]["aspect"] == "сварка"
+        assert len(tsm.diagnose.call_args_list) == 2
+        assert all(call.args[0] == original_text for call in tsm.diagnose.call_args_list)
+        if path == "/iterate":
+            assert response.json()["resolved"]["aspect"] == "сварка"
+        for bad_aspect in ("   ", "а" * 256):
+            assert client.post(path, json={**payload, "aspect": bad_aspect}).status_code == 422
 
 
 def test_iterate_custom_theta_and_manual_flags():

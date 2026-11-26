@@ -103,13 +103,13 @@ def test_kgs_iterate_payload_drops_none():
         original_text="текст", keywords=["а", "б"], profile_id="p1",
         use_keywords=True, use_feedback=False, revise=None,
         theta0={"k": 10}, t_max=None, model=None, backend="ollama",
-        publication_id=5)
+        publication_id=5, aspect="сварка")
     assert seen["path"] == "/iterate"
     assert seen["payload"] == {
         "original_text": "текст", "keywords": ["а", "б"], "profile_id": "p1",
         "use_keywords": True, "use_feedback": False,
         "theta0": {"k": 10}, "backend": "ollama", "lang": "ru",
-        "publication_id": 5}
+        "publication_id": 5, "aspect": "сварка"}
     assert "revise" not in seen["payload"]
     assert "t_max" not in seen["payload"]
 
@@ -132,9 +132,9 @@ def test_kgs_summarize_english_no_profile():
         seen["payload"] = json.loads(request.content)
         return httpx.Response(200, json={"summary": "s", "model": "m"})
 
-    _kgs(handler).summarize("text", [], profile_id=None, lang="en")
+    _kgs(handler).summarize("text", [], profile_id=None, lang="en", aspect="Welding")
     assert seen["payload"] == {"original_text": "text", "keywords": [],
-                               "lang": "en"}
+                               "lang": "en", "aspect": "Welding"}
     assert "profile_id" not in seen["payload"]     # None отброшен
 
 

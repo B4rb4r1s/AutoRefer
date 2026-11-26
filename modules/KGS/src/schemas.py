@@ -13,9 +13,9 @@
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from .registries import FORMAT_IDS, INSTRUCTION_IDS
 
@@ -26,6 +26,11 @@ RunMode = Literal["E1", "E2", "E3", "E4", "E5"]
 # Бэкенды генерации (Ф1/Ф1.5); выбираются на запрос. `openrouter` — облачный
 # OpenAI-совместимый API (перечень должен совпадать с `generator._BACKENDS`).
 Backend = Literal["transformers", "ollama", "openrouter", "dummy"]
+Aspect = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+_ASPECT_DESCRIPTION = (
+    "Предметная область, на которой фокусируется реферат. Если поле не задано, "
+    "генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
+)
 
 
 class ErrorResponse(BaseModel):
@@ -111,6 +116,7 @@ class SummarizeRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
     original_text: str = Field(min_length=1, description="d — текст статьи")
+    aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
     keywords: List[str] = Field(
         default_factory=list,
         description="K — ключевые термины по убыванию веса. Пустой список — "
@@ -172,6 +178,7 @@ class IterateRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
     original_text: str = Field(min_length=1, description="d — текст статьи")
+    aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
     keywords: List[str] = Field(
         default_factory=list,
         description="K — ключевые термины по убыванию веса. KGS термины не извлекает")
@@ -262,7 +269,7 @@ class IterateResponse(BaseModel):
     trajectory: List[IterationRecord] = Field(description="Траектория H — все итерации")
     resolved: dict = Field(
         description="Фактически применённая конфигурация: флаги после разбора "
-                    "пресета, θ₀, язык — для воспроизводимости")
+                    "пресета, θ₀, язык и аспект (если задан) — для воспроизводимости")
     model: str = Field(description="Модель, которая генерировала")
     abstract_id: Optional[int] = Field(
         default=None, description="Номер лучшего реферата в БД, если он был записан")

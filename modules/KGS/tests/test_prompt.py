@@ -114,6 +114,15 @@ def test_user_template_appends_document_when_missing():
     assert "{фигурных}" in user                          # чужие скобки не ломают
 
 
+def test_aspect_with_english_custom_template():
+    theta = Theta(instruction_text="Custom instructions.", user_template="Summarize:\n{document}")
+    system, user = build_prompt(theta, _DOC, [], lang="en", aspect="Welding")
+    assert system["content"].startswith("Custom instructions.")
+    assert "If it contains no information about that area" in system["content"]
+    assert 'Subject area: "Welding"' in user["content"]
+    assert f"Summarize:\n{_DOC}" in user["content"]
+
+
 def test_user_template_ignored_in_revise():
     th = Theta(user_template="Своя шапка без черновика.")
     user = build_revise_prompt(th, _DOC, [], previous_summary="Черновик.")[1]["content"]

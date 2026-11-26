@@ -5692,6 +5692,21 @@
           "config": {
             "$ref": "#/components/schemas/RunConfig",
             "description": "конфигурация прогона"
+          },
+          "aspects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspects",
+            "description": "Список предметных областей для генерации аспектных рефератов. Если указан, для каждого аспекта будет создан отдельный реферат. None или пустой список — обычный реферат без аспектов"
           }
         },
         "type": "object",

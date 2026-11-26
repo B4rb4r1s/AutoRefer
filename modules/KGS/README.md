@@ -46,8 +46,8 @@ Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM —
 
 | Метод | Путь | Вход | Выход |
 |------|------|------|-------|
-| POST | `/summarize` | `original_text, keywords, profile_id, [theta, model, backend, publication_id]` | `summary, class, q, z, model, [abstract_id]` |
-| POST | `/iterate` | `original_text, keywords, profile_id, [mode E1–E5 \| use_keywords/use_feedback/revise, theta0, t_max, model, backend, publication_id]` | `best_summary (r*), best_q (Q*), stop_reason, trajectory (H; class, q, z, seconds, theta), resolved, model, [abstract_id, trajectory_file]` |
+| POST | `/summarize` | `original_text, keywords, profile_id, [theta, model, backend, publication_id, aspect]` | `summary, class, q, z, model, [abstract_id]` |
+| POST | `/iterate` | `original_text, keywords, profile_id, [mode E1–E5 \| use_keywords/use_feedback/revise, theta0, t_max, model, backend, publication_id, aspect]` | `best_summary (r*), best_q (Q*), stop_reason, trajectory (H; class, q, z, seconds, theta), resolved, model, [abstract_id, trajectory_file]` |
 | GET  | `/models?backend=` · POST `/load_model` | — / `model, [backend]` | перечень / загрузка модели (по бэкенду) |
 | GET  | `/registries` | — | id инструкций (6) и форматов (6) |
 | GET  | `/deps` | — | доступность TSM/KWE + список бэкендов (для UI) |
@@ -66,6 +66,13 @@ Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM —
 
 Swagger — `/docs`; экспорт схемы — `python scripts/export_openapi.py` →
 `docs/api/kgs.openapi.json`.
+
+Передайте `aspect`, например `"поршневые двигатели"`, чтобы сфокусировать
+реферат и его ревизии на этой предметной области. Один запрос создаёт реферат
+по одной области. Для русского языка TSM оценивает результат по полной статье.
+При записи в БД область сохраняется в `abstracts.aspect`. Portal применяет
+миграцию при запуске. При автономной работе KGS с существующей БД примените
+[миграцию `abstracts.aspect`](../../data/migrations/2026_11_aspect_abstracts.sql).
 
 ## Бэкенды генерации (Ф1 / Ф1.5)
 

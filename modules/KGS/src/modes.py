@@ -45,6 +45,7 @@ class ResolvedRun:
     # Считать ли диагноз TSM. По умолчанию True (ru); для en — False
     # (однопроходно, без TSM). Структура готова к включению EN-диагностики позже.
     diagnose: bool = True
+    aspect: Optional[str] = None    # предметная область для генерации и ревизии
 
 
 # Таблица бриф §5: режим → (use_keywords, use_feedback, revise).
@@ -145,4 +146,5 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         mode=request.mode,
         lang=lang,
         diagnose=(lang == "ru"),
+        aspect=request.aspect,
     )

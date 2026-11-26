@@ -9,8 +9,12 @@ const PRESETS = {
   E1: [false, false, false], E2: [true, false, false], E3: [false, true, false],
   E4: [true, true, false], E5: [true, true, true],
 };
-const STEP_LABELS = { prepare: "подготовка", extract: "извлечение терминов",
-  generate: "генерация реферата" };
+const STEP_LABELS = {
+  prepare: "подготовка",
+  extract: "извлечение терминов",
+  generate: "генерация реферата",
+  generate_aspects: "генерация аспектных рефератов"
+};
 
 let pollTimer = null;
 let methodsCache = {};
@@ -344,14 +348,21 @@ function buildRequest() {
   const cfg = collectConfig();
   if (cfg.lang === "ru" && !cfg.profile_id)
     throw new Error("выберите калибровочный профиль TSM");
+
+  // Собрать аспекты
+  const aspectsInput = $("aspects") ? $("aspects").value.trim() : "";
+  const aspects = aspectsInput
+    ? aspectsInput.split(',').map(a => a.trim()).filter(a => a.length > 0)
+    : null;
+
   if (!$("src-corpus").hidden) {
     const pub = $("publication").value;
     if (!pub) throw new Error("выберите публикацию из корпуса");
-    return { publication_id: Number(pub), config: cfg };
+    return { publication_id: Number(pub), config: cfg, aspects };
   }
   const text = $("text").value.trim();
   if (!text) throw new Error("вставьте текст статьи");
-  return { text, title: strOrNull("title"), config: cfg };
+  return { text, title: strOrNull("title"), config: cfg, aspects };
 }
 
 async function startRun() {
@@ -393,7 +404,10 @@ function watchRun(runId) {
       return;
     }
     const step = info.progress && info.progress.step;
-    setStatus(`выполняется — ${STEP_LABELS[step] || step || "…"}`, true);
+    const aspect = info.progress && info.progress.aspect;
+    let statusText = STEP_LABELS[step] || step || "…";
+    if (aspect) statusText += ` (${aspect})`;
+    setStatus(`выполняется — ${statusText}`, true);
     pollTimer = setTimeout(poll, 700);
   };
   poll();

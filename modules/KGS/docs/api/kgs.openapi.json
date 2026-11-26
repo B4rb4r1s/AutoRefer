@@ -477,6 +477,20 @@
             "title": "Original Text",
             "description": "d — текст статьи"
           },
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect",
+            "description": "Предметная область, на которой фокусируется реферат. Если поле не задано, генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
+          },
           "keywords": {
             "items": {
               "type": "string"
@@ -719,7 +733,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Resolved",
-            "description": "Фактически применённая конфигурация: флаги после разбора пресета, θ₀, язык — для воспроизводимости"
+            "description": "Фактически применённая конфигурация: флаги после разбора пресета, θ₀, язык и аспект (если задан) — для воспроизводимости"
           },
           "model": {
             "type": "string",
@@ -1003,6 +1017,20 @@
             "minLength": 1,
             "title": "Original Text",
             "description": "d — текст статьи"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect",
+            "description": "Предметная область, на которой фокусируется реферат. Если поле не задано, генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
           },
           "keywords": {
             "items": {

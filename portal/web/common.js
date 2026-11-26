@@ -112,6 +112,81 @@ async function refreshServices() {
 // ── Рендер результата прогона ─────────────────────────────────────────
 // Форма result зависит от вида прогона: калибровка (profile_id), агрегат
 // эксперимента (total без summary) или документный прогон (summary/class).
+
+// Отображение результатов аспектных рефератов
+function renderAspectResults(container, result) {
+  const header = el("div", { style: "margin-bottom:1rem" }, [
+    el("h3", { text: `Сгенерировано аспектных рефератов: ${result.aspects_count}` }),
+    result.keywords && result.keywords.length > 0
+      ? el("p", { class: "muted" }, [
+          document.createTextNode("Ключевые термины: "),
+          ...result.keywords.slice(0, 10).map((kw, i) => [
+            i > 0 ? document.createTextNode(", ") : null,
+            el("span", { class: "pill", text: kw.term,
+              title: kw.score ? `вес: ${fmtNum(kw.score, 3)}` : "" })
+          ]).flat().filter(Boolean)
+        ])
+      : null
+  ].filter(Boolean));
+  container.append(header);
+
+  // Отобразить каждый аспектный реферат
+  result.aspects.forEach((aspectResult, index) => {
+    const aspectCard = el("div", {
+      class: "card",
+      style: "margin-bottom:1.5rem; padding:1.2rem; border-left:4px solid #1976d2"
+    });
+
+    const aspectHeader = el("div", { class: "row", style: "margin-bottom:.8rem" }, [
+      el("h4", { text: `${index + 1}. ${aspectResult.aspect}`,
+        style: "margin:0; color:#1976d2" }),
+      aspectResult.class ? classPill(aspectResult.class) : null,
+      aspectResult.q != null ? el("span", { class: "pill",
+        text: `Q: ${fmtNum(aspectResult.q, 3)}` }) : null
+    ].filter(Boolean));
+
+    const summaryDiv = el("div", {
+      class: "summary-text",
+      text: aspectResult.summary || aspectResult.best_summary || "—",
+      style: "margin-top:.6rem"
+    });
+
+    const metaInfo = el("div", { class: "muted", style: "margin-top:.6rem; font-size:.85rem" });
+    const metaParts = [];
+    if (aspectResult.iterations != null) metaParts.push(`итераций: ${aspectResult.iterations}`);
+    if (aspectResult.stop_reason) metaParts.push(`причина остановки: ${aspectResult.stop_reason}`);
+    if (aspectResult.abstract_id) metaParts.push(`ID реферата: #${aspectResult.abstract_id}`);
+    if (metaParts.length > 0) {
+      metaInfo.textContent = metaParts.join(" · ");
+    }
+
+    aspectCard.append(aspectHeader, summaryDiv);
+    if (metaParts.length > 0) aspectCard.append(metaInfo);
+
+    // z-отклонения если есть
+    if (aspectResult.z) {
+      const zDiv = el("div", { class: "kv", style: "margin-top:.6rem" }, [
+        kvItem("z (лекс/сем/сжат)",
+          `${fmtNum(aspectResult.z.lex, 2)} / ${fmtNum(aspectResult.z.sem, 2)} / ${fmtNum(aspectResult.z.comp, 2)}`)
+      ]);
+      aspectCard.append(zDiv);
+    }
+
+    container.append(aspectCard);
+  });
+
+  // Общая информация о прогоне
+  if (result.timings) {
+    const timingsDiv = el("details", { style: "margin-top:1rem" }, [
+      el("summary", { class: "muted", text: "Тайминги" }),
+      el("pre", { text: JSON.stringify(result.timings, null, 2),
+        style: "font-size:.8rem; margin-top:.4rem" })
+    ]);
+    container.append(timingsDiv);
+  }
+}
+
+
 function renderResult(container, info) {
   container.replaceChildren();
   const r = info.result || {};
@@ -122,6 +197,11 @@ function renderResult(container, info) {
   if (r.profile_id != null) { renderCalibrationResult(container, r); return; }
   if (r.total != null && r.summary == null) {
     renderExperimentResult(container, r); return;
+  }
+  // Аспектные рефераты
+  if (r.aspects && r.aspects.length > 0) {
+    renderAspectResults(container, r);
+    return;
   }
   if (r.summary) {
     container.append(el("h3", { text: "Реферат" }),

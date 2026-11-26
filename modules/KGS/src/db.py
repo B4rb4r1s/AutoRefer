@@ -69,32 +69,33 @@ class AbstractWriter:
 
     def add_machine_abstract(
         self, publication_id: int, text: str, model_id: Optional[int],
-        keywords_config: Optional[dict] = None,
+        keywords_config: Optional[dict] = None, *, aspect: Optional[str] = None,
     ) -> int:
         """Записать машинный реферат (тип 'machine') в ``abstracts``."""
+        columns = "publication_id, abstract_type, text, model_id, keywords_config"
+        values = "%s, 'machine', %s, %s, %s"
+        params = (publication_id, text, model_id,
+                  Jsonb(keywords_config) if keywords_config else None)
+        if aspect is not None:
+            columns += ", aspect"
+            values += ", %s"
+            params += (aspect,)
         with self._cursor() as cur:
             cur.execute(
-                """
-                INSERT INTO abstracts
-                    (publication_id, abstract_type, text, model_id, keywords_config)
-                VALUES (%s, 'machine', %s, %s, %s)
-                RETURNING id
-                """,
-                (
-                    publication_id, text, model_id,
-                    Jsonb(keywords_config) if keywords_config else None,
-                ),
+                f"INSERT INTO abstracts ({columns}) VALUES ({values}) RETURNING id",
+                params,
             )
             return cur.fetchone()["id"]
 
     def write_best(
         self, publication_id: int, model_name: str, best_summary: str,
-        keywords_config: dict, model_version: Optional[str] = None,
+        keywords_config: dict, model_version: Optional[str] = None, *,
+        aspect: Optional[str] = None,
     ) -> int:
         """Сохранить r* (best-so-far): модель + машинный реферат. Возвращает abstract_id."""
         model_id = self.get_or_create_model(model_name, model_version)
         return self.add_machine_abstract(
-            publication_id, best_summary, model_id, keywords_config,
+            publication_id, best_summary, model_id, keywords_config, aspect=aspect,
         )
 
 

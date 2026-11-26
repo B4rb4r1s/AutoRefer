@@ -115,6 +115,11 @@ class RunRequest(BaseModel):
     title: Optional[str] = Field(default=None, description="заголовок новой публикации")
     publication_id: Optional[int] = Field(default=None, description="существующая публикация из БД")
     config: RunConfig = Field(description="конфигурация прогона")
+    aspects: Optional[List[str]] = Field(
+        default=None,
+        description="Список предметных областей для генерации аспектных рефератов. "
+                    "Если указан, для каждого аспекта будет создан отдельный реферат. "
+                    "None или пустой список — обычный реферат без аспектов")
 
     @model_validator(mode="after")
     def _one_source(self) -> "RunRequest":

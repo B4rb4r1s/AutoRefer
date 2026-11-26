@@ -79,12 +79,40 @@ def _run_document(db: PortalDB, kwe, kgs, run_id: int,
         terms = _extract_terms(db, kwe, publication_id, text, cfg, timings)
 
     _raise_if_cancelled(db, run_id)
-    _step(db, run_id, "generate")
-    keywords = [t.normalized for t in terms]
-    result = _generate(kgs, publication_id, text, keywords, cfg, timings)
 
-    result["keywords"] = [
-        {"term": t.normalized, "score": t.score} for t in terms]
+    # Множественная генерация для аспектов
+    aspects = request.aspects or []
+    keywords = [t.normalized for t in terms]
+
+    if aspects:
+        # Генерация аспектных рефератов
+        _step(db, run_id, "generate_aspects")
+        aspect_results = []
+
+        for i, aspect in enumerate(aspects, 1):
+            _raise_if_cancelled(db, run_id)
+            db.update_progress(run_id, {"step": f"generate_aspect_{i}/{len(aspects)}", "aspect": aspect})
+
+            aspect_timings = {}
+            result = _generate(kgs, publication_id, text, keywords, cfg, aspect_timings, aspect=aspect)
+            result["aspect"] = aspect
+            aspect_results.append(result)
+
+            # Добавляем тайминги аспекта
+            timings[f"aspect_{i}_generate_s"] = aspect_timings.get("generate_s", 0)
+
+        # Сводка по всем аспектам
+        result = {
+            "aspects": aspect_results,
+            "aspects_count": len(aspects),
+            "keywords": [{"term": t.normalized, "score": t.score} for t in terms]
+        }
+    else:
+        # Обычная генерация без аспектов
+        _step(db, run_id, "generate")
+        result = _generate(kgs, publication_id, text, keywords, cfg, timings)
+        result["keywords"] = [{"term": t.normalized, "score": t.score} for t in terms]
+
     timings["total_s"] = round(perf_counter() - total_started, 3)
     result["timings"] = timings
     return result
@@ -152,7 +180,7 @@ def _extract_terms(db: PortalDB, kwe, publication_id: int, text: str,
 
 
 def _generate(kgs, publication_id: Optional[int], text: str,
-              keywords: list[str], cfg: RunConfig, timings: dict) -> dict:
+              keywords: list[str], cfg: RunConfig, timings: dict, aspect: Optional[str] = None) -> dict:
     """KGS-генерация; итог приводится к единой форме для history-UI."""
     theta_payload = cfg.theta0.to_payload() if cfg.theta0 else None
     started = perf_counter()
@@ -175,6 +203,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             num_ctx=cfg.num_ctx,
             lang=cfg.lang,
             publication_id=publication_id,
+            aspect=aspect,
         )
         timings["generate_s"] = round(perf_counter() - started, 3)
         best = _best_record(data)
@@ -205,6 +234,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
         num_ctx=cfg.num_ctx,
         lang=cfg.lang,
         publication_id=publication_id,
+        aspect=aspect,
     )
     timings["generate_s"] = round(perf_counter() - started, 3)
     return {
