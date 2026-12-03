@@ -21,6 +21,7 @@ if str(_PORTAL_ROOT) not in sys.path:
 
 from src.clients import (HttpKGSClient, HttpKWEClient, HttpTSMClient,  # noqa: E402
                          UpstreamError)
+from src.health import probe_service  # noqa: E402
 
 KWE_EXTRACT_RESPONSE = {
     "doc_id": "d1",
@@ -48,6 +49,20 @@ def _kgs(handler) -> HttpKGSClient:
 
 def _tsm(handler) -> HttpTSMClient:
     return HttpTSMClient("http://tsm:8020", 5.0, httpx.MockTransport(handler))
+
+
+def test_unconfigured_kwe_does_not_send_requests():
+    def handler(request):
+        raise AssertionError(f"неожиданный HTTP-запрос {request}")
+
+    client = HttpKWEClient("", 5.0, httpx.MockTransport(handler))
+    assert probe_service("", 5.0)["status"] == "not_configured"
+    try:
+        client.methods()
+    except UpstreamError as exc:
+        assert "адрес сервиса не задан" in exc.detail
+    else:
+        raise AssertionError("ожидался UpstreamError")
 
 
 def test_kwe_extract_payload_and_parse():

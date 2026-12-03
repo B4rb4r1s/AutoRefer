@@ -1,19 +1,18 @@
 # ============================================================================
-# AutoRefer — общий стенд оркестрации всех компонентов системы.
-#
-# Сервисы: db (PostgreSQL) → kwe (8008) · kgs (8010, + ollama 11434) ·
-# tsm (8020, + tsm-dashboard 8050) → portal (8080, главное приложение).
-# Внутри сети сервисы обращаются друг к другу по имени (kwe:8008, kgs:8010,
-# tsm:8020, db:5432); наружу проброшены порты для отладки и демо-страниц.
+# AutoRefer — Portal, KGS, TSM, дашборд TSM и PostgreSQL.
+# KGS использует уже работающий Ollama через внешнюю сеть OLLAMA_NETWORK.
+# Полный стенд с собственными Ollama и KWE — docker-compose-full.yaml.
 #
 # Быстрый старт (сервер с GPU):
 #   docker compose up --build -d
-#   docker compose exec ollama ollama pull qwen2.5:7b-instruct   # один раз
+#   # Модель должна быть установлена в Ollama на сервере.
 #   # → портал: http://localhost:8080 ; дашборд TSM: http://localhost:8050
 #
 # Проверка UX без тяжёлых моделей (заглушки клиентов портала):
+#   docker compose up -d --wait db
+#   docker compose build portal
 #   PORTAL_KGS_DUMMY=true PORTAL_TSM_DUMMY=true PORTAL_KWE_DUMMY=true \
-#     docker compose up --build portal db
+#     docker compose up -d --no-deps --no-build portal
 #
 # Значения по умолчанию рассчитаны на живую копию БД в data/articles_pgdata.
 # ============================================================================
@@ -40,35 +39,8 @@ services:
       retries: 10
     networks: [autorefer-net]
 
-  # ── KWE: извлечение ключевых терминов (канон порт 8008) ──────────────
-  kwe:
-    image: autorefer-kwe
-    container_name: autorefer-kwe
-    build:
-      context: ./modules/KWE
-      dockerfile: Dockerfile
-    command: ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8008"]
-    environment:
-      LOG_LEVEL: INFO
-      MODEL_DIR: /app/MODELS
-    ports:
-      - "8008:8008"
-    volumes:
-      - ./modules/KWE:/app            # код + MODELS (Stanza/corpus_stats/fastText)
-      - ./data:/app/data              # общий слой БД (для /batch, /evaluation)
-    deploy:
-      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fs http://localhost:8008/health || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 90s               # первая инициализация Stanza долгая
-    networks: [autorefer-net]
-    # GPU (опц., ускоряет Stanza): раскомментировать на машине с nvidia-toolkit.
-
   # ── KGS: итерационное реферирование локальной LLM (порт 8010) ────────
-  # KGS зовёт TSM /diagnose внутри цикла; термины K получает от портала.
+  # KGS зовёт TSM /diagnose внутри цикла, за генерацией обращается к Ollama.
   kgs:
     image: autorefer-kgs
     container_name: autorefer-kgs
@@ -80,9 +52,7 @@ services:
         TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
     environment:
       KGS_BACKEND: "${KGS_BACKEND:-ollama}"          # ollama | transformers | (dummy)
-      # ВНУТРИ сети — контейнерный порт ollama (11434), НЕ хостовый маппинг.
-      # Хостовый порт (ports: 22434:11434) на связь kgs↔ollama не влияет.
-      OLLAMA_URL: http://ollama:11434
+      OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       KGS_OLLAMA_MODEL: "${KGS_OLLAMA_MODEL:-qwen2.5:7b-instruct}"
       KGS_MODEL_NAME: "${KGS_MODEL_NAME:-Qwen/Qwen2.5-7B-Instruct}"
       # Облачный бэкенд (KGS_BACKEND=openrouter): ключ — СТРОГО из окружения
@@ -91,6 +61,7 @@ services:
       OPENROUTER_MODEL: "${OPENROUTER_MODEL:-deepseek/deepseek-chat-v3-0324:free}"
       KGS_OPENROUTER_MODELS: "${KGS_OPENROUTER_MODELS:-}"
       TSM_URL: http://tsm:8020
+      KGS_TSM_TIMEOUT_S: "${KGS_TSM_TIMEOUT_S:-600}"
       DB_DSN: *db_dsn                                # запись r* строго по DSN
       KGS_DUMMY: "${KGS_DUMMY:-false}"
       KGS_TSM_DUMMY: "${KGS_TSM_DUMMY:-false}"
@@ -99,27 +70,12 @@ services:
     volumes:
       - ./modules/KGS/runs:/app/runs                 # JSON-экспорт траекторий H
       - ./modules/KGS/src:/app/src
-    deploy:
-      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     depends_on:
       db: {condition: service_healthy}
-      ollama: {condition: service_started}
       tsm: {condition: service_started}
-    networks: [autorefer-net]
-
-  # Сервис генерации Ollama (веса живут здесь; образ KGS остаётся лёгким).
-  ollama:
-    image: ollama/ollama:latest
-    container_name: autorefer-ollama
-    ports:
-      - "22434:11434"
-    volumes:
-      - ./modules/KGS/ollama_models:/root/.ollama    # кэш весов (persist, вне VCS)
-    # GPU для приемлемой скорости LLM: раскомментировать на машине с nvidia.
-    deploy:
-      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
-    networks: [autorefer-net]
-    restart: unless-stopped
+    networks:
+      - autorefer-net
+      - ollama-network
 
   # ── TSM: диагностическая оценка и калибровка (API 8020) ──────────────
   tsm:
@@ -131,15 +87,17 @@ services:
       args:
         WITH_BERTSCORE: "${TSM_WITH_BERTSCORE:-1}"   # 1 — семантическая метрика (torch)
         WITH_DASHBOARD: "1"
-        TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
+        TORCH_INDEX_URL: "${TSM_TORCH_INDEX_URL:-${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}}"
     environment:
       DB_DSN: *db_dsn
       BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"    # cuda — на сервере с GPU / cpu
       TSM_ENCODER: "${TSM_ENCODER:-ai-forever/ruRoberta-large}"
+      HF_HOME: /cache/huggingface
     ports:
       - "8020:8020"
     volumes:
       - ./modules/TSM/profiles:/app/profiles         # профили калибровки (persist)
+      - tsm-hf-cache:/cache/huggingface
     # GPU (опц., ускоряет BERTScore): + BERTSCORE_DEVICE=cuda.
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
@@ -156,10 +114,12 @@ services:
       DB_DSN: *db_dsn
       BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"
       TSM_ENCODER: "${TSM_ENCODER:-ai-forever/ruRoberta-large}"
+      HF_HOME: /cache/huggingface
     ports:
       - "8050:8050"
     volumes:
       - ./modules/TSM/profiles:/app/profiles
+      - tsm-hf-cache:/cache/huggingface
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     depends_on:
@@ -175,13 +135,14 @@ services:
       context: .                                     # контекст = корень (нужен data/)
       dockerfile: portal/Dockerfile
     environment:
-      KWE_URL: http://kwe:8008
+      KWE_URL: "${AUTOREFER_KWE_URL:-}"
       KGS_URL: http://kgs:8010
       TSM_URL: http://tsm:8020
       DB_DSN: *db_dsn                                # строго; портал применяет миграции на старте
       PORTAL_KWE_DUMMY: "${PORTAL_KWE_DUMMY:-false}"
       PORTAL_KGS_DUMMY: "${PORTAL_KGS_DUMMY:-false}"
       PORTAL_TSM_DUMMY: "${PORTAL_TSM_DUMMY:-false}"
+      PORTAL_KGS_TIMEOUT_S: "${PORTAL_KGS_TIMEOUT_S:-3600}"
       # Загрузка документов в корпус: разрешённый корень для режима «каталог на
       # сервере» (пусто → режим отключён, доступна только загрузка файлов).
       PORTAL_INGEST_ALLOWED_ROOT: "${PORTAL_INGEST_ALLOWED_ROOT:-/app/ingest_incoming}"
@@ -193,64 +154,16 @@ services:
       - ./data/ingest_incoming:/app/ingest_incoming:ro      # каталоги PDF для режима «каталог» (только чтение)
     depends_on:
       db: {condition: service_healthy}
-      # kwe: {condition: service_started}
       kgs: {condition: service_started}
       tsm: {condition: service_started}
     networks: [autorefer-net]
 
-  # ── KWE GUI (Streamlit, демо-страница компонента) — опционально ──────
-  kwe-gui:
-    image: autorefer-kwe
-    container_name: autorefer-kwe-gui
-    build:
-      context: ./modules/KWE
-      dockerfile: Dockerfile
-    ports:
-      - "8009:8009"
-    volumes:
-      - ./modules/KWE:/app
-      - ./data:/app/data
-      # - ./modules/KWE/web:/app/web
-      # - ./modules/KWE/results:/app/results
-    environment:
-      DB_DSN: *db_dsn
-      LOG_LEVEL: INFO
-      MODEL_DIR: /app/MODELS
-    deploy:
-      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
-    command: ["uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8009"]
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8009/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    networks: [autorefer-net]
-
-  dep-trees:
-    image: autorefer-kwe
-    container_name: autorefer-dep-trees
-    build:
-      context: ./modules/KWE
-      dockerfile: Dockerfile
-    ports:
-      - "8900:5000"
-    volumes:
-      - ./modules/DepTrees:/app
-    command: ["python", "app.py"]
-    networks: [autorefer-net]
-
-  analysis:
-    image: autorefer-tsm
-    container_name: autorefer-analysis
-    volumes:
-      - .:/app
-    deploy:
-      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
-    command: tail -F anything
-    networks: [autorefer-net]
-
-
 networks:
   autorefer-net:
     driver: bridge
+  ollama-network:
+    external: true
+    name: "${OLLAMA_NETWORK:-ollama-network}"
+
+volumes:
+  tsm-hf-cache:

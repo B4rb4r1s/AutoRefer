@@ -16,13 +16,17 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from functools import lru_cache
+from threading import Lock
+from time import perf_counter
 
 from .config import settings
 from .schemas import RawMetrics
 
 _TOKEN_RE = re.compile(r"[а-яёa-z0-9]+")
+logger = logging.getLogger("uvicorn.error")
 
 
 @lru_cache(maxsize=1)
@@ -121,6 +125,7 @@ def _resolve_num_layers(model_type: str) -> int | None:
 # перезагрузка весов на каждый вызов). Также даёт доступ к токенизатору, чтобы
 # ограничить model_max_length (см. _cap_tokenizer).
 _SCORER_CACHE: dict = {}
+_SCORER_LOCK = Lock()
 
 # Разумный потолок длины на случай, когда у токенизатора model_max_length —
 # «бесконечный» сентинел transformers (VERY_LARGE_INTEGER ≈ 1e30). Такой
@@ -156,20 +161,25 @@ def _cap_tokenizer(scorer) -> None:
 def _get_scorer(enc: str, num_layers: int | None, device: str):
     """Построить/взять из кэша BERTScorer с ограниченным токенизатором."""
     key = (enc, num_layers, device)
-    scorer = _SCORER_CACHE.get(key)
-    if scorer is None:
+    with _SCORER_LOCK:
+        if key in _SCORER_CACHE:
+            return _SCORER_CACHE[key]
         from bert_score import BERTScorer
 
+        started = perf_counter()
+        logger.info("TSM: загрузка BERTScore %s, устройство %s", enc, device)
         if enc:
             kwargs: dict = {"model_type": enc}
-            if num_layers is not None:
-                kwargs["num_layers"] = num_layers
+            layers = _resolve_num_layers(enc) if num_layers is None else num_layers
+            if layers is not None:
+                kwargs["num_layers"] = layers
         else:
             kwargs = {"lang": "ru"}
         scorer = BERTScorer(device=device, **kwargs)
         _cap_tokenizer(scorer)
         _SCORER_CACHE[key] = scorer
-    return scorer
+        logger.info("TSM: BERTScore готов за %.1f с", perf_counter() - started)
+        return scorer
 
 
 def bertscore_f1(original_text: str, summary_text: str,
@@ -186,9 +196,6 @@ def bertscore_f1(original_text: str, summary_text: str,
     enc = (encoder if encoder is not None else settings.encoder or "").strip()
     dev = device if device is not None else settings.bertscore_device
     nl = num_layers if num_layers is not None else settings.bertscore_num_layers
-    if enc and nl is None:
-        nl = _resolve_num_layers(enc)
-
     scorer = _get_scorer(enc, nl, dev)
     P, R, F1 = scorer.score([summary_text], [original_text])
     return float(F1[0].item())
@@ -212,9 +219,6 @@ def bertscore_f1_batch(original_texts, summary_texts,
     enc = (encoder if encoder is not None else settings.encoder or "").strip()
     dev = device if device is not None else settings.bertscore_device
     nl = num_layers if num_layers is not None else settings.bertscore_num_layers
-    if enc and nl is None:
-        nl = _resolve_num_layers(enc)
-
     scorer = _get_scorer(enc, nl, dev)
     P, R, F1 = scorer.score(summaries, originals)
     return [float(x) for x in F1]

@@ -94,8 +94,14 @@ class HttpTSMClient:
             payload["target_words"] = target_words
         try:
             resp = httpx.post(
-                f"{self.base_url}/diagnose", json=payload, timeout=self.timeout_s,
+                f"{self.base_url}/diagnose", json=payload,
+                timeout=httpx.Timeout(self.timeout_s, connect=min(5.0, self.timeout_s)),
             )
+        except httpx.ReadTimeout as exc:
+            raise TSMError(
+                f"TSM /diagnose не ответил за {self.timeout_s:g} с; "
+                f"профиль={profile_id!r}, адрес={self.base_url}"
+            ) from exc
         except httpx.HTTPError as exc:
             raise TSMError(f"TSM недоступен ({self.base_url}): {exc}") from exc
         if resp.status_code != 200:

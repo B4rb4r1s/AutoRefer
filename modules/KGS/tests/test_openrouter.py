@@ -76,12 +76,12 @@ def test_headers_auth():
 
 
 def test_parse_openai_schema():
-    text = OpenAICompatGenerator._parse(
+    text = OpenAICompatGenerator._extract(
         {"choices": [{"message": {"role": "assistant", "content": "  реферат  "}}]})
     assert text == "реферат"
     for bad in ({"choices": []}, {"unexpected": True}, {"choices": [{}]}):
         try:
-            OpenAICompatGenerator._parse(bad)
+            OpenAICompatGenerator._extract(bad)
         except GenerationError:
             pass
         else:

@@ -29,6 +29,7 @@ _KGS_ROOT = Path(__file__).resolve().parents[1]  # modules/KGS
 if str(_KGS_ROOT) not in sys.path:
     sys.path.insert(0, str(_KGS_ROOT))
 
+import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from src.api import app  # noqa: E402
@@ -44,7 +45,7 @@ from src.schemas import (  # noqa: E402
     Theta,
     ZScores,
 )
-from src.tsm_client import DummyTSMClient  # noqa: E402
+from src.tsm_client import DummyTSMClient, HttpTSMClient, TSMError  # noqa: E402
 
 client = TestClient(app)
 
@@ -155,6 +156,20 @@ def test_dummy_generator():
     )
     assert isinstance(text, str) and text.strip()
     assert len(text.split()) == 20
+
+
+def test_tsm_read_timeout_has_diagnosis_context():
+    tsm = HttpTSMClient("http://tsm:8020", timeout_s=600)
+    with patch("src.tsm_client.httpx.post", side_effect=httpx.ReadTimeout("timed out")) as post:
+        try:
+            tsm.diagnose("Статья", "Реферат", "profile-a")
+        except TSMError as exc:
+            assert "/diagnose не ответил за 600 с" in str(exc)
+            assert "profile-a" in str(exc)
+        else:
+            raise AssertionError("ожидался TSMError")
+    timeout = post.call_args.kwargs["timeout"]
+    assert timeout.connect == 5 and timeout.read == 600
 
 
 _CLASSES = {"c1", "c2", "c3", "c4", "c5", "c6", "c7"}

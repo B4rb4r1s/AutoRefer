@@ -510,11 +510,11 @@ flowchart TD
 | Сервис | Внешний порт | В сети compose |
 |---|---|---|
 | Portal | `8080` | `portal:8080` |
-| KWE | `8008` | `kwe:8008` |
+| KWE (полный стенд) | `8008` | `kwe:8008` |
 | KGS | `8010` | `kgs:8010` |
 | TSM (API) | `8020` | `tsm:8020` |
 | TSM (дашборд) | `8050` | `tsm-dashboard:8050` |
-| Ollama | `22434` → `11434` | `ollama:11434` |
+| Ollama | Адрес сервера, в полном стенде `22434` → `11434` | `OLLAMA_URL` |
 | PostgreSQL | `5534` → `5432` | `db:5432` |
 | KWE GUI (вторая копия сервиса, демо) | `8009` | `kwe-gui:8009` |
 | DepTrees (визуализация деревьев, демо) | `8900` → `5000` | `dep-trees:5000` |
@@ -525,8 +525,8 @@ flowchart TD
 заменён встроенным веб-интерфейсом на `/`), `dep-trees` — демонстрационный
 Flask-просмотрщик деревьев зависимостей из `modules/DepTrees`, `analysis` —
 простаивающий контейнер с примонтированным корнем репозитория для запуска
-ноутбуков Главы 4. **Профилей compose в проекте нет** — при `docker compose up`
-без списка сервисов поднимается всё; поднимайте вспомогательные явно по имени.
+ноутбуков Главы 4. Эти сервисы доступны через
+[`docker-compose-full.yaml`](docker-compose-full.yaml).
 
 Ключевые переменные (полный перечень — [`.env.example`](.env.example)):
 
@@ -549,37 +549,37 @@ Flask-просмотрщик деревьев зависимостей из `mod
 
 ## 14. Быстрый старт (Docker Compose)
 
-Единый стенд поднимает все сервисы; внутри сети они находят друг друга по имени.
-Требуется живая копия БД в `data/articles_pgdata/` (том PostgreSQL).
-Требования к машине — [`REQUIREMENTS.md`](REQUIREMENTS.md).
+Основной стенд запускает Portal, KGS, TSM, дашборд и PostgreSQL. KGS обращается
+к уже работающему Ollama по `OLLAMA_URL` через внешнюю сеть `OLLAMA_NETWORK`.
+Требуется копия БД в `data/articles_pgdata/`. Порядок подключения и проверки
+описан в [руководстве администратора](docs/admin-guide.md).
 
 ```bash
-# Сервер с GPU — основной стек (вспомогательные сервисы не поднимаем):
-docker compose up --build -d db kwe kgs ollama tsm tsm-dashboard portal
-docker compose exec ollama ollama pull qwen2.5:7b-instruct # дефолт KGS_OLLAMA_MODEL
-docker compose exec ollama ollama pull qwen3:8b            # или другая модель, см. ниже
+# Запуск после настройки внешнего Ollama:
+docker compose up --build -d
 #   → Portal:  http://localhost:8080
 #   → Дашборд TSM: http://localhost:8050
-#   → Демо-страницы компонентов: KWE :8008/docs, KGS :8010/docs, TSM :8020/docs
+#   → API: KGS :8010/docs, TSM :8020/docs
 
 # Проверка интерфейса без тяжёлых моделей (клиенты-заглушки портала):
 PORTAL_KWE_DUMMY=true PORTAL_KGS_DUMMY=true PORTAL_TSM_DUMMY=true \
   docker compose up --build portal db
 
-# Вспомогательные демо-сервисы — только явно по имени:
-docker compose up kwe-gui        # вторая копия KWE на :8009
-docker compose up dep-trees      # просмотрщик деревьев зависимостей на :8900
+# Вспомогательные сервисы из полного файла:
+docker compose -f docker-compose-full.yaml up -d kwe-gui dep-trees
 ```
 
 GPU задаётся блоками `deploy.resources` в
 [`docker-compose.yaml`](docker-compose.yaml) (нужен `nvidia-container-toolkit`);
-для семантической метрики TSM на GPU — `BERTSCORE_DEVICE=cuda`.
+для семантической метрики TSM на GPU задайте `BERTSCORE_DEVICE=cuda` и
+`TSM_TORCH_INDEX_URL` для совместимой CUDA-сборки PyTorch.
 
 **Модели генерации.** Рабочий диапазон — от **Qwen3:8b** (минимальная
 конфигурация, помещается в 12 ГБ VRAM) через **Qwen3.5:35b** до
 **gpt-oss:120b**; модель и бэкенд выбираются **на каждый запрос** в консоли
 портала, поэтому в одном факторном исследовании могут участвовать несколько
-моделей. Скачанные веса живут в `modules/KGS/ollama_models/` (вне VCS).
+моделей. Веса хранит Ollama, а в полном стенде его том находится в
+`modules/KGS/ollama_models/` (вне VCS).
 Требуемая VRAM по каждой модели и влияние контекстного окна — в
 [`REQUIREMENTS.md`](REQUIREMENTS.md); без своего GPU те же модели доступны
 облачным бэкендом (`KGS_BACKEND=openrouter`).
@@ -692,10 +692,8 @@ cd modules/TSM && ../../.auref/bin/python -m pytest tests -q   # 76
 
 Состояние на 2026-10-13: портал 115 passed + 2 skipped без БД (модули
 `test_data_page` и `test_e2e_run` целиком пропускаются), KWE 99/99, TSM 76/76,
-`data/tests` 17/17, KGS 93 из 94 — красный
-`test_openrouter.py::test_parse_openai_schema` обращается к методу
-`OpenAICompatGenerator._parse`, переименованному в `_extract` при рефакторинге
-генераторов; тест устарел, поведение сервиса корректно. Подробнее о тестах —
+`data/tests` 17/17, KGS 93 из 94 — исторический результат. После этого
+тест схемы OpenRouter переведён на актуальный метод `_extract`. Подробнее о тестах —
 [`docs/developer-guide.md`](docs/developer-guide.md), раздел 6.
 
 E2E-тесты портала и живой стенд используют локальную БД (`data/articles_pgdata`),

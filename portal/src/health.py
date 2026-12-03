@@ -20,6 +20,8 @@ def probe_service(url: str, timeout_s: float, dummy: bool = False) -> dict:
     if dummy:
         return {"status": "dummy", "url": url,
                 "detail": "клиент-заглушка портала (PORTAL_*_DUMMY)"}
+    if not url:
+        return {"status": "not_configured", "detail": "Адрес сервиса не задан"}
     started = time.perf_counter()
     try:
         resp = httpx.get(f"{url.rstrip('/')}/health", timeout=timeout_s)

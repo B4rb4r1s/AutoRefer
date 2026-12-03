@@ -74,18 +74,34 @@ def test_resolve_length_defaults_without_target():
     assert (max_new, min_new) == (123, 7)
 
 
-def test_is_acceptable():
-    g = TransformersGenerator(settings, "m")
+def test_generate_retries_with_requested_language():
     ru = "Это достаточно длинный русский реферат о методе."
     en = "This is a sufficiently long english text about the method."
-    # По умолчанию (decoding без lang) — целевой язык из конфига (ru).
-    assert g._is_acceptable(ru, {}) is True
-    assert g._is_acceptable("да", {}) is False                 # слишком коротко
-    assert g._is_acceptable(en, {}) is False                   # не целевой язык (ru)
-    # Языковой гейт по-запросно: lang=en принимает латиницу, отвергает кириллицу.
-    assert g._is_acceptable(en, {"lang": "en"}) is True
-    assert g._is_acceptable(ru, {"lang": "en"}) is False
-    assert g._is_acceptable(ru, {"lang": "ru"}) is True
+    calls = []
+
+    class FakeGen(TransformersGenerator):
+        def _raw_generate(self, messages, decoding):
+            calls.append(messages)
+            return (en, ru)[len(calls) - 1]
+
+    gen = FakeGen(settings, "m")
+    messages = [{"role": "user", "content": "Исходный текст."}]
+    assert gen.generate(messages, {}) == ru
+    assert calls[0] == messages
+    assert "на русском языке" in calls[1][-1]["content"]
+    assert messages[-1]["content"] == "Исходный текст."
+    calls.clear()
+    assert gen.generate(messages, {"lang": "en"}) == en
+    gen.max_retries = 0
+    calls.clear()
+    try:
+        gen.generate(messages, {"lang": "ru"})
+    except GenerationError as exc:
+        assert "transformers/m" in str(exc)
+        assert "проверка языка ru" in str(exc)
+        assert en not in str(exc)
+    else:
+        raise AssertionError("ожидался отказ из-за языка")
 
 
 def test_generate_retries_then_succeeds():

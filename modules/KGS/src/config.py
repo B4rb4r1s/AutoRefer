@@ -111,7 +111,7 @@ class Settings(BaseSettings):
         default="http://tsm:8020",
         validation_alias=AliasChoices("TSM_URL", "KGS_TSM_URL"),
     )
-    tsm_timeout_s: float = 120.0
+    tsm_timeout_s: float = Field(default=120.0, gt=0)
 
     # KWE — KGS его функционально НЕ зовёт (термины K даёт portal). Адрес нужен
     # только для UI-проверки доступности (/deps); probe включается, если задан.
@@ -176,7 +176,7 @@ class Settings(BaseSettings):
 
     # ── Обработка отказов генерации (бриф §3) ───────────────────────────
     # Пустой ответ / слишком короткий / не на целевом языке / исключение →
-    # повторная попытка с теми же параметрами БЕЗ расхода итерации. Это
+    # повторная попытка БЕЗ расхода итерации. Это
     # техническая обработка, а не диагностический класс.
     gen_max_retries: int = 2
     gen_min_chars: int = 20

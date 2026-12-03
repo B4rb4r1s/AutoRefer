@@ -51,6 +51,13 @@ function applyGating(svc) {
     .map((n) => ({ kgs: "KGS", tsm: "TSM", db: "БД" }[n]));
   $("gate-msg").textContent = ok ? "" : "Перебор недоступен: нет " + missing.join(", ") + ".";
   if (!studyActive) $("run-study").disabled = !ok;
+  const keywords = $("ax-use_keywords");
+  const kweDisabled = svc.kwe?.status === "not_configured";
+  if (kweDisabled && keywords.value !== "off") {
+    keywords.value = "off";
+    updateGridSize();
+  }
+  keywords.disabled = kweDisabled;
 }
 
 // ── Справочники → чекбоксы/мультиселекты осей ─────────────────────────

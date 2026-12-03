@@ -18,9 +18,11 @@
 
 ## 1. Состав стенда
 
-Стенд описан одним файлом [`docker-compose.yaml`](../docker-compose.yaml).
-Сервисы общаются по внутренней сети `autorefer-net` по именам (`kwe:8008`,
-`kgs:8010`, `tsm:8020`, `db:5432`, `ollama:11434`).
+Основной стенд описан в [`docker-compose.yaml`](../docker-compose.yaml).
+Сервисы общаются по внутренней сети `autorefer-net` (`kgs:8010`,
+`tsm:8020`, `db:5432`). KGS подключён к уже работающему Ollama по внешней
+сети. KWE, собственный Ollama и вспомогательные сервисы входят в сохранённый
+[`docker-compose-full.yaml`](../docker-compose-full.yaml).
 
 | Сервис | Образ | Порт на хосте → в контейнере | GPU | Тома (хост → контейнер) | Назначение |
 |---|---|---|---|---|---|
@@ -35,16 +37,9 @@
 | `dep-trees` | `autorefer-kwe` | 8900 → 5000 | — | `modules/DepTrees` | Демо: просмотр деревьев зависимостей |
 | `analysis` | `autorefer-tsm` | — | опц. | корень репозитория → `/app` | Контейнер для ноутбуков аналитики |
 
-Основной стек — первые семь сервисов. Последние три вспомогательные.
-
-**Профилей compose в проекте нет:** `docker compose up` без списка сервисов
-поднимет всё, включая демо-сервисы. Основной стек всегда перечисляйте явно
-(раздел 4.2).
-
-Порядок запуска задан зависимостями: `db` (с проверкой готовности) → `tsm`,
-`ollama` → `kgs` → `portal`; `tsm-dashboard` ждёт `tsm` и `db`. KWE портал не
-ждёт: первый запрос к нему всё равно занимает около двух минут (холодный
-старт, см. раздел 10).
+В основном стеке стартуют `db`, `tsm`, `kgs`, `portal` и `tsm-dashboard`.
+Статус KWE по умолчанию — `not_configured`, генерация идёт без извлечения
+терминов. Для отдельного KWE задайте `AUTOREFER_KWE_URL`.
 
 ---
 
@@ -118,7 +113,7 @@ docker run --rm --gpus all ubuntu nvidia-smi
 
 ```bash
 cp .env.example .env            # затем отредактировать
-docker compose build db kwe kgs tsm portal
+docker compose build kgs tsm portal
 ```
 
 Образ `tsm-dashboard` — тот же `autorefer-tsm`, отдельно не собирается.
@@ -126,21 +121,27 @@ docker compose build db kwe kgs tsm portal
 ### 4.2. Запуск основного стека
 
 ```bash
-docker compose up -d db kwe kgs ollama tsm tsm-dashboard portal
+docker network inspect ollama-network
+docker compose up -d
 docker compose ps
 ```
 
-При первом старте портал сам применяет миграции схемы БД (раздел 7.5).
+Укажите в `.env` имя существующей сети `OLLAMA_NETWORK` (по умолчанию
+`ollama-network`) и адрес `OLLAMA_URL` (`http://ollama:11434` по умолчанию).
+Для адреса по имени контейнера Ollama должен быть подключён к этой сети под
+именем или псевдонимом `ollama`. Для Ollama, запущенного прямо на сервере,
+задайте адрес, доступный из контейнера KGS. При старте Portal применяет
+миграции схемы БД (раздел 7.5).
 
 ### 4.3. Модели генерации
 
 Модель Ollama по умолчанию — `qwen2.5:7b-instruct` (переменная
-`KGS_OLLAMA_MODEL`). Скачайте её и другие нужные модели:
+`KGS_OLLAMA_MODEL`). Скачайте модель в той установке Ollama, к которой
+подключается KGS:
 
 ```bash
-docker compose exec ollama ollama pull qwen2.5:7b-instruct
-docker compose exec ollama ollama pull qwen3:8b
-docker compose exec ollama ollama list
+ollama pull qwen2.5:7b-instruct
+ollama list
 ```
 
 Модели можно скачивать и из портала (кнопка «Загрузить» на странице «Новый
@@ -155,15 +156,32 @@ docker compose exec ollama ollama list
 | Проверка | Команда | Ожидаемый результат |
 |---|---|---|
 | Портал жив | `curl -s localhost:8080/health` | `"status": "ok"`, версия, признак настроенной БД |
-| Все сервисы и БД | `curl -s localhost:8080/api/services` | У `kwe`, `kgs`, `tsm`, `db` статус `ok` |
-| KWE | `curl -s localhost:8008/health` | `ok` (первый ответ — до 90 с после старта) |
+| Все сервисы и БД | `curl -s localhost:8080/api/services` | `kgs`, `tsm`, `db` — `ok`, KWE по умолчанию — `not_configured` |
 | KGS | `curl -s localhost:8010/health` | бэкенд, модель по умолчанию, адрес TSM, состояние БД |
 | TSM | `curl -s localhost:8020/health` | `ok`, число профилей, состояние БД |
 | Дашборд | открыть `http://<сервер>:8050` | вкладки дашборда |
 
 Затем откройте `http://<сервер>:8080` и выполните первый прогон по
-[руководству пользователя](user-guide.md) (раздел 3.3). Первый прогон с
-ключевыми терминами будет долгим: KWE загружает модели около двух минут.
+[руководству пользователя](user-guide.md) (раздел 3.3).
+
+Если KGS сообщает `TSM /diagnose не ответил`, проверьте реальный вызов
+[`POST /diagnose`](integration-api.md#проверка-качества-готового-реферата)
+с рабочим профилем и измерьте время холодного и повторного запросов.
+`/health` подтверждает работу HTTP-сервиса. Энкодер загружается по первому
+запросу к метрике, файлы весов сохраняются в томе `tsm-hf-cache`.
+Сообщения загрузчика RoBERTa о `lm_head` и `pooler` сами по себе не
+объясняют таймаут. BERTScore использует представления отдельных токенов.
+Основной Compose задаёт 600 секунд на ответ TSM через `KGS_TSM_TIMEOUT_S`.
+Таймаут Portal `PORTAL_KGS_TIMEOUT_S` должен покрывать весь прогон, включая
+генерацию и оценку каждой итерации. Для ускорения BERTScore на GPU задайте
+`BERTSCORE_DEVICE=cuda` и пересоберите TSM с подходящим
+`TSM_TORCH_INDEX_URL`. Энкодер определяет калибровочный профиль.
+
+При ошибке «не пройдена проверка языка» проверьте язык реферата, модель и
+режим «Размышление». Для контрольного русского прогона используйте
+`qwen2.5:7b-instruct`, русский язык и выключенное размышление. KGS усиливает
+указание языка при повторе и сообщает модель и причину отказа при исчерпании
+попыток.
 
 ### 4.5. Витрина без моделей (профиль A)
 
@@ -172,7 +190,7 @@ docker compose exec ollama ollama list
 
 ```bash
 PORTAL_KWE_DUMMY=true PORTAL_KGS_DUMMY=true PORTAL_TSM_DUMMY=true \
-  docker compose up -d --build db portal
+  docker compose up -d --build --no-deps db portal
 ```
 
 Индикаторы сервисов покажут `dummy`; рефераты и оценки будут ненастоящими, но
@@ -183,9 +201,9 @@ PORTAL_KWE_DUMMY=true PORTAL_KGS_DUMMY=true PORTAL_TSM_DUMMY=true \
 Поднимаются только явно, по имени:
 
 ```bash
-docker compose up -d kwe-gui     # вторая копия KWE на :8009
-docker compose up -d dep-trees   # просмотрщик деревьев зависимостей на :8900
-docker compose up -d analysis    # контейнер для ноутбуков аналитики
+docker compose -f docker-compose-full.yaml up -d kwe-gui
+docker compose -f docker-compose-full.yaml up -d dep-trees
+docker compose -f docker-compose-full.yaml up -d analysis
 ```
 
 ---
@@ -234,15 +252,20 @@ services:
 |---|---|---|---|
 | `KGS_BACKEND` | kgs | `ollama` | Бэкенд генерации по умолчанию: `ollama`, `transformers`, `openrouter`, `dummy`. Пользователь может выбрать другой на каждый запрос |
 | `KGS_OLLAMA_MODEL` | kgs | `qwen2.5:7b-instruct` | Модель Ollama по умолчанию (тег Ollama) |
+| `OLLAMA_URL`, `OLLAMA_NETWORK` | kgs | `http://ollama:11434`, `ollama-network` | Адрес внешнего Ollama и имя существующей сети, к которой подключается KGS |
 | `KGS_MODEL_NAME` | kgs | `Qwen/Qwen2.5-7B-Instruct` | Модель по умолчанию для бэкенда `transformers` (репозиторий Hugging Face) |
 | `OPENROUTER_API_KEY` | kgs | пусто | Ключ облачного бэкенда. Пусто — облачная генерация недоступна |
 | `OPENROUTER_MODEL` | kgs | `deepseek/deepseek-chat-v3-0324:free` | Облачная модель по умолчанию |
 | `KGS_OPENROUTER_MODELS` | kgs | встроенный список | Перечень облачных моделей для выбора в интерфейсе (через запятую). Указывайте модели, доступные под вашим ключом |
 | `KGS_DUMMY` | kgs | `false` | Заглушка генератора внутри KGS (для проверки без моделей) |
 | `KGS_TSM_DUMMY` | kgs | `false` | Заглушка диагностики внутри KGS |
+| `KGS_TSM_TIMEOUT_S` | kgs | 600 | Таймаут ожидания ответа по одному запросу диагностики в основном стеке |
 | `BERTSCORE_DEVICE` | tsm, tsm-dashboard | `cpu` | Устройство семантической метрики: `cpu` или `cuda`. На сервере с GPU — `cuda` |
+| `TSM_TORCH_INDEX_URL` | сборка TSM | Из `TORCH_INDEX_URL` | Индекс пакетов PyTorch для образа TSM |
 | `TSM_ENCODER` | tsm, tsm-dashboard | `ai-forever/ruRoberta-large` | Энкодер BERTScore по умолчанию для новых калибровок |
 | `PORTAL_KWE_DUMMY`, `PORTAL_KGS_DUMMY`, `PORTAL_TSM_DUMMY` | portal | `false` | Клиенты-заглушки портала (витрина, раздел 4.5). Не путать с `KGS_DUMMY`: та заглушка работает внутри KGS |
+| `AUTOREFER_KWE_URL` | portal | пусто | Адрес KWE, если он развёрнут отдельно |
+| `PORTAL_KGS_TIMEOUT_S` | portal | 3600 | Таймаут ожидания результата одного запроса к KGS |
 | `PORTAL_INGEST_ALLOWED_ROOT` | portal | `/app/ingest_incoming` | Корень для загрузки PDF «каталогом на сервере» (раздел 6.5) |
 | `KGS_WITH_GENERATOR`, `TSM_WITH_BERTSCORE`, `TORCH_INDEX_URL` | сборка | см. раздел 4.1 | Параметры сборки образов |
 
@@ -314,7 +337,7 @@ docker compose exec kgs env | sort        # окружение работающ�
 ### 6.1. Запуск, остановка, перезапуск
 
 ```bash
-docker compose up -d db kwe kgs ollama tsm tsm-dashboard portal   # запустить
+docker compose up -d   # запустить основной стенд
 docker compose stop                                                # остановить, сохранив контейнеры
 docker compose restart portal                                      # перезапустить один сервис
 docker compose down                                                # удалить контейнеры (данные на томах сохраняются)
@@ -342,7 +365,7 @@ docker compose down                                                # удали�
 | Метрики Prometheus | `GET :8080/metrics` | `portal_up`, `portal_db_configured`, `portal_info{version=…}` |
 | Здоровье сервисов | `GET /health` на портах 8008, 8010, 8020 | У `db` и `kwe` есть healthcheck в compose — видно в `docker compose ps` |
 | Загрузка GPU | `nvidia-smi` на хосте | Видеопамять Ollama и TSM |
-| Модели в памяти Ollama | `docker compose exec ollama ollama ps` | Какие модели загружены и на чём (GPU/CPU) |
+| Модели в памяти Ollama | `ollama ps` в установке Ollama | Какие модели загружены и на чём (GPU/CPU) |
 
 ### 6.3. Журналы
 
@@ -577,7 +600,7 @@ docker compose exec db psql -U user -d articles -c "ALTER USER \"user\" WITH PAS
 ```bash
 git pull
 docker compose build kwe kgs tsm portal
-docker compose up -d db kwe kgs ollama tsm tsm-dashboard portal
+docker compose up -d
 curl -s localhost:8080/health          # новая версия портала
 ```
 
@@ -616,7 +639,7 @@ curl -s localhost:8080/health          # новая версия портала
 | Ollama не может загрузить модель, ошибка памяти | Не хватает VRAM: веса плюс KV-кэш большого контекстного окна | Ограничьте `KGS_OLLAMA_NUM_CTX_CAP` (через `environment:`), используйте меньшую модель или квантование |
 | Генерация идёт, но очень медленно | Модель не поместилась в VRAM и частично выгружена в RAM | `ollama ps` покажет долю CPU; см. `REQUIREMENTS.md` § 9 |
 | Облачная генерация: ошибка о ключе | `OPENROUTER_API_KEY` пуст или не дошёл до контейнера | Проверьте `.env` и `docker compose exec kgs env \| grep OPENROUTER` |
-| TSM при каждом пересоздании контейнера долго скачивает энкодер; без интернета калибровка падает | Кэш моделей Hugging Face живёт внутри контейнера и не сохраняется | Подключите том для кэша, например `./modules/TSM/hf_cache:/root/.cache/huggingface` в `volumes:` сервисов `tsm` и `tsm-dashboard` |
+| TSM повторно скачивает энкодер после пересоздания контейнера | Веса отсутствуют в доступном кэше Hugging Face | В основном стеке сохраняйте том `tsm-hf-cache`. В полном стеке для постоянного кэша требуется свой том |
 | Контейнер `tsm` или `tsm-dashboard` падает при старте с `TypeError … on_startup` | В образ попал Starlette 1.x, несовместимый с закреплённым FastAPI (его тянет Dash 4) | В `requirements-dashboard.txt` должен быть `dash>=2.17,<3`; пересоберите образ без кэша: `docker compose build --no-cache tsm` |
 | KGS отвечает `422` на запрос с новым бэкендом | Бэкенд добавлен в генератор, но не в схему запроса | См. руководство программиста, рецепт про бэкенды |
 | После перезапуска портала работы в статусе `interrupted` | Штатное поведение | Исследования — «Возобновить»; одиночные прогоны — запустить заново |
@@ -637,15 +660,14 @@ docker compose ps
 docker compose logs -f portal
 curl -s localhost:8080/api/services
 
-# Модели
-docker compose exec ollama ollama pull qwen3:8b
-docker compose exec ollama ollama list
-docker compose exec ollama ollama ps
+# Модели — на стороне внешнего Ollama
+ollama pull qwen3:8b
+ollama list
+ollama ps
 
 # Резервная копия БД
 docker compose exec -T db pg_dump -U user -d articles -Fc > autorefer_$(date +%F).dump
 
 # Обновление
-git pull && docker compose build kwe kgs tsm portal \
-  && docker compose up -d db kwe kgs ollama tsm tsm-dashboard portal
+git pull && docker compose up -d --build
 ```

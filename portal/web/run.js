@@ -74,8 +74,9 @@ function applyGating(svc) {
   kweDown = !serviceUp(svc, "kwe");
   const note = $("kwe-gate");
   note.hidden = !(kweDown && !en);
-  if (kweDown && !en) note.textContent =
-    "KWE недоступен — доступен только режим без ключевых слов.";
+  if (kweDown && !en) note.textContent = svc.kwe?.status === "not_configured"
+    ? "KWE не подключён. Рефераты создаются без ключевых слов."
+    : "KWE недоступен — доступен только режим без ключевых слов.";
   syncModeDeps();
 }
 

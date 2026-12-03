@@ -53,6 +53,8 @@ class BaseHttpClient:
         json_body: Any = None,
         params: Optional[dict] = None,
     ) -> Any:
+        if not self.base_url:
+            raise UpstreamError(self.service, "адрес сервиса не задан")
         try:
             resp = self._client.request(method, path, json=json_body, params=params)
         except httpx.HTTPError as exc:

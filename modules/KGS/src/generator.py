@@ -11,7 +11,7 @@
   (`/api/chat`); чат-шаблон применяет сам Ollama; KGS-образ остаётся лёгким.
 
 Общая обработка отказов генерации (пустой/короткий/не на целевом языке/исключение
-→ повтор с теми же параметрами БЕЗ расхода итерации) — в базе ``_RetryingGenerator``.
+→ повтор БЕЗ расхода итерации) — в базе ``_RetryingGenerator``.
 Тяжёлые импорты (torch/transformers) — только внутри ``TransformersGenerator.load()``.
 """
 
@@ -61,6 +61,10 @@ _CYRILLIC = (0x0400, 0x04FF)
 # по длине (незакрытый тег) — обрезок рассуждения без ответа.
 _THINK_BLOCK = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.S | re.I)
 _THINK_OPEN = re.compile(r"<think(?:ing)?>.*$", re.S | re.I)
+_LANGUAGE_REMINDER = {
+    "ru": "Напиши только готовый реферат на русском языке. Не добавляй рассуждения или вводные фразы.",
+    "en": "Write only the finished abstract in English. Omit reasoning and introductory phrases.",
+}
 
 
 def _strip_think(text: str) -> str:
@@ -196,48 +200,42 @@ class _RetryingGenerator:
         max_new = max(max_new, min_new + 1)
         return max_new, min_new
 
-    def _is_acceptable(self, text: str, decoding: dict) -> bool:
-        """Прошёл ли ответ технические проверки (не отказ генерации).
-
-        Язык проверяется по-запросно: ``decoding['lang']`` (ru → кириллица,
-        en → латиница), иначе — язык из конфига (``gen_lang``). Проверка
-        применяется к обоим целевым языкам: слишком мало букв нужного письма →
-        отказ и повтор (модель ответила не на том языке)."""
-        text = text.strip()
-        if len(text) < self.min_chars:
-            return False
-        lang = decoding.get("lang") or self.lang
-        if lang in ("ru", "en") and _script_ratio(text, lang) < self.lang_min_ratio:
-            return False
-        return True
-
     def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
         raise NotImplementedError
 
     def generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
-        last = ""
+        lang = decoding.get("lang") or self.lang
+        retry_messages = messages
+        failure = "модель не вернула текст"
         last_error: Optional[Exception] = None
         for _ in range(self.max_retries + 1):
             try:
-                text = self._raw_generate(messages, decoding)
+                text = self._raw_generate(retry_messages, decoding)
             except Exception as exc:  # noqa: BLE001 — сбой/тайм-аут → повтор без расхода итерации
                 last_error = exc
+                failure = f"{type(exc).__name__}: {exc}"
                 continue
-            if self._is_acceptable(text, decoding):
+            last_error = None
+            chars = len(text.strip())
+            if chars < self.min_chars:
+                failure = f"слишком короткий ответ ({chars} симв., минимум {self.min_chars})"
+                continue
+            if lang not in _LANGUAGE_REMINDER:
                 return text
-            last = text
-        # Если бэкенд НИ РАЗУ не ответил (все попытки — исключение), сообщаем
-        # настоящую причину (недоступность ollama, 404 модели, тайм-аут), а не
-        # пустой фрагмент — иначе диагностировать невозможно.
-        if not last and last_error is not None:
-            raise GenerationError(
-                f"Генерация не удалась за {self.max_retries + 1} попыток — "
-                f"{type(last_error).__name__}: {last_error}"
-            ) from last_error
+            ratio = _script_ratio(text, lang)
+            if ratio >= self.lang_min_ratio:
+                return text
+            failure = (f"не пройдена проверка языка {lang}: "
+                       f"доля букв требуемого письма {ratio:.0%}, минимум {self.lang_min_ratio:.0%}")
+            if retry_messages is messages and messages:
+                user = messages[-1]
+                retry_messages = [*messages[:-1], {
+                    **user, "content": f"{user['content']}\n\n{_LANGUAGE_REMINDER[lang]}",
+                }]
         raise GenerationError(
-            f"Генерация не дала приемлемого ответа за {self.max_retries + 1} "
-            f"попыток (последний фрагмент: {last[:80]!r})"
-        )
+            f"{self.backend}/{self.id}: генерация не удалась "
+            f"(попыток: {self.max_retries + 1}). {failure}"
+        ) from last_error
 
 
 class TransformersGenerator(_RetryingGenerator):

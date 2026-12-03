@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 _TSM_ROOT = Path(__file__).resolve().parents[1]
 if str(_TSM_ROOT) not in sys.path:
@@ -67,6 +69,19 @@ def test_compute_metrics_assembles_rawmetrics(monkeypatch=None):
     assert abs(m.sem - 0.777) < 1e-12
     assert abs(m.lex - 1.0) < 1e-12           # «нейронные сети» ⊂ оригинала
     assert 0.0 < m.comp < 1.0                  # реферат короче оригинала
+
+
+def test_scorer_reuses_model_and_resolved_layers():
+    scorer = Mock()
+    factory = Mock(return_value=scorer)
+    with patch.dict(sys.modules, {"bert_score": SimpleNamespace(BERTScorer=factory)}), \
+         patch.object(M, "_SCORER_CACHE", {}), \
+         patch.object(M, "_resolve_num_layers", return_value=24) as resolve, \
+         patch.object(M, "_cap_tokenizer"):
+        assert M._get_scorer("encoder", None, "cpu") is scorer
+        assert M._get_scorer("encoder", None, "cpu") is scorer
+    resolve.assert_called_once_with("encoder")
+    factory.assert_called_once_with(device="cpu", model_type="encoder", num_layers=24)
 
 
 def test_compression_words_and_dispatch():

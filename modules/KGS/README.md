@@ -133,9 +133,6 @@ GPU для Ollama — секция `deploy` в compose (нужен nvidia-contai
 ```bash
 ../../.auref/bin/python -m pytest tests -q
 ```
-Известный красный тест: `test_openrouter.py::test_parse_openai_schema`
-обращается к методу `_parse`, переименованному в `_extract`; тест устарел,
-поведение сервиса корректно.
 
 ## Важные заметки
 
