@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoRefer — новый прогон</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <span class="user-brand">AutoRefer</span>
+  <nav></nav>
+</header>
+<main class="user-main">
+  <h1>Новый прогон</h1>
+  <form id="user-run-form" class="user-panel">
+    <fieldset>
+      <legend>Документ</legend>
+      <div class="row user-source">
+        <label><input type="radio" name="source" value="text" checked> Вставить текст</label>
+        <label><input type="radio" name="source" value="corpus"> Из корпуса</label>
+      </div>
+      <div id="user-text-fields" class="user-fields">
+        <label><span>Заголовок <small>(необязательно)</small></span>
+          <input type="text" id="user-title"></label>
+        <label><span>Текст статьи</span>
+          <textarea id="user-text" rows="5" placeholder="Вставьте текст научной статьи…" required></textarea></label>
+      </div>
+      <div id="user-corpus-fields" class="user-fields" hidden>
+        <label><span>Публикация</span>
+          <select id="user-publication" disabled></select></label>
+        <div class="row">
+          <button type="button" id="user-corpus-back" disabled>Назад</button>
+          <button type="button" id="user-corpus-next" disabled>Дальше</button>
+          <span class="muted" id="user-corpus-status" role="status"></span>
+        </div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Параметры реферата</legend>
+      <div class="user-parameters">
+        <label><span>Целевая длина, слов</span>
+          <input id="user-target" type="number" min="50" step="1" placeholder="По умолчанию"></label>
+        <label id="user-budget-field" hidden><span>Бюджет итераций</span>
+          <input id="user-budget" type="number" min="1" step="1" value="5" disabled></label>
+      </div>
+    </fieldset>
+    <div class="row user-actions">
+      <button class="primary" type="submit" id="user-start" disabled>Создать реферат</button>
+      <button type="button" id="user-cancel" hidden>Отменить</button>
+      <button type="button" id="user-reload-config" hidden>Обновить настройки</button>
+      <span class="muted" id="user-run-status" role="status"></span>
+    </div>
+    <details class="user-prompts">
+      <summary>Промпты генерации</summary>
+      <p class="muted">Личные версии сохраняются в этом браузере. Пустое поле
+        использует общий промпт. В требованиях можно указать <code>{target_words}</code>.</p>
+      <div class="user-fields">
+        <label><span>Системный промпт</span>
+          <textarea id="user-prompt-system" rows="4" maxlength="16000"></textarea></label>
+        <label><span>Пользовательский промпт</span>
+          <textarea id="user-prompt-user" rows="4" maxlength="16000"></textarea></label>
+      </div>
+      <div class="row">
+        <button type="button" id="user-save-prompts" disabled>Сохранить мои промпты</button>
+        <button type="button" id="user-reset-prompts" disabled>Вернуть общие</button>
+        <span class="muted" id="user-prompt-status" role="status"></span>
+      </div>
+    </details>
+  </form>
+
+  <section class="user-panel" id="user-result-panel" aria-labelledby="user-result-title" hidden>
+    <h2 id="user-result-title" tabindex="-1">Результат</h2>
+    <div id="user-result"></div>
+  </section>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/user-results.js"></script>
+<script src="/static/user-run.js"></script>
+</body>
+</html>

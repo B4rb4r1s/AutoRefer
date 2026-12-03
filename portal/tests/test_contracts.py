@@ -13,9 +13,9 @@ from __future__ import annotations
 import os
 import re
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
-from contextlib import nullcontext
 
 # Изолируем окружение ДО импорта config/app: клиенты-заглушки, БД не настроена.
 os.environ["PORTAL_KWE_DUMMY"] = "true"
@@ -311,6 +311,19 @@ def test_user_run_snapshots_published_configuration():
     assert snapshot["prompts"] == {"system": "Общий системный промпт", "user": "Личные требования"}
     assert db.get_user_config.return_value["config"]["prompts"]["user"] == "Общие требования"
     assert task.call_args.args[1].config.model_dump(mode="json") == snapshot
+
+
+def test_user_pages_expose_only_user_navigation():
+    paths = ["/user", "/user/history", "/user/data"]
+    for path in paths:
+        page = client.get(path)
+        assert page.status_code == 200
+        nav = re.search(r"<nav[^>]*>(.*?)</nav>", page.text, re.S).group(1)
+        assert re.findall(r'href="([^"]+)"', nav) == paths
+        assert f'href="{path}" class="active" aria-current="page"' in nav
+    assert 'href="/experiments"' in client.get("/").text
+    assert 'id="user-budget"' in client.get("/user").text
+    assert 'id="ing-parse"' in client.get("/user/data").text
 
 
 def main() -> int:

@@ -1,0 +1,64 @@
+.user-ui > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-items: center;
+  gap: .55rem 2rem;
+  padding: .8rem clamp(1rem, 5vw, 3rem);
+  background: Canvas;
+}
+
+.user-ui > header nav {
+  margin-left: 0;
+  column-gap: clamp(.65rem, 4vw, 1.65rem);
+  flex-wrap: wrap;
+}
+.user-ui > header nav a { color: light-dark(#2459a7, #9ec6ff); }
+
+.user-brand {
+  font-size: 1.1rem;
+  font-weight: 720;
+  letter-spacing: -.025em;
+}
+
+.user-main {
+  max-width: 52rem;
+  padding: clamp(1rem, 4vw, 2rem);
+}
+
+.user-main h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.45rem, 4vw, 2rem);
+}
+
+.user-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.user-panel fieldset { border: 0; margin: 0 0 1.25rem; padding: 0; min-width: 0; }
+.user-panel legend, .user-prompts summary { padding: 0; font-weight: 650; }
+.user-panel legend { margin-bottom: .65rem; }
+.user-source { margin-bottom: .7rem; }
+.user-fields, .user-parameters { display: grid; gap: .8rem; }
+.user-fields[hidden], .user-parameters [hidden] { display: none; }
+.user-parameters { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+.user-main input, .user-main textarea, .user-main select { font-size: 1rem; }
+.user-main input:not([type=radio]), .user-main textarea, .user-main select { padding: .55rem .65rem; }
+.user-prompts { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .9rem; }
+.user-prompts summary { cursor: pointer; }
+.user-prompts .row, .user-actions { margin-top: .85rem; }
+.user-actions .primary { padding: .55rem .9rem; background: #255db5; border-color: #255db5; }
+.user-heading { justify-content: space-between; }
+.user-main .user-heading h1, .user-main .user-panel h2 { margin: 0; }
+.user-main h2[tabindex] { scroll-margin-top: 6rem; }
+.user-main .summary-text { overflow-wrap: anywhere; }
+.user-main [role=status] { overflow-wrap: anywhere; }
+.user-main .user-result-details { margin-top: 1rem; }
+.user-main .user-result-details summary { cursor: pointer; }
+.user-main .user-result-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.user-history-list { padding: 0; margin: 1rem 0; list-style: none; }
+.user-history-list li { border-bottom: 1px solid var(--border); padding: .75rem 0; }
+.user-history-list small { font-size: .85rem; }

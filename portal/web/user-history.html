@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoRefer — история</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <span class="user-brand">AutoRefer</span>
+  <nav></nav>
+</header>
+<main class="user-main">
+  <div class="row user-heading">
+    <h1>История</h1>
+    <button type="button" id="user-history-refresh">Обновить</button>
+  </div>
+  <p class="muted" id="user-history-status" role="status"></p>
+  <section class="user-panel" id="user-history-detail" aria-labelledby="user-history-title" hidden>
+    <div class="row user-heading">
+      <h2 id="user-history-title" tabindex="-1"></h2>
+      <button type="button" id="user-history-close">Закрыть</button>
+    </div>
+    <div id="user-history-result"></div>
+  </section>
+  <ul id="user-history-list" class="user-history-list" aria-label="Одиночные прогоны"></ul>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/user-results.js"></script>
+<script src="/static/user-history.js"></script>
+</body>
+</html>

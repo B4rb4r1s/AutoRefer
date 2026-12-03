@@ -25,7 +25,7 @@ import psycopg
 from fastapi import (BackgroundTasks, FastAPI, File, Form, HTTPException, Query,
                      UploadFile)
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .clients import (UpstreamError, build_kgs_client, build_kwe_client,
@@ -1981,6 +1981,42 @@ if _WEB_DIR.exists():
 
 def _page(name: str) -> FileResponse:
     return FileResponse(_WEB_DIR / name, headers=_NO_CACHE)
+
+
+def _user_page(name: str, current: str) -> HTMLResponse:
+    """Подставить общую пользовательскую навигацию в страницы Portal."""
+    links = (
+        ("/user", "Новый прогон"),
+        ("/user/history", "История"),
+        ("/user/data", "Данные"),
+    )
+    nav = []
+    for path, label in links:
+        active = ' class="active" aria-current="page"' if path == current else ""
+        nav.append(f'<a href="{path}"{active}>{label}</a>')
+    html = (_WEB_DIR / name).read_text(encoding="utf-8")
+    # В «Данных» сохраняем существующие форму и скрипт, меняем только оформление шапки.
+    before, _, remaining = html.partition("<nav>")
+    _, _, after = remaining.partition("</nav>")
+    markup = before + '<nav aria-label="Основная навигация">' + "".join(nav) + "</nav>" + after
+    markup = markup.replace("<body>", '<body class="user-ui">', 1)
+    markup = markup.replace("</head>", '<link rel="stylesheet" href="/static/user.css">\n</head>', 1)
+    return HTMLResponse(markup, headers=_NO_CACHE)
+
+
+@app.get("/user", include_in_schema=False)
+def user_page() -> HTMLResponse:
+    return _user_page("user.html", "/user")
+
+
+@app.get("/user/history", include_in_schema=False)
+def user_history_page() -> HTMLResponse:
+    return _user_page("user-history.html", "/user/history")
+
+
+@app.get("/user/data", include_in_schema=False)
+def user_data_page() -> HTMLResponse:
+    return _user_page("data.html", "/user/data")
 
 
 @app.get("/", include_in_schema=False)
