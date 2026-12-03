@@ -114,6 +114,91 @@ def apply_style() -> None:
     })
 
 
+# ── Зоны плотности на диаграммах рассеяния ──────────────────────────────
+
+def hdr_levels(grid, masses=(0.5, 0.9)) -> list[float]:
+    """Уровни плотности, выше которых лежит заданная доля массы (HDR).
+
+    Ячейки сетки равновелики, поэтому доля массы — доля суммы плотностей.
+    """
+    import numpy as np
+
+    flat = np.sort(np.asarray(grid).ravel())[::-1]
+    share = np.cumsum(flat) / flat.sum()
+    return [float(flat[min(int(np.searchsorted(share, m)), flat.size - 1)])
+            for m in masses]
+
+
+def density_zone(ax, x, y, colour, *, hatch=None, ls="-", masses=(0.5, 0.9),
+                 fill=True, lw=1.9, alpha_fill=0.15, alpha_hatch=0.55,
+                 alpha_outer=0.45, zorder=2, seed=0) -> None:
+    """Область, занимаемая группой точек, вместо самих точек.
+
+    При тысячах наблюдений облака перекрывают друг друга и ничего не
+    показывают; вместо них рисуются контуры ядерной оценки плотности:
+    внутренний охватывает `masses[0]` массы (с заливкой и штриховкой),
+    внешний — `masses[1]` тонкой линией.
+
+    Вырожденная ось (нулевая дисперсия — так ведёт себя лексическая ось у
+    экстрактивных методов, где метрика упирается в потолок) обрабатывается
+    отдельно: оценка плотности там неприменима, рисуется размах по второй
+    оси — межквартильная коробка и ус от 5-го до 95-го процентиля.
+
+    Пределы осей должны быть заданы ДО вызова: от них зависит ширина
+    вырожденной коробки.
+    """
+    import numpy as np
+    from matplotlib.colors import to_rgba
+    from matplotlib.patches import Rectangle
+    from scipy import stats as sps
+
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    inner, outer = masses
+
+    if x.std() < 1e-9 or y.std() < 1e-9:
+        flat_x = x.std() < 1e-9
+        pos = float(np.median(x if flat_x else y))
+        other = y if flat_x else x
+        q1, q3 = np.percentile(other, [25, 75])
+        p5, p95 = np.percentile(other, [5, 95])
+        span = np.diff(ax.get_xlim() if flat_x else ax.get_ylim())[0]
+        half = 0.012 * span
+        xy = (pos - half, q1) if flat_x else (q1, pos - half)
+        w, h = (2 * half, q3 - q1) if flat_x else (q3 - q1, 2 * half)
+        ax.add_patch(Rectangle(
+            xy, w, h, hatch=hatch, edgecolor=colour, lw=lw, ls=ls,
+            facecolor=to_rgba(colour, alpha_fill) if fill else "none",
+            zorder=zorder + 1))
+        line = ([pos, pos], [p5, p95]) if flat_x else ([p5, p95], [pos, pos])
+        ax.plot(*line, color=colour, ls=ls, lw=lw * 0.55,
+                alpha=alpha_outer, zorder=zorder + 1)
+        return
+
+    rng = np.random.default_rng(seed)
+    sub = slice(None) if x.size <= 1200 else rng.choice(x.size, 1200, False)
+    kde = sps.gaussian_kde(np.vstack([x[sub], y[sub]]))
+    pad_x, pad_y = 0.12 * np.ptp(x), 0.12 * np.ptp(y)
+    gx = np.linspace(x.min() - pad_x, x.max() + pad_x, 160)
+    gy = np.linspace(y.min() - pad_y, y.max() + pad_y, 160)
+    GX, GY = np.meshgrid(gx, gy)
+    ZZ = kde(np.vstack([GX.ravel(), GY.ravel()])).reshape(GX.shape)
+    l_in, l_out = hdr_levels(ZZ, (inner, outer))
+    top = [l_in, ZZ.max() * 1.01]
+
+    if fill:
+        ax.contourf(GX, GY, ZZ, levels=top,
+                    colors=[to_rgba(colour, alpha_fill)], zorder=zorder)
+    if hatch:
+        hs = ax.contourf(GX, GY, ZZ, levels=top, colors=["none"],
+                         hatches=[hatch], zorder=zorder)
+        hs.set_edgecolor(to_rgba(colour, alpha_hatch))
+        hs.set_linewidth(0)
+    ax.contour(GX, GY, ZZ, levels=[l_in], colors=[colour], linestyles=ls,
+               linewidths=lw, zorder=zorder + 1)
+    ax.contour(GX, GY, ZZ, levels=[l_out], colors=[to_rgba(colour, alpha_outer)],
+               linestyles=ls, linewidths=lw * 0.47, zorder=zorder + 1)
+
+
 def savefig(fig: plt.Figure, name: str, subdir: str | None = None) -> Path:
     """PNG в results/figures/[subdir]/ (200 dpi, поля по контенту)."""
     out = FIGURES_DIR / subdir if subdir else FIGURES_DIR

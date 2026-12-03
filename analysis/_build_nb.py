@@ -424,6 +424,202 @@ ST.savefig(fig, "block3_F3C_c1_by_alpha")
 plt.show()
 """)
 
+md(r"""
+### Куда алгоритм переносит реферат (рис. F3D)
+
+F3A и F3B показывают, насколько режимы различаются **по величине** — средняя
+Q и доля целевой зоны. F3D показывает, что при этом происходит **в самом
+пространстве z**: предлагаемый алгоритм (E3) и авторские рефераты на переднем
+плане, существующие решения — приглушённым фоном для масштаба.
+
+Устройство рисунка такое же, как у F2A: заливка охватывает 50 % массы группы,
+тонкий контур — 90 %, маркер — медиана с межквартильным размахом. Группы
+различаются цветом, штриховкой с типом линии и формой маркера одновременно,
+поэтому рисунок читается и в чёрно-белой печати.
+
+**Главное, что видно: механизм — не перенос, а сжатие.** Медиана по
+семантической оси у E1 и E3 практически совпадает; меняется разброс и хвосты.
+Доля целевой зоны растёт с 48,2 % до 81,4 % за счёт того, что исчезают грубые
+промахи: избыточное сжатие (c6) падает с 14,1 % до 1,9 %, избыточное
+копирование (c2) — с 7,2 % до 0,4 %. Алгоритм не ведёт реферат к «эталонной
+середине», а убирает срывы — и именно так набирает качество.
+
+**Три оговорки к прочтению.**
+
+1. Предлагаемый алгоритм попадает в целевую зону чаще авторских рефератов
+   (81,4 % против 53,9 %), но это **не превосходство над человеком**:
+   алгоритм оптимизирует Q напрямую — диагностический класс и управляет
+   коррекцией, — то есть целится ровно в эту зону. Авторы ничего не
+   оптимизировали. Корректное прочтение — «алгоритм выводит реферат в целевую
+   зону метрики», а не «пишет лучше людей».
+2. Эталонное облако центрировано по построению: профиль откалиброван на этих
+   же парах (см. оговорки блока 2).
+3. Экстрактивные методы по лексической оси вырождены (`s_lex = 1,0`,
+   дословное копирование), поэтому их фоновая зона в левой панели — вертикальный
+   размах, а не контур плотности.
+""")
+
+code(r"""
+# Рис. F3D: куда алгоритм переносит реферат в пространстве z
+from matplotlib.colors import to_rgba
+from matplotlib.legend_handler import HandlerTuple
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch, Rectangle
+
+from ch4lib import qtools as Q
+
+# Блок 1 определяет prof15/base позже по тексту ноутбука, поэтому готовим их
+# здесь — теми же двумя вызовами ch4lib, что и там (один источник математики).
+prof15 = Q.load_alpha_profile(15)
+nu15 = Q.nu_dict(prof15)
+base = Q.diagnose_raw(prof15, D.load_baseline_raw())
+author = Q.diagnose_raw(prof15, D.load_calibration_pairs())
+
+PROPOSED = "E3"          # предлагаемый алгоритм: итерации по диагнозу, без КС
+BASELINE = "E1"          # он же без обратной связи — точка отсчёта «до»
+
+
+def share_c1(g) -> float:
+    return 100 * (g["class"] == "c1").mean()
+
+
+llm_e1 = canon[canon["mode"] == BASELINE]
+proposed = canon[canon["mode"] == PROPOSED]
+
+# Фон — прочие существующие решения; середина — те же LLM без обратной связи;
+# передний план — эталон и предлагаемый алгоритм.
+BACK = [("дообученные трансформеры", base[base["family"] == "трансформер"],
+         ST.FAMILY_COLORS["трансформер"], dict(ls="--", marker="s")),
+        ("экстрактивные методы", base[base["family"] == "экстрактивный"],
+         ST.FAMILY_COLORS["экстрактивный"], dict(ls=":", marker="^"))]
+MID = [("однопроходная генерация, " + BASELINE, llm_e1,
+        ST.FAMILY_COLORS["LLM"], dict(ls="-.", marker="o", ms=11))]
+FORE = [("авторские рефераты (эталон)", author, ST.INK,
+         dict(ls="-", marker="*", ms=19, hatch="....")),
+        ("предлагаемый алгоритм, " + PROPOSED, proposed, ST.SLOTS[5],
+         dict(ls="-", marker="D", ms=11, hatch="++"))]
+PROJ = (("z_lex", "z_sem", "lex", "sem"), ("z_comp", "z_sem", "comp", "sem"))
+
+print(f"{'группа':34s} {'n':>5s} {'доля c1':>9s} {'сред. Q':>9s} "
+      f"{'мед. z_sem':>11s} {'IQR z_sem':>10s}")
+for lbl, g, *_ in BACK + MID + FORE:
+    iqr = g["z_sem"].quantile(0.75) - g["z_sem"].quantile(0.25)
+    print(f"{lbl:34s} {len(g):5d} {share_c1(g):8.1f}% {g['q'].mean():9.3f} "
+          f"{g['z_sem'].median():11.3f} {iqr:10.3f}")
+
+fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.6), sharey=True)
+
+
+def axis_lims(vals, bound_lo, bound_hi, cap=25.0):
+    lo = min(float(np.quantile(vals, 0.005)), -bound_lo) - 0.8
+    hi = max(float(np.quantile(vals, 0.995)), bound_hi) + 0.8
+    return max(lo, -cap), min(hi, cap)
+
+
+ZCOLS = ["z_lex", "z_sem", "z_comp"]
+allz = pd.concat([g[ZCOLS] for _, g, *_ in BACK + MID + FORE],
+                 ignore_index=True)
+ylims = axis_lims(allz["z_sem"], nu15["sem"]["lo"], nu15["sem"]["hi"])
+for ax, (xc, _, xk, _) in zip(axes, PROJ):
+    ax.set_xlim(*axis_lims(allz[xc], nu15[xk]["lo"], nu15[xk]["hi"]))
+    ax.set_ylim(*ylims)
+
+# Целевая зона c1 — заливка под всем, контур поверх зон (как на F2A).
+boxes = []
+for ax, (xc, yc, xk, yk) in zip(axes, PROJ):
+    xnu, ynu = nu15[xk], nu15[yk]
+    box = dict(xy=(-xnu["lo"], -ynu["lo"]),
+               width=xnu["lo"] + xnu["hi"], height=ynu["lo"] + ynu["hi"])
+    boxes.append((ax, box))
+    ax.add_patch(Rectangle(**box, facecolor=to_rgba(ST.CLASS_COLORS["c1"], 0.13),
+                           edgecolor="none", zorder=1))
+
+for ax, (xc, yc, _, _) in zip(axes, PROJ):
+    # Фон: только внешний контур и приглушённый цвет — существующие решения
+    # нужны как масштаб, а не как предмет рассмотрения.
+    for _, g, colour, st in BACK:
+        ST.density_zone(ax, g[xc], g[yc], to_rgba(colour, 0.40),
+                        ls=st["ls"], fill=False, lw=1.2, alpha_outer=0.30,
+                        zorder=2)
+    for _, g, colour, st in MID:
+        ST.density_zone(ax, g[xc], g[yc], colour, ls=st["ls"], fill=False,
+                        lw=1.7, alpha_outer=0.40, zorder=2)
+    for _, g, colour, st in FORE:
+        ST.density_zone(ax, g[xc], g[yc], colour, hatch=st["hatch"],
+                        ls=st["ls"], lw=2.2, alpha_fill=0.17, zorder=3)
+
+for ax, box in boxes:
+    ax.add_patch(Rectangle(**box, facecolor="none", lw=1.5, ls=(0, (7, 4)),
+                           edgecolor=ST.CLASS_COLORS["c1"], zorder=4.5))
+
+MARKED = ([(*row, False) for row in BACK]          # фон — только медиана
+          + [(*row, True) for row in MID + FORE])  # остальные — с квартилями
+for lbl, g, colour, st, full in MARKED:
+    for ax, (xc, yc, _, _) in zip(axes, PROJ):
+        qs = g[[xc, yc]].quantile([0.25, 0.5, 0.75])
+        if not full:                       # фон — только точка медианы
+            ax.plot(qs.loc[0.5, xc], qs.loc[0.5, yc], st["marker"], ms=7,
+                    mfc=to_rgba(colour, 0.55), mec="#ffffff", mew=1.0,
+                    zorder=5)
+            continue
+        ax.errorbar(qs.loc[0.5, xc], qs.loc[0.5, yc],
+                    xerr=[[qs.loc[0.5, xc] - qs.loc[0.25, xc]],
+                          [qs.loc[0.75, xc] - qs.loc[0.5, xc]]],
+                    yerr=[[qs.loc[0.5, yc] - qs.loc[0.25, yc]],
+                          [qs.loc[0.75, yc] - qs.loc[0.5, yc]]],
+                    fmt=st["marker"], ms=st["ms"], mfc=colour, mec="#ffffff",
+                    mew=1.4, ecolor=colour, elinewidth=2.4, capsize=3.5,
+                    capthick=1.8, zorder=6)
+
+axes[0].set_xlabel(r"$z_{lex}$ (лексическое перекрытие)")
+axes[0].set_ylabel(r"$z_{sem}$ (семантическая близость)")
+axes[1].set_xlabel(r"$z_{comp}$ (коэффициент сжатия)")
+
+# Механизм: медиана почти не трогается, сжимается разброс — подписываем,
+# иначе читатель ждёт переноса облака к эталону и его не находит.
+def ru(value, digits=1) -> str:
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+d_med = abs(proposed["z_sem"].median() - llm_e1["z_sem"].median())
+iqr_e1 = llm_e1["z_sem"].quantile(0.75) - llm_e1["z_sem"].quantile(0.25)
+iqr_pr = proposed["z_sem"].quantile(0.75) - proposed["z_sem"].quantile(0.25)
+axes[0].annotate(
+    f"доля целевой зоны {ru(share_c1(llm_e1))} % → {ru(share_c1(proposed))} %\n"
+    "медиана " + r"$z_{sem}$" + f" сдвигается на {ru(d_med, 3)}, межквартильный\n"
+    f"размах сжимается с {ru(iqr_e1, 2)} до {ru(iqr_pr, 2)}",
+    xy=(0.03, 0.03), xycoords="axes fraction", ha="left", va="bottom",
+    fontsize=8, color=ST.INK_2,
+    bbox=dict(boxstyle="round,pad=0.4", facecolor="white",
+              edgecolor=ST.GRID, alpha=0.9))
+
+handles, labels = [], []
+for lbl, g, colour, st in FORE + MID + BACK:
+    filled = st.get("hatch") is not None
+    handles.append((
+        Patch(facecolor=to_rgba(colour, 0.17 if filled else 0.0),
+              edgecolor=colour, hatch=st.get("hatch"), ls=st["ls"],
+              lw=1.6 if filled else 1.2),
+        Line2D([], [], ls="", marker=st["marker"], ms=st.get("ms", 7) * 0.62,
+               mfc=colour, mec=colour, mew=1.0)))
+    labels.append(f"{lbl} — {ru(share_c1(g))} % в целевой зоне")
+handles.append(Patch(facecolor=to_rgba(ST.CLASS_COLORS["c1"], 0.13),
+                     edgecolor=ST.CLASS_COLORS["c1"], ls=(0, (7, 4)), lw=1.5))
+labels.append("целевая зона c1 (по двум осям)")
+axes[0].legend(handles, labels,
+               handler_map={tuple: HandlerTuple(ndivide=None, pad=0.6)},
+               loc="upper left", fontsize=7.5, labelspacing=0.55,
+               handlelength=3.2, borderpad=0.5)
+
+fig.suptitle("F3D. Предлагаемый алгоритм в пространстве z на фоне "
+             "существующих решений" "\n"
+             "(заливка — 50 % массы группы, тонкий контур — 90 %, "
+             "маркер — медиана с квартилями)",
+             y=1.03, fontsize=10.5, linespacing=1.5)
+ST.savefig(fig, "block3_F3D_proposed_in_zspace")
+plt.show()
+""")
+
 md("""
 **Что показывают данные (блок 3).**
 **Критическая проверка подтверждена — и на обновлённом KWE даже сильнее:**
@@ -954,16 +1150,27 @@ z_sat = (1.0 - prof15.mu.lex) / prof15.sigma.lex
 # штриховкой с типом линии и формой маркера, — чтобы рисунок читался и в
 # чёрно-белой печати, где цвет вырождается в близкие оттенки серого.
 GROUPS = [
-    ("авторские рефераты (эталон)", author, ST.INK,
-     dict(hatch="....", ls="-", marker="*", ms=19)),
-    ("LLM", e1_all[e1_all["family"] == "LLM"], ST.FAMILY_COLORS["LLM"],
-     dict(hatch="///", ls="-.", marker="o", ms=11)),
-    ("трансформер", e1_all[e1_all["family"] == "трансформер"],
-     ST.FAMILY_COLORS["трансформер"],
-     dict(hatch="\\\\\\", ls="--", marker="s", ms=10)),
-    ("экстрактивный", e1_all[e1_all["family"] == "экстрактивный"],
-     ST.FAMILY_COLORS["экстрактивный"],
-     dict(hatch="xxx", ls=":", marker="^", ms=12)),
+    (
+        "авторские рефераты (эталон)",
+        author,
+        "#52514e",
+        dict(hatch="....", ls="-", marker="*", ms=19)),
+    (
+        "LLM", 
+        e1_all[e1_all["family"] == "LLM"], 
+        "#2a78d6",
+        dict(hatch="///", ls="-.", marker="o", ms=11)),
+    (
+        "трансформер", 
+        e1_all[e1_all["family"] == "трансформер"],
+        "#e34948",
+        dict(hatch="\\\\\\", ls="--", marker="s", ms=10)),
+    (
+        "экстрактивный", 
+        e1_all[e1_all["family"] == "экстрактивный"],
+        "#eda100",
+        dict(hatch="xxx", ls=":", marker="^", ms=12)
+    ),
 ]
 PROJ = (("z_lex", "z_sem", "lex", "sem"), ("z_comp", "z_sem", "comp", "sem"))
 MASS = (0.5, 0.9)                 # доли массы: заливка и внешний контур
@@ -1059,7 +1266,8 @@ for ax, (xc, yc, xk, yk) in zip(axes, PROJ):
     # трансформеров, и в чёрно-белой печати две зелёные пунктирные линии
     # сливаются. Заливка остаётся цветом класса c1 — связь с F2C сохранена.
     ax.add_patch(Rectangle(**box, facecolor="none", lw=1.5, ls=(0, (7, 4)),
-                           edgecolor=ST.INK_2, zorder=4.5))
+                        #    edgecolor=ST.INK_2, zorder=4.5))
+                           edgecolor=ST.CLASS_COLORS["c1"], zorder=4.5))
 
 for _, g, colour, st in GROUPS:
     for ax, (xc, yc, _, _) in zip(axes, PROJ):
@@ -1077,7 +1285,9 @@ for _, g, colour, st in GROUPS:
                           [qs.loc[0.75, yc] - qs.loc[0.5, yc]]],
                     # Обводка маркера тёмная, а не белая: светлые заливки
                     # (экстрактивные) в оттенках серого сливаются с фоном.
-                    fmt=st["marker"], ms=st["ms"], mfc=colour, mec=ST.INK,
+                    fmt=st["marker"], ms=st["ms"], mfc=colour, 
+                    # mec=ST.INK,
+                    mec="#ffffff",
                     mew=1.4, ecolor=colour, elinewidth=2.4, capsize=3.5,
                     capthick=1.8, zorder=6)
 
@@ -1088,7 +1298,7 @@ axes[1].set_xlabel(r"$z_{comp}$ (коэффициент сжатия)")
 # Вертикальная «стена» экстрактивных методов — не артефакт отрисовки:
 # при дословном копировании s_lex = 1,0, и ось упирается в свой потолок.
 z_sat_tex = f"{z_sat:.2f}".replace(".", "{,}")
-axes[0].annotate(r"$s_{lex}=1{,}0$ — дословное" "\n"
+axes[0].annotate(r"$s_{lex}=1{,}0$ - дословное" "\n"
                  r"копирование ($z_{lex}=" + z_sat_tex + r"$)",
                  xy=(z_sat, ylims[0] + 0.30 * (ylims[1] - ylims[0])),
                  xytext=(-10, 0), textcoords="offset points",
@@ -1113,18 +1323,21 @@ if (e1_all["method_label"] == MBART).any():
 handles = [(Patch(facecolor=to_rgba(c, 0.15), edgecolor=c, hatch=st["hatch"],
                   ls=st["ls"], lw=1.4),
             Line2D([], [], ls="", marker=st["marker"],
-                   ms=st["ms"] * 0.62, mfc=c, mec=ST.INK, mew=1.0))
+                   ms=st["ms"] * 0.62, mfc=c, 
+                #    mec=ST.INK, 
+                   mec=c, 
+                   mew=1.0))
            for _, _, c, st in GROUPS]
 handles.append(Patch(facecolor=to_rgba(ST.CLASS_COLORS["c1"], 0.13),
-                     edgecolor=ST.INK_2, ls=(0, (7, 4)), lw=1.5))
+                     edgecolor=ST.CLASS_COLORS["c1"], ls=(0, (7, 4)), lw=1.5))
 axes[0].legend(handles, [lbl for lbl, *_ in GROUPS]
                + ["целевая зона c1 (по двум осям)"],
                handler_map={tuple: HandlerTuple(ndivide=None, pad=0.6)},
                loc="upper left", fontsize=8, labelspacing=0.6,
                handlelength=3.4, borderpad=0.5)
 fig.suptitle("Диагностическое пространство z (E1, "r"$\alpha=15$)" "\n"
-             "заливка — 50 % массы группы, тонкий контур — 90 %, "
-             "маркер — медиана с квартилями",
+             "заливка - 50 % массы группы, тонкий контур - 90 %, "
+             "маркер - медиана с квартилями",
              y=1.03, fontsize=10.5, linespacing=1.5)
 ST.savefig(fig, "block2_F2A_z_scatter")
 plt.show()
