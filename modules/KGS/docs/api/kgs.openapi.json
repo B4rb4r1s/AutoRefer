@@ -491,6 +491,17 @@
             "title": "Aspect",
             "description": "Предметная область, на которой фокусируется реферат. Если поле не задано, генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
           },
+          "prompts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPrompts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Промпты на весь прогон"
+          },
           "keywords": {
             "items": {
               "type": "string"
@@ -1010,6 +1021,41 @@
         "title": "RegistriesResponse",
         "description": "Реестры KGS (бриф §2): идентификаторы инструкций и форматов для UI/портала."
       },
+      "RunPrompts": {
+        "properties": {
+          "system": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System",
+            "description": "Системная инструкция вместо штатной на каждой итерации"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User",
+            "description": "Требования, добавляемые к пользовательскому сообщению. Поддерживается плейсхолдер `{target_words}`"
+          }
+        },
+        "type": "object",
+        "title": "RunPrompts",
+        "description": "Промпты на весь прогон, включая ревизию."
+      },
       "SummarizeRequest": {
         "properties": {
           "original_text": {
@@ -1031,6 +1077,17 @@
             ],
             "title": "Aspect",
             "description": "Предметная область, на которой фокусируется реферат. Если поле не задано, генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
+          },
+          "prompts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPrompts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Промпты на весь прогон"
           },
           "keywords": {
             "items": {

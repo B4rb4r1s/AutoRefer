@@ -16,7 +16,7 @@ from typing import List, Optional, Tuple
 
 from .config import settings as _settings
 from .policy import clamp_theta
-from .schemas import IterateRequest, Theta
+from .schemas import IterateRequest, RunPrompts, Theta
 
 
 @dataclass
@@ -46,6 +46,7 @@ class ResolvedRun:
     # (однопроходно, без TSM). Структура готова к включению EN-диагностики позже.
     diagnose: bool = True
     aspect: Optional[str] = None    # предметная область для генерации и ревизии
+    prompts: Optional[RunPrompts] = None
 
 
 # Таблица бриф §5: режим → (use_keywords, use_feedback, revise).
@@ -147,4 +148,5 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         lang=lang,
         diagnose=(lang == "ru"),
         aspect=request.aspect,
+        prompts=request.prompts,
     )

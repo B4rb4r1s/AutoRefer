@@ -58,6 +58,7 @@ class HttpKGSClient(BaseHttpClient):
         lang: str = "ru",
         publication_id: Optional[int] = None,
         aspect: Optional[str] = None,
+        prompts: Optional[dict] = None,
     ) -> dict:
         return self._post("/summarize", _drop_none({
             "original_text": original_text,
@@ -71,6 +72,7 @@ class HttpKGSClient(BaseHttpClient):
             "lang": lang,
             "publication_id": publication_id,
             "aspect": aspect,
+            "prompts": prompts,
         }))
 
     def iterate(
@@ -90,6 +92,7 @@ class HttpKGSClient(BaseHttpClient):
         lang: str = "ru",
         publication_id: Optional[int] = None,
         aspect: Optional[str] = None,
+        prompts: Optional[dict] = None,
     ) -> dict:
         return self._post("/iterate", _drop_none({
             "original_text": original_text,
@@ -107,6 +110,7 @@ class HttpKGSClient(BaseHttpClient):
             "lang": lang,
             "publication_id": publication_id,
             "aspect": aspect,
+            "prompts": prompts,
         }))
 
 
@@ -150,7 +154,7 @@ class DummyKGSClient:
 
     def summarize(self, original_text, keywords, profile_id=None, theta=None,
                     model=None, backend=None, think=None, num_ctx=None,
-                    lang="ru", publication_id=None, aspect=None) -> dict:
+                    lang="ru", publication_id=None, aspect=None, prompts=None) -> dict:
         diag = (None, None, None) if lang == "en" else ("c1", 0.9, dict(_DUMMY_Z))
         return {
             "summary": _dummy_summary(original_text),
@@ -162,7 +166,7 @@ class DummyKGSClient:
     def iterate(self, original_text, keywords, profile_id=None, use_keywords=None,
                 use_feedback=None, revise=None, theta0=None, t_max=None,
                 model=None, backend=None, think=None, num_ctx=None,
-                lang="ru", publication_id=None, aspect=None) -> dict:
+                lang="ru", publication_id=None, aspect=None, prompts=None) -> dict:
         theta = {"instruction": "INSTR_NEUTRAL", "fmt": "FMT_LIST",
                  "k": 15, "temperature": 0.3, "target_words": None}
         record = {
@@ -184,6 +188,7 @@ class DummyKGSClient:
                 "t_max": t_max or 1,
                 "think": think,
                 "num_ctx": num_ctx,
+                **({"prompts": prompts} if prompts else {}),
             },
             "model": model or "dummy-model",
             "abstract_id": None, "trajectory_file": None,

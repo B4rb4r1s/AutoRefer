@@ -226,7 +226,8 @@ def test_iterate_live():
 def test_aspect_in_generation_and_persistence():
     original_text = "Научная статья о сварке и о производстве поршневых двигателей."
     payload = {"original_text": original_text, "profile_id": "p",
-               "aspect": "  сварка  ", "publication_id": 17}
+               "aspect": "  сварка  ", "publication_id": 17,
+               "prompts": {"system": "Системный промпт.", "user": "Укажи результат."}}
     for path, options in (("/summarize", {}), ("/iterate", {"use_feedback": False})):
         generator = Mock(wraps=DummyGenerator(), id="dummy", backend="dummy")
         writer = Mock()
@@ -242,6 +243,8 @@ def test_aspect_in_generation_and_persistence():
         messages = generator.generate.call_args.args[0]
         assert 'Предметная область: "сварка"' in messages[1]["content"]
         assert original_text in messages[1]["content"]
+        assert messages[0]["content"].startswith("Системный промпт.")
+        assert "Укажи результат." in messages[1]["content"]
         assert writer.write_best.call_args.kwargs["aspect"] == "сварка"
         assert writer.write_best.call_args.args[3]["resolved"]["aspect"] == "сварка"
         assert len(tsm.diagnose.call_args_list) == 2

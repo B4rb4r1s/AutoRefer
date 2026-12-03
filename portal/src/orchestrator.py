@@ -183,6 +183,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
               keywords: list[str], cfg: RunConfig, timings: dict, aspect: Optional[str] = None) -> dict:
     """KGS-генерация; итог приводится к единой форме для history-UI."""
     theta_payload = cfg.theta0.to_payload() if cfg.theta0 else None
+    prompt_options = {"prompts": cfg.prompts.model_dump(exclude_none=True)} if cfg.prompts else {}
     started = perf_counter()
 
     # EN-режим — однопроходно, без диагноза (итерации требуют TSM). Итерационный
@@ -204,6 +205,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             lang=cfg.lang,
             publication_id=publication_id,
             aspect=aspect,
+            **prompt_options,
         )
         timings["generate_s"] = round(perf_counter() - started, 3)
         best = _best_record(data)
@@ -235,6 +237,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
         lang=cfg.lang,
         publication_id=publication_id,
         aspect=aspect,
+        **prompt_options,
     )
     timings["generate_s"] = round(perf_counter() - started, 3)
     return {

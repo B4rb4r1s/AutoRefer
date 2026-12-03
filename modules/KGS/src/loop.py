@@ -99,10 +99,11 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         # 1. Запрос и генерация (ревизия E5 передаёт предыдущий реферат).
         if run.revise and prev_summary is not None:
             messages = build_revise_prompt(theta, run.original_text, keywords,
-                                           prev_summary, lang, aspect=run.aspect)
+                                           prev_summary, lang, aspect=run.aspect,
+                                           prompts=run.prompts)
         else:
             messages = build_prompt(theta, run.original_text, keywords, lang,
-                                    aspect=run.aspect)
+                                    aspect=run.aspect, prompts=run.prompts)
         _t = perf_counter()
         summary = generator.generate(
             messages, _decoding_for(theta, run.think, run.num_ctx, lang))
@@ -201,6 +202,7 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             "num_ctx": run.num_ctx,
             "q_early_stop": settings.q_early_stop,
             **({"aspect": run.aspect} if run.aspect is not None else {}),
+            **({"prompts": run.prompts.model_dump(exclude_none=True)} if run.prompts else {}),
         },
         model=getattr(generator, "id", "unknown"),
     )

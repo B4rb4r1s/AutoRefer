@@ -368,6 +368,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         lang=req.lang,
         diagnose=(req.lang == "ru"),
         aspect=req.aspect,
+        prompts=req.prompts,
     )
     generator = _gen_service.ensure(req.model, req.backend)
     resp = _run(generator, run)

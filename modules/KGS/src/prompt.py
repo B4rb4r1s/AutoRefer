@@ -19,7 +19,7 @@ import json
 from typing import Dict, List
 
 from .registries import default_length_for, get_instruction, render_keywords
-from .schemas import Theta
+from .schemas import RunPrompts, Theta
 
 # Общая «шапка» пользовательского сообщения (однопроходная генерация).
 _USER_HEAD = (
@@ -146,7 +146,14 @@ def _user(theta: Theta, user_head: str, **fmt) -> str:
 
 
 def _messages(system: str, user: str, keywords_block: str, *,
-              lang: str, aspect: str | None) -> List[Dict[str, str]]:
+              lang: str, aspect: str | None, prompts: RunPrompts | None,
+              target_words: int) -> List[Dict[str, str]]:
+    if prompts:
+        system = prompts.system or system
+        if prompts.user:
+            label = "Additional requirements" if lang == "en" else "Дополнительные требования"
+            requirements = prompts.user.replace("{target_words}", str(target_words))
+            user = f"{label}:\n{requirements}\n\n{user}"
     if aspect is not None:
         label, instruction = _ASPECT_PROMPTS.get(lang, _ASPECT_PROMPTS["ru"])
         system = f"{system}\n\n{instruction}"
@@ -166,6 +173,7 @@ def build_prompt(
     lang: str = "ru",
     *,
     aspect: str | None = None,
+    prompts: RunPrompts | None = None,
 ) -> List[Dict[str, str]]:
     """T(d, K, θ) → чат-сообщения [system, user] (однопроходная генерация).
 
@@ -175,14 +183,17 @@ def build_prompt(
 
     θ.user_template, если задан, заменяет «шапку» целиком (см. `_user`)."""
     user_head = _HEADS.get(lang, _HEADS["ru"])[0]
+    target_words = _target_words(theta)
     keywords_block = _render_block(theta, _select_keywords(theta, keywords), lang)
     return _messages(
         system=_system(theta, lang),
         user=_user(theta, user_head,
-                   target_words=_target_words(theta), document=document),
+                   target_words=target_words, document=document),
         keywords_block=keywords_block,
         lang=lang,
         aspect=aspect,
+        prompts=prompts,
+        target_words=target_words,
     )
 
 
@@ -194,23 +205,26 @@ def build_revise_prompt(
     lang: str = "ru",
     *,
     aspect: str | None = None,
+    prompts: RunPrompts | None = None,
 ) -> List[Dict[str, str]]:
     """Запрос режима ревизии (E5): правка предыдущего реферата (бриф §5).
 
-    θ.user_template здесь НЕ применяется: «шапка» ревизии несёт черновик и его
-    роль в задаче, и подменять её свободным текстом оператора небезопасно."""
+    «Шапка» ревизии передаёт черновик и при наличии дополняется prompts.user."""
     if not previous_summary or not previous_summary.strip():
         raise ValueError("previous_summary не должен быть пустым в режиме ревизии")
     user_head = _HEADS.get(lang, _HEADS["ru"])[1]
+    target_words = _target_words(theta)
     keywords_block = _render_block(theta, _select_keywords(theta, keywords), lang)
     return _messages(
         system=_system(theta, lang),
         user=user_head.format(
-            target_words=_target_words(theta),
+            target_words=target_words,
             document=document,
             previous_summary=previous_summary,
         ),
         keywords_block=keywords_block,
         lang=lang,
         aspect=aspect,
+        prompts=prompts,
+        target_words=target_words,
     )

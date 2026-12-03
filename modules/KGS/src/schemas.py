@@ -31,6 +31,17 @@ _ASPECT_DESCRIPTION = (
     "Предметная область, на которой фокусируется реферат. Если поле не задано, "
     "генерируется обычный реферат. TSM оценивает реферат относительно полной статьи"
 )
+PromptText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16000)]
+
+
+class RunPrompts(BaseModel):
+    """Промпты на весь прогон, включая ревизию."""
+
+    system: Optional[PromptText] = Field(
+        default=None, description="Системная инструкция вместо штатной на каждой итерации")
+    user: Optional[PromptText] = Field(
+        default=None, description="Требования, добавляемые к пользовательскому сообщению. "
+                                  "Поддерживается плейсхолдер `{target_words}`")
 
 
 class ErrorResponse(BaseModel):
@@ -117,6 +128,7 @@ class SummarizeRequest(BaseModel):
 
     original_text: str = Field(min_length=1, description="d — текст статьи")
     aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
+    prompts: Optional[RunPrompts] = Field(default=None, description="Промпты на весь прогон")
     keywords: List[str] = Field(
         default_factory=list,
         description="K — ключевые термины по убыванию веса. Пустой список — "
@@ -179,6 +191,7 @@ class IterateRequest(BaseModel):
 
     original_text: str = Field(min_length=1, description="d — текст статьи")
     aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
+    prompts: Optional[RunPrompts] = Field(default=None, description="Промпты на весь прогон")
     keywords: List[str] = Field(
         default_factory=list,
         description="K — ключевые термины по убыванию веса. KGS термины не извлекает")

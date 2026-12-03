@@ -5413,6 +5413,17 @@
             ],
             "description": "стартовые параметры генерации θ₀; незаданные поля — значения по умолчанию KGS"
           },
+          "prompts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPrompts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Промпты на весь прогон"
+          },
           "t_max": {
             "anyOf": [
               {
@@ -5650,6 +5661,41 @@
         ],
         "title": "RunList",
         "description": "Страница списка прогонов."
+      },
+      "RunPrompts": {
+        "properties": {
+          "system": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System",
+            "description": "Пользовательская системная инструкция"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User",
+            "description": "Дополнительные требования к реферату"
+          }
+        },
+        "type": "object",
+        "title": "RunPrompts",
+        "description": "Промпты на весь прогон."
       },
       "RunRequest": {
         "properties": {

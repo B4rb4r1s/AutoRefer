@@ -13,13 +13,21 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 RunKind = Literal["single", "experiment", "experiment_item", "calibration",
                   "study", "ingest", "ingest_item"]
 RunStatusName = Literal["pending", "running", "done", "error", "cancelled", "interrupted"]
+PromptText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16000)]
+
+
+class RunPrompts(BaseModel):
+    """Промпты на весь прогон."""
+
+    system: Optional[PromptText] = Field(default=None, description="Пользовательская системная инструкция")
+    user: Optional[PromptText] = Field(default=None, description="Дополнительные требования к реферату")
 
 
 # ────────────────────────────────────────────────────────────────────────
@@ -78,6 +86,7 @@ class RunConfig(BaseModel):
     theta0: Optional[Theta0] = Field(
         default=None,
         description="стартовые параметры генерации θ₀; незаданные поля — значения по умолчанию KGS")
+    prompts: Optional[RunPrompts] = Field(default=None, description="Промпты на весь прогон")
     t_max: Optional[int] = Field(default=None, ge=1, description="бюджет итераций T_max (итерационный режим)")
     # Размышление (reasoning) модели: None → дефолт KGS; False — отключить
     # (обычно для реферирования); True — включить. Параметр генерации, ось §9.

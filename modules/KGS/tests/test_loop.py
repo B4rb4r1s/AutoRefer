@@ -28,7 +28,7 @@ from src.loop import (  # noqa: E402
     run_loop,
 )
 from src.modes import ResolvedRun  # noqa: E402
-from src.schemas import Theta, ZScores  # noqa: E402
+from src.schemas import RunPrompts, Theta, ZScores  # noqa: E402
 from src.tsm_client import DiagnoseResult  # noqa: E402
 
 
@@ -182,13 +182,18 @@ def test_revise_passes_previous_draft():
 def test_revise_keeps_aspect_on_both_iterations():
     gen = RecordingGenerator()
     tsm = ScriptedTSM([("c5", 0.4), ("c5", 0.4)])
-    run = _run(revise=True, t_max=2, aspect="поршневые двигатели")
-    run_loop(gen, tsm, run)
+    prompts = RunPrompts(system="Системная инструкция.", user="Передай выводы в {target_words} словах.")
+    run = _run(revise=True, t_max=2, aspect="поршневые двигатели", prompts=prompts)
+    response = run_loop(gen, tsm, run)
     assert len(gen.calls) == 2
     for messages in gen.calls:
+        assert messages[0]["content"].startswith("Системная инструкция.")
+        assert "Передай выводы" in messages[1]["content"]
+        assert "{target_words}" not in messages[1]["content"]
         assert 'Предметная область: "поршневые двигатели"' in messages[1]["content"]
         assert run.original_text in messages[1]["content"]
     assert "черновик" in gen.calls[1][1]["content"].lower()
+    assert response.resolved["prompts"] == prompts.model_dump()
 
 
 def test_response_shape_and_resolved():
