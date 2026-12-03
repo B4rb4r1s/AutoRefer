@@ -18,7 +18,7 @@ function renderUserResult(container, run) {
   }
   const entries = result.aspects?.length ? result.aspects : [result];
   for (const entry of entries) {
-    if (entry.aspect) container.append(el("h3", { text: entry.aspect }));
+    container.append(el("h3", { text: entry.aspect || "Реферат" }));
     if (!entry.summary) {
       container.append(el("p", { class: "muted", text: "Текст реферата отсутствует." }));
       continue;

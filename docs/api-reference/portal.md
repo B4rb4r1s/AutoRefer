@@ -2,7 +2,7 @@
 
 > Сгенерировано скриптом `docs/tools/build_api_reference.py` из `portal/docs/api/portal.openapi.json`. Не редактируйте вручную: измените описания в коде сервиса, перевыгрузите спецификацию (`scripts/export_openapi.py`) и запустите скрипт заново.
 
-**AutoRefer Portal — оркестратор автоматического реферирования** · версия `0.9.0-ingest` · порт `8080` · операций: 53 · схем данных: 48
+**AutoRefer Portal — оркестратор автоматического реферирования** · версия `0.9.0-ingest` · порт `8080` · операций: 54 · схем данных: 49
 
 Единая точка входа: текст статьи → ключевые термины → реферат → диагностическая оценка качества
 
@@ -78,6 +78,7 @@
   - [`POST /api/data/runs/export.csv`](#post-apidatarunsexportcsv) — Выгрузка выделенных прогонов в CSV
   - [`POST /api/data/runs/delete`](#post-apidatarunsdelete) — Удалить выделенные прогоны (по умолчанию — предпросмотр)
   - [`POST /api/data/publications/delete`](#post-apidatapublicationsdelete) — Удалить публикации портала (корпус защищён)
+  - [`GET /api/data/publications/{publication_id}/text`](#get-apidatapublicationspublication_idtext) — Исходный текст публикации для просмотра прогона
   - [`GET /api/data/publications/{publication_id}`](#get-apidatapublicationspublication_id) — Карточка документа: тексты, термины, рефераты, метрики
 - **ingest**
   - [`POST /api/data/ingest/preview/upload`](#post-apidataingestpreviewupload) — Предпросмотр загрузки: разобрать присланные PDF (в БД не пишет)
@@ -721,6 +722,26 @@ z-отклонения, классы и Q. Пока в системе нет н�
 | 200 | Сколько публикаций затронет операция и сколько защищено от удаления (`protected`) | [DeletePreview](#deletepreview) |
 | 502 | Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`. | [ErrorResponse](#errorresponse) |
 | 503 | База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно). | [ErrorResponse](#errorresponse) |
+| 422 | Запрос не прошёл валидацию: тело ошибки перечисляет поля и причины | [HTTPValidationError](#httpvalidationerror) |
+
+### `GET /api/data/publications/{publication_id}/text`
+
+**Исходный текст публикации для просмотра прогона**
+
+**Параметры**
+
+| Имя | Где | Тип | Обязательный | По умолчанию | Описание |
+|---|---|---|---|---|---|
+| `publication_id` | путь | целое | да | — | — |
+
+**Ответы**
+
+| Код | Описание | Тело |
+|---|---|---|
+| 200 | Успешный ответ | [PublicationText](#publicationtext) |
+| 502 | Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`. | [ErrorResponse](#errorresponse) |
+| 503 | База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно). | [ErrorResponse](#errorresponse) |
+| 404 | Объект с таким идентификатором не найден | [ErrorResponse](#errorresponse) |
 | 422 | Запрос не прошёл валидацию: тело ошибки перечисляет поля и причины | [HTTPValidationError](#httpvalidationerror) |
 
 ### `GET /api/data/publications/{publication_id}`
@@ -1751,6 +1772,15 @@ beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует �
 |---|---|---|---|---|
 | `total` | целое | да | — | сколько публикаций подходит под фильтр |
 | `items` | массив ([PublicationInfo](#publicationinfo)) | да | — | публикации страницы |
+
+### PublicationText
+
+Заголовок и исходный текст публикации.
+
+| Поле | Тип | Обязательное | По умолчанию | Описание |
+|---|---|---|---|---|
+| `title` | строка | да | — | заголовок публикации |
+| `text` | строка | да | — | исходный текст, при его отсутствии — очищенный текст |
 
 ### PublicationsDeleteRequest
 

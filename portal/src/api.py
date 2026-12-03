@@ -52,7 +52,7 @@ from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       ExpertStudyDetail, ExpertStudyInfo, ExpertStudyRequest,
                       HealthResponse, IngestCommitRequest, IngestDetail,
                       IngestScanRequest, LoadModelRequest, PublicationDetail,
-                      PublicationList, PublicationsDeleteRequest, RunAccepted,
+                      PublicationList, PublicationsDeleteRequest, PublicationText, RunAccepted,
                       ExpertRankingRequest, QuestionnaireImport, RunInfo,
                       RunConfig, RunList, RunRequest, RunsDeleteRequest, RunsSelection,
                       ServicesResponse, StudyDetail, StudyRequest, UserConfiguration,
@@ -944,6 +944,18 @@ def delete_publications(request: PublicationsDeleteRequest) -> DeletePreview:
                        deleted, preview["protected"])
         return DeletePreview(dry_run=False, **{**preview,
                                                "publications": deleted})
+
+
+@app.get("/api/data/publications/{publication_id}/text",
+         response_model=PublicationText, tags=["data"],
+         summary="Исходный текст публикации для просмотра прогона",
+         responses={**COMMON_RESPONSES, **ERR_404})
+def publication_text(publication_id: int) -> PublicationText:
+    with _db() as db:
+        pub = db.get_publication(publication_id)
+    if pub is None:
+        raise HTTPException(404, f"Публикация {publication_id} не найдена")
+    return PublicationText(title=pub["title"], text=pub["full_text"] or pub["clean_text"] or "")
 
 
 @app.get("/api/data/publications/{publication_id}",

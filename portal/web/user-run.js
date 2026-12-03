@@ -141,7 +141,7 @@ function finishRun(info) {
   $("user-run-status").textContent = USER_RUN_STATUS[info.status];
   syncStartButton();
   $("user-result-panel").hidden = false;
-  renderUserResult($("user-result"), info);
+  renderDocumentResult($("user-result"), info, renderUserResult);
   $("user-result-title").focus();
 }
 

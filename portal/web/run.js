@@ -494,7 +494,7 @@ function finishRun(info) {
   if (lastServices) applyGating(lastServices); else $("run").disabled = false;
   const label = { done: "готово", error: "ошибка", cancelled: "отменён" }[info.status];
   setStatus(label);
-  renderResult($("result"), info);
+  renderDocumentResult($("result"), info, renderResult);
 }
 
 async function cancelRun() {

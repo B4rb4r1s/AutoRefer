@@ -545,6 +545,12 @@ class MetricInfo(BaseModel):
     compared_with_abstract_id: Optional[int] = None
 
 
+class PublicationText(BaseModel):
+    """Заголовок и исходный текст публикации."""
+    title: str = Field(description="заголовок публикации")
+    text: str = Field(description="исходный текст, при его отсутствии — очищенный текст")
+
+
 class PublicationDetail(BaseModel):
     """Карточка документа корпуса (браузер данных).
 

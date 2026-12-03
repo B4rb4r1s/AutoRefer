@@ -326,6 +326,21 @@ def test_user_pages_expose_only_user_navigation():
     assert 'id="ing-parse"' in client.get("/user/data").text
 
 
+def test_publication_text_returns_original_without_result_data():
+    db = Mock()
+    db.get_publication.side_effect = [
+        {"title": "Статья", "full_text": "Исходный текст", "clean_text": "Очищенный текст"},
+        {"title": "Статья", "full_text": "", "clean_text": "Очищенный текст"},
+        None,
+    ]
+    with patch.object(portal_api, "_db", side_effect=lambda: nullcontext(db)):
+        url = "/api/data/publications/42/text"
+        assert client.get(url).json() == {"title": "Статья", "text": "Исходный текст"}
+        assert client.get(url).json()["text"] == "Очищенный текст"
+        assert client.get(url).status_code == 404
+    db.publication_card.assert_not_called()
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

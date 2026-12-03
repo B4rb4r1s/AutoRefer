@@ -1747,6 +1747,78 @@
         }
       }
     },
+    "/api/data/publications/{publication_id}/text": {
+      "get": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Исходный текст публикации для просмотра прогона",
+        "operationId": "publication_text_api_data_publications__publication_id__text_get",
+        "parameters": [
+          {
+            "name": "publication_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Publication Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationText"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/data/publications/{publication_id}": {
       "get": {
         "tags": [
@@ -5358,6 +5430,27 @@
         ],
         "title": "PublicationList",
         "description": "Страница списка публикаций."
+      },
+      "PublicationText": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "заголовок публикации"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "исходный текст, при его отсутствии — очищенный текст"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "text"
+        ],
+        "title": "PublicationText",
+        "description": "Заголовок и исходный текст публикации."
       },
       "PublicationsDeleteRequest": {
         "properties": {

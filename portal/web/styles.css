@@ -91,6 +91,9 @@ button.danger { border-color: var(--bad); color: var(--bad); }
   border-left: 3px solid var(--accent); padding: .3rem 0 .3rem .8rem;
   margin: .6rem 0; white-space: pre-wrap;
 }
+.run-original { margin: 0 0 1.15rem; }
+.run-original-title { margin: .35rem 0 .55rem; overflow-wrap: anywhere; }
+.run-original textarea { display: block; margin-bottom: .45rem; resize: vertical; }
 .kv { display: flex; gap: 1.4rem; flex-wrap: wrap; margin: .5rem 0; }
 .kv div { font-size: .9rem; } .kv b { display: block; color: var(--mut);
   font-weight: normal; font-size: .78rem; }
