@@ -142,7 +142,7 @@
     </div>
     <details style="margin-top:.7rem"><summary class="muted">Свои тексты ι/f (override)</summary>
       <label style="margin-top:.5rem"><span>Свой текст инструкции</span>
-        <textarea id="instruction_text" rows="2" placeholder="перекрывает выбранную ι"></textarea></label>
+        <textarea id="instruction_text" rows="2" placeholder="перекрывает выбранную ι в первой итерации"></textarea></label>
       <label style="margin-top:.5rem"><span>Свой шаблон формата (с {keywords})</span>
         <textarea id="format_template" rows="2" placeholder="перекрывает выбранный f"></textarea></label>
     </details>
@@ -161,6 +161,16 @@
     <p class="muted" id="method-note"></p>
   </div>
 
+  <details class="card">
+    <summary>Промпты генерации</summary>
+    <p class="muted">Применяются на всех итерациях. В требованиях можно использовать
+      <code>{target_words}</code>. Пустые поля сохраняют штатные промпты.</p>
+    <label><span>Системный промпт</span>
+      <textarea id="prompt-system" rows="4" maxlength="16000"></textarea></label>
+    <label style="margin-top:.6rem"><span>Пользовательский промпт</span>
+      <textarea id="prompt-user" rows="4" maxlength="16000"></textarea></label>
+  </details>
+
   <!-- ── Профиль и запуск ───────────────────────────────────────────── -->
   <div class="card">
     <h2>Диагностика и запуск</h2>
@@ -173,6 +183,11 @@
       <button class="primary" id="run">Запустить прогон</button>
       <button class="danger" id="cancel" hidden>Отменить</button>
       <span id="run-msg" class="notice"></span>
+    </div>
+    <div class="row" style="margin-top:1rem">
+      <button type="button" id="publish-config">Сохранить конфигурацию для пользователя</button>
+      <button type="button" id="load-config">Загрузить сохранённую конфигурацию</button>
+      <span id="config-msg" class="muted" role="status"></span>
     </div>
   </div>
 

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -118,11 +119,22 @@ class RunConfig(BaseModel):
         return self
 
 
-class RunRequest(BaseModel):
-    """Одиночный прогон: либо новый текст (+title), либо публикация из БД."""
+class RunDocument(BaseModel):
+    """Источник документа для одиночного прогона."""
     text: Optional[str] = Field(default=None, description="текст документа (новая публикация)")
     title: Optional[str] = Field(default=None, description="заголовок новой публикации")
     publication_id: Optional[int] = Field(default=None, description="существующая публикация из БД")
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "RunDocument":
+        has_text = bool(self.text and self.text.strip())
+        if has_text == (self.publication_id is not None):
+            raise ValueError("нужно ровно одно из: непустой text ИЛИ publication_id")
+        return self
+
+
+class RunRequest(RunDocument):
+    """Одиночный прогон с полной конфигурацией."""
     config: RunConfig = Field(description="конфигурация прогона")
     aspects: Optional[List[str]] = Field(
         default=None,
@@ -130,12 +142,36 @@ class RunRequest(BaseModel):
                     "Если указан, для каждого аспекта будет создан отдельный реферат. "
                     "None или пустой список — обычный реферат без аспектов")
 
-    @model_validator(mode="after")
-    def _one_source(self) -> "RunRequest":
-        has_text = bool(self.text and self.text.strip())
-        if has_text == (self.publication_id is not None):
-            raise ValueError("нужно ровно одно из: непустой text ИЛИ publication_id")
-        return self
+
+class UserConfiguration(BaseModel):
+    """Последняя опубликованная конфигурация пользовательского интерфейса."""
+    config: Optional[RunConfig] = None
+    updated_at: Optional[datetime] = None
+
+
+class UserRunRequest(RunDocument):
+    """Прогон с опубликованной конфигурацией и пользовательскими параметрами."""
+    model_config = ConfigDict(extra="forbid")
+
+    target_words: Optional[int] = Field(default=None, ge=50, description="Целевая длина в словах")
+    t_max: Optional[int] = Field(default=None, ge=1, description="Максимальный бюджет итераций")
+    prompts: Optional[RunPrompts] = Field(default=None, description="Личные промпты для этого прогона")
+
+    def resolve(self, config: RunConfig) -> RunRequest:
+        """Собрать снимок настроек, сохранив параметры разработчика."""
+        updates: dict[str, Any] = {}
+        if self.target_words is not None:
+            theta = config.theta0 or Theta0()
+            updates["theta0"] = theta.model_copy(update={"target_words": self.target_words})
+        if config.lang == "ru" and config.use_feedback:
+            updates["t_max"] = self.t_max or config.t_max or 5
+        if self.prompts is not None:
+            base = config.prompts.model_dump(exclude_none=True) if config.prompts else {}
+            updates["prompts"] = RunPrompts(**{**base, **self.prompts.model_dump(exclude_none=True)})
+        return RunRequest(
+            text=self.text, title=self.title, publication_id=self.publication_id,
+            config=config.model_copy(update=updates),
+        )
 
 
 # ────────────────────────────────────────────────────────────────────────

@@ -50,6 +50,7 @@ PORTAL_MIGRATIONS = [
     _DATA_DIR / "migrations" / "2026_07_expert_ranking.sql",
     _DATA_DIR / "migrations" / "2026_07_expert_full.sql",
     _DATA_DIR / "migrations" / "2026_11_aspect_abstracts.sql",
+    _DATA_DIR / "migrations" / "2026_12_portal_user_config.sql",
 ]
 
 _RUN_COLUMNS = ("id, kind, parent_id, status, publication_id, config, result, "
@@ -120,6 +121,28 @@ class PortalDB(Database):
         with psycopg.connect(self.dsn, autocommit=True) as conn:
             for path in PORTAL_MIGRATIONS:
                 conn.execute(path.read_text(encoding="utf-8"))
+
+    @_resilient
+    def get_user_config(self) -> Optional[dict]:
+        """Прочитать общую конфигурацию пользовательского интерфейса."""
+        with self.cursor(commit=False) as cur:
+            cur.execute("SELECT config, updated_at FROM portal_user_config WHERE singleton")
+            return cur.fetchone()
+
+    @_resilient
+    def save_user_config(self, config: dict) -> dict:
+        """Опубликовать конфигурацию для новых прогонов одним запросом."""
+        with self.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO portal_user_config (singleton, config) VALUES (TRUE, %s)
+                ON CONFLICT (singleton) DO UPDATE
+                    SET config = EXCLUDED.config, updated_at = CURRENT_TIMESTAMP
+                RETURNING config, updated_at
+                """,
+                (Jsonb(config),),
+            )
+            return cur.fetchone()
 
     @_resilient
     def mark_interrupted(self) -> int:

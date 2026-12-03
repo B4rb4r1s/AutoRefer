@@ -54,8 +54,9 @@ from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
                       IngestScanRequest, LoadModelRequest, PublicationDetail,
                       PublicationList, PublicationsDeleteRequest, RunAccepted,
                       ExpertRankingRequest, QuestionnaireImport, RunInfo,
-                      RunList, RunRequest, RunsDeleteRequest, RunsSelection,
-                      ServicesResponse, StudyDetail, StudyRequest)
+                      RunConfig, RunList, RunRequest, RunsDeleteRequest, RunsSelection,
+                      ServicesResponse, StudyDetail, StudyRequest, UserConfiguration,
+                      UserRunRequest)
 from .study import build_grid, study_summary
 from .tasks import (run_calibration_task, run_experiment_task,
                     run_ingest_commit_task, run_ingest_preview_task,
@@ -427,18 +428,56 @@ def create_run(request: RunRequest,
     `result` прогона.
     """
     with _db() as db:
-        if (request.publication_id is not None
-                and db.get_publication(request.publication_id) is None):
-            raise HTTPException(
-                status_code=404,
-                detail=f"Публикация {request.publication_id} не найдена")
-        run_id = db.create_run(
-            "single",
-            config=request.config.model_dump(mode="json"),
-            publication_id=request.publication_id,
-        )
+        return _schedule_single_run(db, request, background_tasks)
+
+
+def _schedule_single_run(db, request: RunRequest, background_tasks: BackgroundTasks) -> RunAccepted:
+    if (request.publication_id is not None
+            and db.get_publication(request.publication_id) is None):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Публикация {request.publication_id} не найдена")
+    run_id = db.create_run(
+        "single",
+        config=request.config.model_dump(mode="json"),
+        publication_id=request.publication_id,
+    )
     background_tasks.add_task(run_single_task, run_id, request)
     return RunAccepted(run_id=run_id)
+
+
+@app.get("/api/user/config", response_model=UserConfiguration, tags=["runs"],
+         summary="Получить опубликованную конфигурацию для пользователя",
+         responses=COMMON_RESPONSES)
+def get_user_config() -> UserConfiguration:
+    with _db() as db:
+        row = db.get_user_config()
+    return UserConfiguration(**row) if row else UserConfiguration()
+
+
+@app.put("/api/user/config", response_model=UserConfiguration, tags=["runs"],
+         summary="Опубликовать конфигурацию для пользователя",
+         responses={**COMMON_RESPONSES, **ERR_422})
+def put_user_config(config: RunConfig) -> UserConfiguration:
+    if config.theta0 and config.theta0.target_words is not None and config.theta0.target_words < 50:
+        raise HTTPException(422, "Целевая длина должна быть не меньше 50 слов")
+    if config.lang == "ru" and config.use_keywords and not (settings.kwe_url or settings.kwe_dummy):
+        raise HTTPException(422, "Для конфигурации с ключевыми словами подключите KWE")
+    with _db() as db:
+        row = db.save_user_config(config.model_dump(mode="json"))
+    return UserConfiguration(**row)
+
+
+@app.post("/api/user/runs", response_model=RunAccepted, status_code=202, tags=["runs"],
+          summary="Запустить реферирование с опубликованной конфигурацией",
+          responses={**COMMON_RESPONSES, **ERR_404, **ERR_409, **ERR_422})
+def create_user_run(request: UserRunRequest, background_tasks: BackgroundTasks) -> RunAccepted:
+    with _db() as db:
+        row = db.get_user_config()
+        if row is None:
+            raise HTTPException(409, "Разработчик ещё не опубликовал конфигурацию для пользователя")
+        run = request.resolve(RunConfig.model_validate(row["config"]))
+        return _schedule_single_run(db, run, background_tasks)
 
 
 @app.post("/api/runs/{run_id}/cancel", response_model=RunAccepted,

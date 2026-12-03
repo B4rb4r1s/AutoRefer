@@ -462,6 +462,187 @@
         }
       }
     },
+    "/api/user/config": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Получить опубликованную конфигурацию для пользователя",
+        "operationId": "get_user_config_api_user_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserConfiguration"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Опубликовать конфигурацию для пользователя",
+        "operationId": "put_user_config_api_user_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserConfiguration"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/user/runs": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Запустить реферирование с опубликованной конфигурацией",
+        "operationId": "create_user_run_api_user_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAccepted"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект с таким идентификатором не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Операция неприменима к текущему состоянию объекта (например, прогон уже завершён)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос не проходит валидацию контракта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/cancel": {
       "post": {
         "tags": [
@@ -5760,7 +5941,7 @@
           "config"
         ],
         "title": "RunRequest",
-        "description": "Одиночный прогон: либо новый текст (+title), либо публикация из БД."
+        "description": "Одиночный прогон с полной конфигурацией."
       },
       "RunsDeleteRequest": {
         "properties": {
@@ -6146,6 +6327,116 @@
         "type": "object",
         "title": "Theta0",
         "description": "Начальные параметры модели θ0 (зеркало KGS Theta; всё опционально).\n\nНе-None поля передаются в KGS как есть; незаданные KGS заполняет своими\nдефолтами. ``instruction``/``fmt`` — id из реестров KGS (``/registries``);\n``instruction_text``/``format_template`` — собственные override-тексты."
+      },
+      "UserConfiguration": {
+        "properties": {
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "title": "UserConfiguration",
+        "description": "Последняя опубликованная конфигурация пользовательского интерфейса."
+      },
+      "UserRunRequest": {
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "текст документа (новая публикация)"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "заголовок новой публикации"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Id",
+            "description": "существующая публикация из БД"
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 50.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words",
+            "description": "Целевая длина в словах"
+          },
+          "t_max": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Max",
+            "description": "Максимальный бюджет итераций"
+          },
+          "prompts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPrompts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Личные промпты для этого прогона"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UserRunRequest",
+        "description": "Прогон с опубликованной конфигурацией и пользовательскими параметрами."
       },
       "ValidationError": {
         "properties": {

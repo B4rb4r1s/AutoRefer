@@ -14,6 +14,8 @@ import os
 import re
 import sys
 from pathlib import Path
+from unittest.mock import Mock, patch
+from contextlib import nullcontext
 
 # Изолируем окружение ДО импорта config/app: клиенты-заглушки, БД не настроена.
 os.environ["PORTAL_KWE_DUMMY"] = "true"
@@ -29,6 +31,7 @@ if str(_PORTAL_ROOT) not in sys.path:
 from fastapi.testclient import TestClient  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
+from src import api as portal_api  # noqa: E402
 from src.api import app  # noqa: E402
 from src.schemas import RunConfig, RunRequest, Theta0  # noqa: E402
 
@@ -41,6 +44,8 @@ EXPECTED_PATHS = {
     "/api/runs",
     "/api/runs/{run_id}",
     "/api/runs/{run_id}/cancel",
+    "/api/user/config",
+    "/api/user/runs",
     "/api/experiments",
     "/api/calibrations",
     "/api/kwe/methods",
@@ -274,6 +279,38 @@ def test_pages_and_assets_served():
         assert resp.status_code == 200, f"{asset}: {resp.status_code}"
         # no-cache — чтобы после пересборки образа бралась свежая версия ассета.
         assert "no-cache" in resp.headers.get("cache-control", ""), asset
+
+
+def test_user_run_snapshots_published_configuration():
+    db = Mock()
+    db.get_user_config.return_value = None
+    db.create_run.return_value = 42
+    config = {**_CONFIG, "model": "developer-model", "revise": True,
+              "prompts": {"system": "Общий системный промпт", "user": "Общие требования"},
+              "theta0": {"temperature": 0.4}}
+    db.save_user_config.side_effect = lambda value: {"config": value}
+    with patch.object(portal_api, "_db", side_effect=lambda: nullcontext(db)), \
+         patch.object(portal_api, "run_single_task") as task:
+        assert client.get("/api/user/config").json()["config"] is None
+        assert client.post("/api/user/runs", json={"text": "Статья"}).status_code == 409
+        published = client.put("/api/user/config", json=config)
+        assert published.status_code == 200
+        db.get_user_config.return_value = published.json()
+        assert client.post("/api/user/runs", json={"text": "Статья", "model": "other"}).status_code == 422
+        response = client.post("/api/user/runs", json={
+            "text": "Статья", "target_words": 110,
+            "prompts": {"user": "Личные требования"},
+        })
+    assert response.status_code == 202, response.text
+    snapshot = db.create_run.call_args.kwargs["config"]
+    assert snapshot["model"] == "developer-model"
+    assert snapshot["profile_id"] == _CONFIG["profile_id"]
+    assert snapshot["revise"] is True and snapshot["t_max"] == 5
+    assert snapshot["theta0"]["temperature"] == 0.4
+    assert snapshot["theta0"]["target_words"] == 110
+    assert snapshot["prompts"] == {"system": "Общий системный промпт", "user": "Личные требования"}
+    assert db.get_user_config.return_value["config"]["prompts"]["user"] == "Общие требования"
+    assert task.call_args.args[1].config.model_dump(mode="json") == snapshot
 
 
 def main() -> int:
