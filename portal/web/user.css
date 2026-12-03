@@ -59,6 +59,3 @@
 .user-main .user-result-details { margin-top: 1rem; }
 .user-main .user-result-details summary { cursor: pointer; }
 .user-main .user-result-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.user-history-list { padding: 0; margin: 1rem 0; list-style: none; }
-.user-history-list li { border-bottom: 1px solid var(--border); padding: .75rem 0; }
-.user-history-list small { font-size: .85rem; }

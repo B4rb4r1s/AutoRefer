@@ -17,16 +17,19 @@
     <button type="button" id="user-history-refresh">Обновить</button>
   </div>
   <p class="muted" id="user-history-status" role="status"></p>
-  <section class="user-panel" id="user-history-detail" aria-labelledby="user-history-title" hidden>
-    <div class="row user-heading">
-      <h2 id="user-history-title" tabindex="-1"></h2>
-      <button type="button" id="user-history-close">Закрыть</button>
-    </div>
-    <div id="user-history-result"></div>
-  </section>
-  <ul id="user-history-list" class="user-history-list" aria-label="Одиночные прогоны"></ul>
+  <div class="user-panel history-table">
+    <table aria-label="Одиночные прогоны">
+      <thead><tr>
+        <th scope="col">Прогон</th><th scope="col">Статус</th><th scope="col">Класс</th>
+        <th scope="col">Q</th><th scope="col">Создан</th>
+      </tr></thead>
+      <tbody id="user-history-list"></tbody>
+    </table>
+  </div>
 </main>
 <script src="/static/common.js"></script>
+<script src="/static/run-detail.js"></script>
+<script src="/static/history-table.js"></script>
 <script src="/static/user-results.js"></script>
 <script src="/static/user-history.js"></script>
 </body>

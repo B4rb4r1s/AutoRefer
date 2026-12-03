@@ -326,6 +326,17 @@ def test_user_pages_expose_only_user_navigation():
     assert 'id="ing-parse"' in client.get("/user/data").text
 
 
+def test_history_pages_use_shared_inline_details():
+    for path in ("/history", "/user/history"):
+        page = client.get(path).text
+        assert "/static/history-table.js" in page
+        assert "/static/run-detail.js" in page
+        assert 'id="detail-card"' not in page
+    html = client.get("/user/history").text
+    for heading in ("Статус", "Класс", "Q", "Создан"):
+        assert f'<th scope="col">{heading}</th>' in html
+
+
 def test_publication_text_returns_original_without_result_data():
     db = Mock()
     db.get_publication.side_effect = [

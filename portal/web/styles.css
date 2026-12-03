@@ -103,6 +103,14 @@ table { border-collapse: collapse; width: 100%; font-size: .85rem; }
 th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--border); }
 th { color: var(--mut); font-weight: 600; }
 tr.clickable { cursor: pointer; } tr.clickable:hover { background: var(--pill-bg); }
+.history-table { overflow-x: auto; }
+.history-toggle { padding: .2rem .4rem; white-space: nowrap; }
+.history-toggle::before { content: "▸ "; }
+.history-toggle[aria-expanded=true]::before { content: "▾ "; }
+.history-detail > td { padding: .9rem .65rem 1rem; }
+.history-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.history-quality { min-height: 1.55rem; }
+.history-settings { margin-top: 1rem; }
 pre { background: var(--pill-bg); padding: .7rem; border-radius: 6px;
       overflow: auto; font-size: .8rem; }
 .muted { color: var(--mut); }
