@@ -2033,6 +2033,7 @@ _DEVELOPER_TOOL_ROUTES = {"/experiments", "/studies", "/expert-studies", "/calib
 _USER_LINKS = (
     ("/user", "Новый прогон"), ("/user/history", "История"), ("/user/data", "Данные"),
 )
+DataToolView = Literal["upload", "statistics", "manage"]
 
 
 def _nav_links(links: tuple[tuple[str, str], ...], current: str,
@@ -2048,22 +2049,30 @@ def _nav_links(links: tuple[tuple[str, str], ...], current: str,
     return "".join(nav)
 
 
-def _navigation_page(name: str, nav: str, *, developer: bool = False) -> str:
+def _navigation_page(name: str, nav: str, *, developer: bool = False,
+                     data_view: Optional[DataToolView] = None) -> str:
     html = _portal_html(name)
+    if data_view:
+        html = html.replace("<main>", f'<main data-data-view="{data_view}">', 1)
     style = ' class="developer-nav"' if developer else ""
     return html.replace("<nav></nav>", f'<nav{style} aria-label="Основная навигация">{nav}</nav>', 1)
 
 
-def _developer_page(name: str, current: str, *, data_view: Optional[str] = None) -> HTMLResponse:
+def _developer_page(name: str, current: str, *,
+                    data_view: Optional[DataToolView] = None) -> HTMLResponse:
     section = "/tools" if current in _DEVELOPER_TOOL_ROUTES else None
-    html = _navigation_page(name, _nav_links(_DEVELOPER_LINKS, current, section), developer=True)
-    if data_view:
-        html = html.replace("<main>", f'<main data-data-view="{data_view}">', 1)
+    html = _navigation_page(name, _nav_links(_DEVELOPER_LINKS, current, section),
+                            developer=True, data_view=data_view)
     return HTMLResponse(html, headers=_NO_CACHE)
 
 
-def _user_page(name: str, current: str) -> HTMLResponse:
-    markup = _navigation_page(name, _nav_links(_USER_LINKS, current))
+def _user_page(name: str, current: str, *,
+               data_view: Optional[DataToolView] = None) -> HTMLResponse:
+    markup = _navigation_page(name, _nav_links(_USER_LINKS, current), data_view=data_view)
+    if current == "/user/data":
+        markup = markup.replace('href="/data"', 'href="/user/data"')
+        markup = markup.replace('href="/data/tools/', 'href="/user/data/tools/')
+        markup = markup.replace('action="/data"', 'action="/user/data"')
     markup = markup.replace("<body>", '<body class="user-ui">', 1)
     markup = markup.replace("</head>", '<link rel="stylesheet" href="/static/user.css">\n</head>', 1)
     return HTMLResponse(markup, headers=_NO_CACHE)
@@ -2081,7 +2090,17 @@ def user_history_page() -> HTMLResponse:
 
 @app.get("/user/data", include_in_schema=False)
 def user_data_page() -> HTMLResponse:
-    return _user_page("data.html", "/user/data")
+    return _user_page("data-catalog.html", "/user/data")
+
+
+@app.get("/user/data/documents/{publication_id}", include_in_schema=False)
+def user_data_document_page(publication_id: int) -> HTMLResponse:
+    return _user_page("data-catalog.html", "/user/data")
+
+
+@app.get("/user/data/tools/{view}", include_in_schema=False)
+def user_data_tools_page(view: DataToolView) -> HTMLResponse:
+    return _user_page("data.html", "/user/data", data_view=view)
 
 
 @app.get("/", include_in_schema=False)
@@ -2130,7 +2149,7 @@ def data_document_page(publication_id: int) -> HTMLResponse:
 
 
 @app.get("/data/tools/{view}", include_in_schema=False)
-def data_tools_page(view: Literal["upload", "statistics", "manage"]) -> HTMLResponse:
+def data_tools_page(view: DataToolView) -> HTMLResponse:
     return _developer_page("data.html", "/data", data_view=view)
 
 

@@ -43,5 +43,7 @@ function showHistoryResult(container, run) {
   ]));
 }
 
-$("user-history-refresh").addEventListener("click", loadHistory);
-loadHistory();
+if (!openLinkedHistoryRun("/user/history", showHistoryResult)) {
+  $("user-history-refresh").addEventListener("click", loadHistory);
+  loadHistory();
+}

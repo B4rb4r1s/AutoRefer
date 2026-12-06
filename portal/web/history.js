@@ -2,39 +2,18 @@
 // клик по строке → детали (результат через общий renderResult + конфигурация).
 
 const $ = (id) => document.getElementById(id);
-const focusedRun = new URLSearchParams(location.search).get("run");
 let listRequest = 0;
 
 async function init() {
   fetch("/health").then((r) => r.json())
     .then((h) => { $("version").textContent = h.version; }).catch(() => {});
-  if (focusedRun && /^[0-9]+$/.test(focusedRun)) {
-    showLinkedRun(focusedRun);
-    return;
-  }
+  if (openLinkedHistoryRun("/history", showDetail)) return;
   refreshServices();
   setInterval(refreshServices, 10000);
   $("reload").addEventListener("click", loadRuns);
   $("f-kind").addEventListener("change", loadRuns);
   $("f-status").addEventListener("change", loadRuns);
   loadRuns();
-}
-
-async function showLinkedRun(runId) {
-  const content = el("section", { class: "card" },
-    el("p", { class: "muted", role: "status", text: "Загружаем результат…" }));
-  const main = document.querySelector("main");
-  main.replaceChildren(
-    el("a", { href: "/history", text: "← К истории прогонов" }),
-    el("h2", { text: "Прогон #" + runId }),
-    content,
-  );
-  try {
-    showDetail(content, await api("/api/runs/" + runId));
-  } catch (error) {
-    content.replaceChildren(el("p", { class: "notice", role: "status",
-      text: "Не удалось открыть прогон. " + error.message }));
-  }
 }
 
 async function loadRuns() {

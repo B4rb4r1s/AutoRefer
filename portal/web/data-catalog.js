@@ -1,4 +1,6 @@
 const $ = (id) => document.getElementById(id);
+const dataPath = $("catalog-back").getAttribute("href");
+const historyPath = dataPath === "/user/data" ? "/user/history" : "/history";
 const params = new URLSearchParams(location.search);
 const catalogParams = new URLSearchParams();
 const PAGE_SIZE = 25;
@@ -41,13 +43,13 @@ function pageLink(page, text) {
   const next = new URLSearchParams(catalogParams);
   if (page > 1) next.set("page", String(page));
   else next.delete("page");
-  return el("a", { href: url("/data", next), class: "data-action", text });
+  return el("a", { href: url(dataPath, next), class: "data-action", text });
 }
 
 function documentRow(doc) {
   return el("tr", {}, [
     el("td", {}, [
-      el("a", { href: url(`/data/documents/${doc.id}`, catalogParams), text: doc.title }),
+      el("a", { href: url(`${dataPath}/documents/${doc.id}`, catalogParams), text: doc.title }),
       el("small", { class: "muted", text: "#" + doc.id }),
     ]),
     el("td", { text: doc.source || "—" }),
@@ -141,7 +143,7 @@ function abstractCard(abstract, metrics, open) {
     el("div", { class: "summary-text", text: abstract.text }),
   ]);
   if (abstract.run_id != null) {
-    card.append(el("a", { class: "document-run-link", href: `/history?run=${abstract.run_id}`,
+    card.append(el("a", { class: "document-run-link", href: `${historyPath}?run=${abstract.run_id}`,
       text: `Открыть прогон #${abstract.run_id}` }));
   }
   if (metrics.length) {
@@ -163,7 +165,7 @@ function abstractCard(abstract, metrics, open) {
 
 async function loadDocument(id) {
   $("catalog-document").hidden = false;
-  $("catalog-back").href = url("/data", catalogParams);
+  $("catalog-back").href = url(dataPath, catalogParams);
   const content = $("catalog-document-content");
   const list = el("div");
   const status = el("p", { class: "muted", role: "status" });
@@ -209,6 +211,6 @@ async function loadDocument(id) {
   loadPage();
 }
 
-const documentId = location.pathname.match(/^\/data\/documents\/([0-9]+)\/?$/)?.[1];
+const documentId = location.pathname.match(/\/data\/documents\/([0-9]+)\/?$/)?.[1];
 if (documentId) loadDocument(documentId);
 else loadCatalog();

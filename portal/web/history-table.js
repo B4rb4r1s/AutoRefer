@@ -1,4 +1,27 @@
 // Общие колонки и раскрытие строки для обеих страниц истории.
+function openLinkedHistoryRun(historyPath, renderDetail) {
+  const runId = new URLSearchParams(location.search).get("run");
+  if (!runId || !/^[0-9]+$/.test(runId)) return false;
+  showLinkedRun(runId, historyPath, renderDetail);
+  return true;
+}
+
+async function showLinkedRun(runId, historyPath, renderDetail) {
+  const content = el("section", { class: "card" },
+    el("p", { class: "muted", role: "status", text: "Загружаем результат…" }));
+  document.querySelector("main").replaceChildren(
+    el("a", { href: historyPath, text: "← К истории прогонов" }),
+    el("h2", { text: "Прогон #" + runId }),
+    content,
+  );
+  try {
+    renderDetail(content, await api("/api/runs/" + runId));
+  } catch (error) {
+    content.replaceChildren(el("p", { class: "notice", role: "status",
+      text: "Не удалось открыть прогон. " + error.message }));
+  }
+}
+
 function historyRows(run, cells, renderDetail) {
   const content = el("div", { id: `run-detail-${run.run_id}` });
   const detail = el("tr", { class: "history-detail", hidden: "" },
