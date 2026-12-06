@@ -29,6 +29,28 @@ header .ver { color: var(--mut); font-size: .8rem; }
 nav { display: flex; gap: 1rem; margin-left: auto; }
 nav a { text-decoration: none; padding: .2rem 0; border-bottom: 2px solid transparent; }
 nav a.active { border-color: var(--accent); }
+.developer-tools { position: relative; }
+.developer-tools summary {
+  color: var(--accent); cursor: pointer; white-space: nowrap;
+  padding: .2rem 0; border-bottom: 2px solid transparent;
+}
+.developer-tools summary.active { border-color: var(--accent); }
+.developer-tools-links {
+  position: absolute; z-index: 3; inset-inline-end: 0; top: calc(100% + .35rem);
+  min-width: 12rem; padding: .35rem; background: Canvas;
+  border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 .4rem 1.25rem #0002;
+}
+.developer-tools-links a { display: block; padding: .4rem .65rem; }
+.developer-tools-links a:hover, .developer-tools-links a:focus-visible {
+  background: var(--pill-bg);
+}
+@media (max-width: 42rem) {
+  header:has(.developer-tools) { position: relative; }
+  header nav:has(.developer-tools) { flex-wrap: wrap; margin-left: 0; gap: .3rem .9rem; }
+  .developer-tools { position: static; }
+  .developer-tools-links { inset-inline-end: 1rem; }
+}
 main { max-width: 72rem; margin: 0 auto; padding: 1.5rem; }
 
 /* ── Индикаторы сервисов ──────────────────────────────────────────── */

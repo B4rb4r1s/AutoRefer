@@ -2024,22 +2024,44 @@ def _page(name: str) -> FileResponse:
     return FileResponse(_WEB_DIR / name, headers=_NO_CACHE)
 
 
-def _user_page(name: str, current: str) -> HTMLResponse:
-    """Подставить общую пользовательскую навигацию в страницы Portal."""
-    links = (
-        ("/user", "Новый прогон"),
-        ("/user/history", "История"),
-        ("/user/data", "Данные"),
+_DEVELOPER_LINKS = (("/", "Новый прогон"), ("/history", "История"), ("/data", "Данные"))
+_DEVELOPER_TOOLS = (
+    ("/experiments", "Эксперименты"), ("/studies", "Исследования"),
+    ("/expert-studies", "Экспертиза"), ("/calibration", "Калибровка"),
+    ("/docs", "API"),
+)
+_USER_LINKS = (
+    ("/user", "Новый прогон"), ("/user/history", "История"), ("/user/data", "Данные"),
+)
+
+
+def _nav_links(links: tuple[tuple[str, str], ...], current: str) -> str:
+    return "".join(
+        f'<a href="{path}"' + (' class="active" aria-current="page"' if path == current else "")
+        + f'>{label}</a>'
+        for path, label in links
     )
-    nav = []
-    for path, label in links:
-        active = ' class="active" aria-current="page"' if path == current else ""
-        nav.append(f'<a href="{path}"{active}>{label}</a>')
+
+
+def _navigation_page(name: str, nav: str) -> str:
     html = (_WEB_DIR / name).read_text(encoding="utf-8")
-    # В «Данных» сохраняем существующие форму и скрипт, меняем только оформление шапки.
-    before, _, remaining = html.partition("<nav>")
-    _, _, after = remaining.partition("</nav>")
-    markup = before + '<nav aria-label="Основная навигация">' + "".join(nav) + "</nav>" + after
+    return html.replace("<nav></nav>", f'<nav aria-label="Основная навигация">{nav}</nav>', 1)
+
+
+def _developer_page(name: str, current: str, *, data_view: Optional[str] = None) -> HTMLResponse:
+    active = ' class="active"' if any(path == current for path, _ in _DEVELOPER_TOOLS) else ""
+    tools = _nav_links(_DEVELOPER_TOOLS, current)
+    nav = _nav_links(_DEVELOPER_LINKS, current) + (
+        f'<details class="developer-tools"><summary{active}>Инструменты</summary>'
+        f'<div class="developer-tools-links">{tools}</div></details>')
+    html = _navigation_page(name, nav)
+    if data_view:
+        html = html.replace("<main>", f'<main data-data-view="{data_view}">', 1)
+    return HTMLResponse(html, headers=_NO_CACHE)
+
+
+def _user_page(name: str, current: str) -> HTMLResponse:
+    markup = _navigation_page(name, _nav_links(_USER_LINKS, current))
     markup = markup.replace("<body>", '<body class="user-ui">', 1)
     markup = markup.replace("</head>", '<link rel="stylesheet" href="/static/user.css">\n</head>', 1)
     return HTMLResponse(markup, headers=_NO_CACHE)
@@ -2061,50 +2083,48 @@ def user_data_page() -> HTMLResponse:
 
 
 @app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return _page("index.html")
+def index() -> HTMLResponse:
+    return _developer_page("index.html", "/")
 
 
 @app.get("/history", include_in_schema=False)
-def history_page() -> FileResponse:
-    return _page("history.html")
+def history_page() -> HTMLResponse:
+    return _developer_page("history.html", "/history")
 
 
 @app.get("/experiments", include_in_schema=False)
-def experiments_page() -> FileResponse:
-    return _page("experiments.html")
+def experiments_page() -> HTMLResponse:
+    return _developer_page("experiments.html", "/experiments")
 
 
 @app.get("/calibration", include_in_schema=False)
-def calibration_page() -> FileResponse:
-    return _page("calibration.html")
+def calibration_page() -> HTMLResponse:
+    return _developer_page("calibration.html", "/calibration")
 
 
 @app.get("/studies", include_in_schema=False)
-def studies_page() -> FileResponse:
-    return _page("studies.html")
+def studies_page() -> HTMLResponse:
+    return _developer_page("studies.html", "/studies")
 
 
 @app.get("/data", include_in_schema=False)
-def data_page() -> FileResponse:
-    return _page("data-catalog.html")
+def data_page() -> HTMLResponse:
+    return _developer_page("data-catalog.html", "/data")
 
 
 @app.get("/data/documents/{publication_id}", include_in_schema=False)
-def data_document_page(publication_id: int) -> FileResponse:
-    return _page("data-catalog.html")
+def data_document_page(publication_id: int) -> HTMLResponse:
+    return _developer_page("data-catalog.html", "/data")
 
 
 @app.get("/data/tools/{view}", include_in_schema=False)
 def data_tools_page(view: Literal["upload", "statistics", "manage"]) -> HTMLResponse:
-    html = (_WEB_DIR / "data.html").read_text(encoding="utf-8")
-    return HTMLResponse(html.replace("<main>", f'<main data-data-view="{view}">', 1),
-                        headers=_NO_CACHE)
+    return _developer_page("data.html", "/data", data_view=view)
 
 
 @app.get("/expert-studies", include_in_schema=False)
-def expert_studies_page() -> FileResponse:
-    return _page("expert-studies.html")
+def expert_studies_page() -> HTMLResponse:
+    return _developer_page("expert-studies.html", "/expert-studies")
 
 
 @app.get("/expert", include_in_schema=False)

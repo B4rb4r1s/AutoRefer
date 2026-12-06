@@ -338,5 +338,19 @@ function trajectoryTable(traj, file, bestIteration) {
   return wrap;
 }
 
-// Скрипты подключены в конце body — DOM уже разобран, легенду можно монтировать.
+const developerTools = document.querySelector(".developer-tools");
+if (developerTools) {
+  document.addEventListener("click", (event) => {
+    if (developerTools.open && !developerTools.contains(event.target)) developerTools.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && developerTools.open) {
+      developerTools.open = false;
+      if (developerTools.contains(document.activeElement))
+        developerTools.querySelector("summary").focus();
+    }
+  });
+}
+
+// Скрипты подключены в конце body — DOM уже разобран.
 mountClassLegend();
