@@ -40,6 +40,7 @@ async function init() {
   buildPresets();
   wireSourceTabs();
   wireModeFlags();
+  wireClassHelp();
   await Promise.all([loadModels(), loadRegistries(), loadMethods(), loadProfiles()]);
 
   $("load-pubs").addEventListener("click", loadPublications);
@@ -54,6 +55,19 @@ async function init() {
   // Смена языка перестраивает зависимости и гейтинг (EN — без TSM/KWE/профиля).
   $("lang").addEventListener("change", () => {
     if (lastServices) applyGating(lastServices); else syncModeDeps();
+  });
+}
+
+function wireClassHelp() {
+  const help = $("class-legend");
+  document.addEventListener("click", (event) => {
+    if (help.open && !help.contains(event.target)) help.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && help.open) {
+      help.open = false;
+      if (help.contains(document.activeElement)) help.querySelector("summary").focus();
+    }
   });
 }
 

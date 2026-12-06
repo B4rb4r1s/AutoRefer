@@ -1,9 +1,25 @@
 .developer-run { max-width: 62rem; }
 .run-page-heading {
   display: flex; flex-wrap: wrap; justify-content: space-between;
-  align-items: baseline; gap: .5rem 1rem; margin-bottom: 1.2rem;
+  align-items: baseline; gap: .5rem 1rem; margin-bottom: .85rem;
 }
 .run-page-heading h2 { font-size: 1.6rem; margin: 0; }
+.run-overview {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: .65rem 1rem; margin-bottom: 1.2rem;
+}
+.run-class-help { position: relative; margin-inline-start: auto; }
+.run-class-help > summary {
+  list-style: none; cursor: pointer; color: var(--accent);
+  font-size: .9rem; white-space: nowrap;
+}
+.run-class-help > summary::-webkit-details-marker { display: none; }
+.run-class-panel {
+  position: absolute; z-index: 3; inset-inline-end: 0; top: calc(100% + .4rem);
+  width: min(21rem, calc(100vw - 2rem)); padding: .65rem .85rem;
+  border: 1px solid var(--border); border-radius: 8px; background: Canvas;
+  box-shadow: 0 .4rem 1.25rem #0002; font-size: .9rem;
+}
 .developer-run .card > h3 {
   font-size: 1.08rem; margin-bottom: .85rem;
   text-transform: none; letter-spacing: normal; color: CanvasText;
