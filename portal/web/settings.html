@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — настройки</title>
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/developer-sections.css">
+</head>
+<body>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <nav></nav>
+</header>
+<main class="developer-section">
+  <h2>Настройки</h2>
+  <section class="card">
+    <label class="theme-field" for="theme-choice"><span>Тема оформления</span>
+      <select id="theme-choice" aria-describedby="theme-description">
+        <option value="system">Как в системе</option>
+        <option value="light">Светлая</option>
+        <option value="dark">Тёмная</option>
+      </select>
+    </label>
+    <p id="theme-description">Тема применяется сразу и сохраняется в этом браузере.</p>
+    <p id="theme-status" class="muted" role="status"></p>
+  </section>
+</main>
+</body>
+</html>

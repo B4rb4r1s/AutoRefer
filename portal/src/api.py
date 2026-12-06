@@ -25,7 +25,7 @@ import psycopg
 from fastapi import (BackgroundTasks, FastAPI, File, Form, HTTPException, Query,
                      UploadFile)
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .clients import (UpstreamError, build_kgs_client, build_kwe_client,
@@ -2020,13 +2020,14 @@ if _WEB_DIR.exists():
     app.mount("/static", _NoCacheStatic(directory=str(_WEB_DIR)), name="static")
 
 
-def _page(name: str) -> FileResponse:
-    return FileResponse(_WEB_DIR / name, headers=_NO_CACHE)
+def _portal_html(name: str) -> str:
+    html = (_WEB_DIR / name).read_text(encoding="utf-8")
+    return html.replace("<head>", '<head>\n<script src="/static/theme.js"></script>', 1)
 
 
 _DEVELOPER_LINKS = (
     ("/", "Новый прогон"), ("/history", "История"), ("/data", "Данные"),
-    ("/tools", "Инструменты"),
+    ("/tools", "Инструменты"), ("/settings", "Настройки"),
 )
 _DEVELOPER_TOOL_ROUTES = {"/experiments", "/studies", "/expert-studies", "/calibration"}
 _USER_LINKS = (
@@ -2048,7 +2049,7 @@ def _nav_links(links: tuple[tuple[str, str], ...], current: str,
 
 
 def _navigation_page(name: str, nav: str, *, developer: bool = False) -> str:
-    html = (_WEB_DIR / name).read_text(encoding="utf-8")
+    html = _portal_html(name)
     style = ' class="developer-nav"' if developer else ""
     return html.replace("<nav></nav>", f'<nav{style} aria-label="Основная навигация">{nav}</nav>', 1)
 
@@ -2098,6 +2099,11 @@ def tools_page() -> HTMLResponse:
     return _developer_page("tools.html", "/tools")
 
 
+@app.get("/settings", include_in_schema=False)
+def settings_page() -> HTMLResponse:
+    return _developer_page("settings.html", "/settings")
+
+
 @app.get("/experiments", include_in_schema=False)
 def experiments_page() -> HTMLResponse:
     return _developer_page("experiments.html", "/experiments")
@@ -2134,10 +2140,10 @@ def expert_studies_page() -> HTMLResponse:
 
 
 @app.get("/expert", include_in_schema=False)
-def expert_page() -> FileResponse:
+def expert_page() -> HTMLResponse:
     """Рабочее место эксперта — намеренно без навигации по порталу.
 
     Эксперт не должен видеть автоматические оценки: увидев Q или класс, он
     перестал бы быть независимым источником суждения.
     """
-    return _page("expert.html")
+    return HTMLResponse(_portal_html("expert.html"), headers=_NO_CACHE)

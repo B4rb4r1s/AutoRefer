@@ -12,6 +12,9 @@
 .tool-list span {
   display: block; margin-top: .25rem; color: CanvasText; font-size: .9rem;
 }
+.theme-field { max-width: 20rem; }
+#theme-description, #theme-status { font-size: .9rem; margin-bottom: 0; }
+#theme-status:empty { display: none; }
 
 @media (max-width: 42rem) {
   .developer-section { padding: 1rem; }

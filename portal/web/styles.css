@@ -8,6 +8,8 @@
   --c1: #2e9e44; --c-excess: #c98a1e; --c-lack: #3b7bd4; --c-outlier: #b1439c;
   --pill-bg: #8888881a;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 body {
