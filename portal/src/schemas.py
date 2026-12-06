@@ -155,6 +155,9 @@ class UserRunRequest(RunDocument):
 
     target_words: Optional[int] = Field(default=None, ge=50, description="Целевая длина в словах")
     t_max: Optional[int] = Field(default=None, ge=1, description="Максимальный бюджет итераций")
+    aspect: Optional[Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=255,
+    )]] = Field(default=None, description="Предметная область для аспектного реферата")
     prompts: Optional[RunPrompts] = Field(default=None, description="Личные промпты для этого прогона")
 
     def resolve(self, config: RunConfig) -> RunRequest:
@@ -171,6 +174,7 @@ class UserRunRequest(RunDocument):
         return RunRequest(
             text=self.text, title=self.title, publication_id=self.publication_id,
             config=config.model_copy(update=updates),
+            aspects=[self.aspect] if self.aspect is not None else None,
         )
 
 

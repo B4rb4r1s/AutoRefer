@@ -299,8 +299,11 @@ def test_user_run_snapshots_published_configuration():
         assert client.post("/api/user/runs", json={"text": "Статья", "model": "other"}).status_code == 422
         response = client.post("/api/user/runs", json={
             "text": "Статья", "target_words": 110,
+            "aspect": "  Обработка данных  ",
             "prompts": {"user": "Личные требования"},
         })
+        assert client.post("/api/user/runs", json={"text": "Статья", "aspect": " "}).status_code == 422
+        assert client.post("/api/user/runs", json={"text": "Статья", "aspect": "а" * 256}).status_code == 422
     assert response.status_code == 202, response.text
     snapshot = db.create_run.call_args.kwargs["config"]
     assert snapshot["model"] == "developer-model"
@@ -311,6 +314,7 @@ def test_user_run_snapshots_published_configuration():
     assert snapshot["prompts"] == {"system": "Общий системный промпт", "user": "Личные требования"}
     assert db.get_user_config.return_value["config"]["prompts"]["user"] == "Общие требования"
     assert task.call_args.args[1].config.model_dump(mode="json") == snapshot
+    assert task.call_args.args[1].aspects == ["Обработка данных"]
 
 
 def test_user_pages_expose_only_user_navigation():

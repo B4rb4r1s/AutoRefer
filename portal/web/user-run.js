@@ -178,6 +178,8 @@ async function startRun(event) {
   if ($("user-target").value) request.target_words = $("user-target").valueAsNumber;
   if (!$("user-budget").disabled && $("user-budget").value)
     request.t_max = $("user-budget").valueAsNumber;
+  const aspect = $("user-aspect").value.trim();
+  if (aspect) request.aspect = aspect;
   request.prompts = personalPrompts();
   active = true;
   syncStartButton();

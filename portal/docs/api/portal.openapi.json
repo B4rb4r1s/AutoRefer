@@ -6514,6 +6514,20 @@
             "title": "T Max",
             "description": "Максимальный бюджет итераций"
           },
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect",
+            "description": "Предметная область для аспектного реферата"
+          },
           "prompts": {
             "anyOf": [
               {
