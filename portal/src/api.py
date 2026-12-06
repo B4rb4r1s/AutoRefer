@@ -2087,7 +2087,19 @@ def studies_page() -> FileResponse:
 
 @app.get("/data", include_in_schema=False)
 def data_page() -> FileResponse:
-    return _page("data.html")
+    return _page("data-catalog.html")
+
+
+@app.get("/data/documents/{publication_id}", include_in_schema=False)
+def data_document_page(publication_id: int) -> FileResponse:
+    return _page("data-catalog.html")
+
+
+@app.get("/data/tools/{view}", include_in_schema=False)
+def data_tools_page(view: Literal["upload", "statistics", "manage"]) -> HTMLResponse:
+    html = (_WEB_DIR / "data.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("<main>", f'<main data-data-view="{view}">', 1),
+                        headers=_NO_CACHE)
 
 
 @app.get("/expert-studies", include_in_schema=False)

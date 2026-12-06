@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — документы</title>
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/data-catalog.css">
+</head>
+<body>
+<header>
+  <h1>AutoRefer Portal</h1>
+  <nav aria-label="Основная навигация">
+    <a href="/">Новый прогон</a>
+    <a href="/experiments">Эксперименты</a>
+    <a href="/studies">Исследования</a>
+    <a href="/expert-studies">Экспертиза</a>
+    <a href="/calibration">Калибровка</a>
+    <a href="/history">История</a>
+    <a href="/data" class="active" aria-current="page">Данные</a>
+    <a href="/docs">API</a>
+  </nav>
+</header>
+<main class="data-catalog">
+  <section id="catalog" hidden>
+    <div class="catalog-heading">
+      <h2>Документы</h2>
+      <nav class="data-actions" aria-label="Разделы данных">
+        <a class="data-action data-action-primary" href="/data/tools/upload">Загрузить</a>
+        <a class="data-action" href="/data/tools/statistics">Статистика БД</a>
+        <a class="data-action" href="/data/tools/manage">Управление</a>
+      </nav>
+    </div>
+    <form class="card catalog-search" action="/data">
+      <label for="catalog-query">Название или ID документа</label>
+      <div class="catalog-search-row">
+        <input type="text" name="q" id="catalog-query" maxlength="300" placeholder="Например, #125">
+        <button class="primary" type="submit">Найти</button>
+      </div>
+      <details id="catalog-filters">
+        <summary>Фильтры и сортировка</summary>
+        <div class="grid catalog-filter-grid">
+          <label><span>Корпус</span>
+            <select name="source" id="catalog-source"><option value="">Все</option></select>
+          </label>
+          <label><span>Тег</span>
+            <select name="tag" id="catalog-tag"><option value="">Все</option></select>
+          </label>
+          <label><span>Сгенерированные рефераты</span>
+            <select name="has_abstracts" id="catalog-has-abstracts">
+              <option value="">Все документы</option>
+              <option value="true">Есть</option>
+              <option value="false">Нет</option>
+            </select>
+          </label>
+          <label><span>Порядок</span>
+            <select name="sort" id="catalog-sort">
+              <option value="newest">По убыванию ID</option>
+              <option value="title">По названию</option>
+            </select>
+          </label>
+        </div>
+        <p id="catalog-filter-status" class="notice" role="status" hidden></p>
+        <a href="/data">Сбросить поиск и фильтры</a>
+      </details>
+    </form>
+
+    <p id="catalog-status" class="muted" role="status">Загружаем документы…</p>
+    <div class="catalog-table" id="catalog-table" hidden>
+      <table>
+        <thead><tr><th scope="col">Документ</th><th scope="col">Корпус</th>
+          <th scope="col">Тег</th><th scope="col">Рефераты</th></tr></thead>
+        <tbody id="catalog-rows"></tbody>
+      </table>
+    </div>
+    <nav id="catalog-pages" class="data-actions catalog-pages" aria-label="Страницы каталога"></nav>
+  </section>
+
+  <article id="catalog-document" hidden>
+    <a id="catalog-back" href="/data">← К документам</a>
+    <div id="catalog-document-content" aria-live="polite">
+      <p class="muted">Загружаем документ…</p>
+    </div>
+  </article>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/data-catalog.js"></script>
+</body>
+</html>

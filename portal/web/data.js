@@ -10,6 +10,7 @@ const $ = (id) => document.getElementById(id);
 
 const selectedRuns = new Set();
 const selectedPubs = new Set();
+const toolView = document.querySelector("main").dataset.dataView;
 
 const OVERVIEW_TITLES = {
   runs: "Прогоны портала", publications: "Публикации (по source)",
@@ -20,11 +21,21 @@ const OVERVIEW_TITLES = {
 async function init() {
   fetch("/health").then((r) => r.json())
     .then((h) => { $("version").textContent = h.version; }).catch(() => {});
-  onServices(applyIngestGating);
+  if (!toolView || toolView === "upload") {
+    onServices(applyIngestGating);
+    bindIngest();
+  }
   refreshServices();
   setInterval(refreshServices, 10000);
 
+  const active = document.querySelector(`.data-tool-nav a[href="${location.pathname}"]`);
+  if (active) {
+    active.classList.add("data-action-primary");
+    active.setAttribute("aria-current", "page");
+  }
+  if (toolView === "upload") return;
   $("reload-overview").addEventListener("click", loadOverview);
+  if (toolView === "statistics") return loadOverview();
   $("reload-runs").addEventListener("click", loadRuns);
   $("f-kind").addEventListener("change", loadRuns);
   $("f-status").addEventListener("change", loadRuns);
@@ -34,6 +45,11 @@ async function init() {
   $("delete-runs").addEventListener("click", deleteRuns);
   $("reload-pubs").addEventListener("click", loadPublications);
   $("delete-pubs").addEventListener("click", deletePublications);
+  if (toolView === "manage") return loadRuns();
+  await Promise.all([loadOverview(), loadRuns()]);
+}
+
+function bindIngest() {
   $("ing-parse").addEventListener("click", ingestParse);
   $("ing-commit").addEventListener("click", ingestCommit);
   $("ing-select-all").addEventListener("change", ingestToggleAll);
@@ -42,15 +58,15 @@ async function init() {
   $("ing-text-area").addEventListener("input", onTextEdited);
   $("ing-text-close").addEventListener("click", () => { $("ing-text-panel").hidden = true; });
   $("ing-text-reset").addEventListener("click", resetText);
-
-  await Promise.all([loadOverview(), loadRuns()]);
 }
 
 // ── Обзор ─────────────────────────────────────────────────────────────
 async function loadOverview() {
+  if (toolView && toolView !== "statistics") return;
   const box = $("overview");
+  const coverage = $("coverage");
   try {
-    const d = await api("/api/data/overview");
+    const d = await api("/api/data/overview" + (toolView ? "?include_coverage=true" : ""));
     const cards = [];
     // Прогоны — двухуровневые (вид → статус), остальное — плоские счётчики.
     const runLines = Object.entries(d.runs).map(([kind, byStatus]) => {
@@ -72,7 +88,21 @@ async function loadOverview() {
         : [el("div", { class: "muted", text: "нет данных" })]));
     }
     box.replaceChildren(...cards);
+    if (toolView === "statistics") {
+      coverage.hidden = !d.coverage.length;
+      coverage.replaceChildren(el("h2", { text: "Сгенерированные рефераты по корпусам" }),
+        el("div", { class: "card catalog-table" }, el("table", {}, [
+          el("thead", {}, el("tr", {}, ["Корпус", "Документы с рефератами", "Документы без рефератов"]
+            .map((text) => el("th", { scope: "col", text })))),
+          el("tbody", {}, d.coverage.map((row) => el("tr", {}, [
+            el("td", { text: row.source || "—" }),
+            el("td", { text: row.with_abstracts }),
+            el("td", { text: row.without_abstracts }),
+          ]))),
+        ])));
+    }
   } catch (e) {
+    coverage.hidden = true;
     box.replaceChildren(el("p", { class: "notice", text: e.message }));
   }
 }

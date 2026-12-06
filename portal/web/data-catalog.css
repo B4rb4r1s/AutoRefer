@@ -1,0 +1,37 @@
+.data-catalog h2 { font-size: 1.65rem; line-height: 1.25; }
+.data-catalog h3 { font-size: 1rem; text-transform: none; letter-spacing: normal; color: CanvasText; }
+.catalog-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1.25rem; }
+.catalog-heading h2 { margin: 0; }
+.data-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; }
+.data-action { padding: .38rem .75rem; border: 1px solid var(--border); border-radius: 6px; color: CanvasText; text-decoration: none; }
+.data-action:hover { border-color: var(--accent); }
+.data-action-primary { background: var(--accent); border-color: var(--accent); color: white; }
+.catalog-search-row { display: flex; gap: .5rem; margin: .25rem 0 .85rem; }
+.catalog-search summary, .document-abstract summary { cursor: pointer; }
+.catalog-filter-grid { margin: .75rem 0; }
+.catalog-table { overflow-x: auto; }
+.catalog-table th, .catalog-table td { padding: .65rem .6rem; }
+.catalog-table th:last-child, .catalog-table td:last-child { text-align: right; }
+.catalog-table td:first-child { width: 58%; min-width: 12rem; }
+.catalog-table td:first-child a { display: inline-block; overflow-wrap: anywhere; font-weight: 600; }
+.catalog-table td:first-child small { display: block; }
+.catalog-pages { margin-top: 1rem; }
+.document-meta { margin: -.25rem 0 1rem; overflow-wrap: anywhere; }
+.document-title, .document-abstract { overflow-wrap: anywhere; }
+.document-original textarea { display: block; margin-bottom: .65rem; }
+.document-abstract { padding: .75rem 0; border-top: 1px solid var(--border); }
+.document-abstract-meta { display: inline-flex; gap: .5rem; flex-wrap: wrap; align-items: baseline; margin-left: .35rem; }
+.document-run-link { display: inline-block; margin-bottom: .4rem; }
+.document-metrics { overflow-x: auto; margin: .4rem 0; }
+
+.data-tool-nav { display: none; }
+[data-data-view] .data-tool-nav { display: flex; margin-top: .8rem; }
+[data-data-view] > [data-tool-section] { display: none; }
+[data-data-view="upload"] > [data-tool-section="upload"],
+[data-data-view="statistics"] > [data-tool-section="statistics"],
+[data-data-view="manage"] > [data-tool-section="manage"] { display: block; }
+
+@media (max-width: 42rem) {
+  .data-catalog { padding: 1rem; }
+  body:has(.data-catalog, [data-data-view]) header nav { flex-wrap: wrap; gap: .25rem .75rem; }
+}

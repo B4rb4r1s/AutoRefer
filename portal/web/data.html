@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AutoRefer Portal — данные</title>
 <link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/data-catalog.css">
 </head>
 <body>
 <header>
@@ -23,12 +24,22 @@
 </header>
 <main>
   <div class="services" id="services"></div>
+  <nav class="data-actions data-tool-nav" aria-label="Разделы данных">
+    <a class="data-action" href="/data">← К документам</a>
+    <a class="data-action" href="/data/tools/upload">Загрузить</a>
+    <a class="data-action" href="/data/tools/statistics">Статистика БД</a>
+    <a class="data-action" href="/data/tools/manage">Управление</a>
+  </nav>
 
   <!-- ── Обзор БД ───────────────────────────────────────────────────── -->
+  <section data-tool-section="statistics">
   <h2>Обзор базы данных <button id="reload-overview" style="font-size:.85rem">Обновить</button></h2>
   <div id="overview" class="grid"></div>
+  <div id="coverage" hidden></div>
+  </section>
 
   <!-- ── Загрузка документов в корпус ───────────────────────────────── -->
+  <section data-tool-section="upload">
   <h2>Загрузить документы</h2>
   <div class="card" id="ingest-card">
     <p class="muted">PDF (файлы или набор) → извлечение текстового слоя с
@@ -103,7 +114,10 @@
     </div>
   </div>
 
+  </section>
+
   <!-- ── Прогоны: выделение, экспорт, удаление ──────────────────────── -->
+  <section data-tool-section="manage">
   <h2>Прогоны портала</h2>
   <div class="card">
     <div class="filters">
@@ -184,6 +198,7 @@
     </div>
     <div id="pub-detail"></div>
   </div>
+  </section>
 </main>
 
 <script src="/static/common.js"></script>
