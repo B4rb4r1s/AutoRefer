@@ -6501,6 +6501,20 @@
             "title": "Target Words",
             "description": "Целевая длина в словах"
           },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.9,
+                "minimum": 0.1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature",
+            "description": "Начальная температура генерации"
+          },
           "t_max": {
             "anyOf": [
               {

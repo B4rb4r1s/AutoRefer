@@ -46,7 +46,52 @@
 .user-fields[hidden], .user-parameters [hidden] { display: none; }
 .user-parameters { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
 .user-main input, .user-main textarea, .user-main select { font-size: 1rem; }
-.user-main input:not([type=radio]), .user-main textarea, .user-main select { padding: .55rem .65rem; }
+.user-main input:not([type=radio], [type=range]), .user-main textarea, .user-main select { padding: .55rem .65rem; }
+.user-temperature {
+  --temperature-caution: light-dark(#a22630, #ff8189);
+  --temperature-normal: light-dark(#6284b7, #86a7d5);
+  --temperature-track: linear-gradient(to right, var(--temperature-normal) 75%, var(--temperature-caution) 75%);
+  min-width: 0;
+}
+.user-temperature-heading { display: flex; justify-content: space-between; gap: .35rem; }
+.user-temperature-heading label { color: var(--mut); }
+.user-temperature output { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.user-temperature output.caution, .user-temperature small { color: var(--temperature-caution); }
+.user-temperature small { font-size: .73rem; }
+.user-temperature input {
+  appearance: none;
+  width: 100%;
+  height: 1.35rem;
+  margin: 0;
+  background: transparent;
+  vertical-align: middle;
+}
+.user-temperature input::-webkit-slider-runnable-track {
+  background: var(--temperature-track);
+  border-radius: .25rem;
+  height: .45rem;
+}
+.user-temperature input::-moz-range-track {
+  background: var(--temperature-track);
+  border-radius: .25rem;
+  height: .45rem;
+}
+.user-temperature input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: -.275rem;
+  border: 2px solid Canvas;
+  border-radius: 50%;
+  background: CanvasText;
+}
+.user-temperature input::-moz-range-thumb {
+  width: .75rem;
+  height: .75rem;
+  border: 2px solid Canvas;
+  border-radius: 50%;
+  background: CanvasText;
+}
 .user-prompts { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .9rem; }
 .user-prompts summary { cursor: pointer; }
 .user-prompts .row, .user-actions { margin-top: .85rem; }

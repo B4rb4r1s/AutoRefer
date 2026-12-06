@@ -297,8 +297,14 @@ def test_user_run_snapshots_published_configuration():
         assert published.status_code == 200
         db.get_user_config.return_value = published.json()
         assert client.post("/api/user/runs", json={"text": "Статья", "model": "other"}).status_code == 422
+        assert client.post("/api/user/runs", json={"text": "Статья"}).status_code == 202
+        assert db.create_run.call_args.kwargs["config"]["theta0"]["temperature"] == 0.4
+        for temperature in (0.09, 0.91):
+            payload = {"text": "Статья", "temperature": temperature}
+            assert client.post("/api/user/runs", json=payload).status_code == 422
         response = client.post("/api/user/runs", json={
             "text": "Статья", "target_words": 110,
+            "temperature": 0.75,
             "aspect": "  Обработка данных  ",
             "prompts": {"user": "Личные требования"},
         })
@@ -309,10 +315,11 @@ def test_user_run_snapshots_published_configuration():
     assert snapshot["model"] == "developer-model"
     assert snapshot["profile_id"] == _CONFIG["profile_id"]
     assert snapshot["revise"] is True and snapshot["t_max"] == 5
-    assert snapshot["theta0"]["temperature"] == 0.4
+    assert snapshot["theta0"]["temperature"] == 0.75
     assert snapshot["theta0"]["target_words"] == 110
     assert snapshot["prompts"] == {"system": "Общий системный промпт", "user": "Личные требования"}
     assert db.get_user_config.return_value["config"]["prompts"]["user"] == "Общие требования"
+    assert db.get_user_config.return_value["config"]["theta0"]["temperature"] == 0.4
     assert task.call_args.args[1].config.model_dump(mode="json") == snapshot
     assert task.call_args.args[1].aspects == ["Обработка данных"]
 

@@ -45,6 +45,15 @@
           <input id="user-budget" type="number" min="1" step="1" value="5" disabled></label>
         <label><span>Аспект <small>(необязательно)</small></span>
           <input id="user-aspect" type="text" maxlength="255" placeholder="Например, обработка данных"></label>
+        <div class="user-temperature">
+          <div class="user-temperature-heading">
+            <label for="user-temperature">Начальная температура</label>
+            <output id="user-temperature-value" for="user-temperature">0,3</output>
+          </div>
+          <input id="user-temperature" type="range" min="0.1" max="0.9" step="0.01"
+                 value="0.3" aria-describedby="user-temperature-note" disabled>
+          <small id="user-temperature-note">0,7–0,9 — повышенная вариативность</small>
+        </div>
       </div>
     </fieldset>
     <div class="row user-actions">

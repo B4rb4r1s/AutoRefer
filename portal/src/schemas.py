@@ -154,6 +154,8 @@ class UserRunRequest(RunDocument):
     model_config = ConfigDict(extra="forbid")
 
     target_words: Optional[int] = Field(default=None, ge=50, description="Целевая длина в словах")
+    temperature: Optional[float] = Field(
+        default=None, ge=0.1, le=0.9, description="Начальная температура генерации")
     t_max: Optional[int] = Field(default=None, ge=1, description="Максимальный бюджет итераций")
     aspect: Optional[Annotated[str, StringConstraints(
         strip_whitespace=True, min_length=1, max_length=255,
@@ -163,9 +165,15 @@ class UserRunRequest(RunDocument):
     def resolve(self, config: RunConfig) -> RunRequest:
         """Собрать снимок настроек, сохранив параметры разработчика."""
         updates: dict[str, Any] = {}
-        if self.target_words is not None:
+        theta_updates = {
+            name: value for name, value in (
+                ("target_words", self.target_words),
+                ("temperature", self.temperature),
+            ) if value is not None
+        }
+        if theta_updates:
             theta = config.theta0 or Theta0()
-            updates["theta0"] = theta.model_copy(update={"target_words": self.target_words})
+            updates["theta0"] = theta.model_copy(update=theta_updates)
         if config.lang == "ru" and config.use_feedback:
             updates["t_max"] = self.t_max or config.t_max or 5
         if self.prompts is not None:

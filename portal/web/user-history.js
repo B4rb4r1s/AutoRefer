@@ -26,13 +26,15 @@ function showHistoryResult(container, run) {
   renderDocumentResult(container, run, renderUserResult);
   const config = run.config || {};
   const length = config.theta0?.target_words;
+  const temperature = config.theta0?.temperature;
   const budget = config.lang === "ru" && config.use_feedback ? config.t_max : null;
   const prompts = config.prompts || {};
-  if (!length && !budget && !prompts.system && !prompts.user) return;
+  if (!length && temperature == null && !budget && !prompts.system && !prompts.user) return;
 
   container.append(el("details", { class: "user-result-details" }, [
     el("summary", { text: "Параметры прогона" }),
     length ? el("p", { text: `Целевая длина — ${length} слов` }) : null,
+    temperature != null ? el("p", { text: `Начальная температура — ${Number(temperature).toLocaleString("ru-RU")}` }) : null,
     budget ? el("p", { text: `Бюджет итераций — ${budget}` }) : null,
     prompts.system ? el("p", { text: "Системный промпт" }) : null,
     prompts.system ? el("pre", { text: prompts.system }) : null,

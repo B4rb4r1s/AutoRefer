@@ -9,6 +9,7 @@ let loadingCorpus = false;
 let corpusLoaded = false;
 let active = false;
 let runId = null;
+let temperatureEdited = false;
 
 function readSavedPrompts() {
   try {
@@ -60,6 +61,16 @@ function syncStartButton() {
   $("user-start").disabled = active || !config || missingPublication;
 }
 
+function showTemperature(value) {
+  const temperature = $("user-temperature");
+  const output = $("user-temperature-value");
+  const label = value.toLocaleString("ru-RU");
+  const caution = value >= 0.7;
+  output.value = label;
+  output.classList.toggle("caution", caution);
+  temperature.setAttribute("aria-valuetext", label + (caution ? ", повышенная вариативность" : ""));
+}
+
 async function loadUserConfig() {
   const retry = $("user-reload-config");
   retry.hidden = true;
@@ -76,6 +87,11 @@ async function loadUserConfig() {
     $("user-budget").disabled = !iterative;
     $("user-budget").value = config.t_max ?? 5;
     $("user-target").value = config.theta0?.target_words ?? "";
+    const temperature = config.theta0?.temperature ?? 0.3;
+    $("user-temperature").value = temperature;
+    $("user-temperature").disabled = false;
+    temperatureEdited = false;
+    showTemperature(temperature);
     $("user-save-prompts").disabled = false;
     $("user-reset-prompts").disabled = false;
     showPrompts(readSavedPrompts());
@@ -180,6 +196,7 @@ async function startRun(event) {
     request.t_max = $("user-budget").valueAsNumber;
   const aspect = $("user-aspect").value.trim();
   if (aspect) request.aspect = aspect;
+  if (temperatureEdited) request.temperature = $("user-temperature").valueAsNumber;
   request.prompts = personalPrompts();
   active = true;
   syncStartButton();
@@ -214,6 +231,10 @@ $("user-run-form").addEventListener("submit", startRun);
 for (const source of $("user-run-form").querySelectorAll('input[name="source"]'))
   source.addEventListener("change", switchSource);
 $("user-publication").addEventListener("change", syncStartButton);
+$("user-temperature").addEventListener("input", (event) => {
+  temperatureEdited = true;
+  showTemperature(event.target.valueAsNumber);
+});
 $("user-corpus-back").addEventListener("click", () => loadCorpus(corpusOffset - CORPUS_LIMIT));
 $("user-corpus-next").addEventListener("click", () => loadCorpus(corpusOffset + CORPUS_LIMIT));
 $("user-save-prompts").addEventListener("click", savePrompts);
