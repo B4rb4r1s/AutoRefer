@@ -9,6 +9,13 @@ const PRESETS = {
   E1: [false, false, false], E2: [true, false, false], E3: [false, true, false],
   E4: [true, true, false], E5: [true, true, true],
 };
+const PRESET_LABELS = {
+  E1: "один проход",
+  E2: "один проход с ключевыми словами",
+  E3: "итерации",
+  E4: "итерации с ключевыми словами",
+  E5: "итерации с ключевыми словами и ревизией",
+};
 const STEP_LABELS = {
   prepare: "подготовка",
   extract: "извлечение терминов",
@@ -69,6 +76,7 @@ function applyGating(svc) {
     .map((n) => ({ kgs: "KGS", tsm: "TSM", db: "БД" }[n]));
   $("gate-msg").textContent = canGenerate ? ""
     : "Генерация недоступна: нет " + missing.join(", ") + ".";
+  $("gate-msg").hidden = canGenerate;
   if (!runActive) $("run").disabled = !canGenerate;
   $("run-experiment").disabled = !canGenerate;
 
@@ -201,9 +209,14 @@ function renderMethodParams() {
 // ── Источник документа: вкладки ───────────────────────────────────────
 function wireSourceTabs() {
   const showText = (isText) => {
-    $("src-text").hidden = !isText; $("src-corpus").hidden = isText;
+    $("src-text").hidden = !isText;
+    $("src-corpus").hidden = isText;
+    $("run-experiment").hidden = isText;
+    $("exp-hint").hidden = isText;
     $("tab-text").classList.toggle("on", isText);
     $("tab-corpus").classList.toggle("on", !isText);
+    $("tab-text").setAttribute("aria-pressed", String(isText));
+    $("tab-corpus").setAttribute("aria-pressed", String(!isText));
   };
   $("tab-text").addEventListener("click", () => showText(true));
   $("tab-corpus").addEventListener("click", () => showText(false));
@@ -214,6 +227,10 @@ async function loadPublications() {
   params.set("source", $("f-source").value);
   if ($("f-tag").value) params.set("tag", $("f-tag").value);
   params.set("limit", $("f-limit").value || "50");
+  const button = $("load-pubs");
+  const status = $("corpus-msg");
+  button.disabled = true;
+  status.hidden = true;
   try {
     const d = await api("/api/publications?" + params);
     const sel = $("publication");
@@ -223,29 +240,42 @@ async function loadPublications() {
       sel.append(el("option", { value: p.id,
         text: `#${p.id} · ${p.title.slice(0, 70)} · ${p.chars || 0} симв.` }));
     }
-  } catch (e) { $("run-msg").textContent = "Не удалось загрузить публикации: " + e.message; }
+  } catch (e) {
+    status.hidden = false;
+    status.textContent = "Не удалось загрузить публикации: " + e.message;
+  } finally { button.disabled = false; }
 }
 
 // ── Режим: флаги и пресеты ────────────────────────────────────────────
 function buildPresets() {
   const box = $("presets");
   for (const name of Object.keys(PRESETS)) {
+    const label = `${name} — ${PRESET_LABELS[name]}`;
     box.append(el("button", { type: "button", class: "chip", text: name,
+      title: label, "aria-label": label, "aria-pressed": "false",
       onclick: () => applyPreset(name) }));
+  }
+}
+
+function markPreset(name) {
+  for (const button of $("presets").children) {
+    const active = button.textContent === name;
+    button.classList.toggle("on", active);
+    button.setAttribute("aria-pressed", String(active));
   }
 }
 
 function applyPreset(name) {
   const [kw, fb, rev] = PRESETS[name];
   $("use_keywords").checked = kw; $("use_feedback").checked = fb; $("revise").checked = rev;
-  [...$("presets").children].forEach((b) => b.classList.toggle("on", b.textContent === name));
+  markPreset(name);
   syncModeDeps();
 }
 
 function wireModeFlags() {
   for (const id of ["use_keywords", "use_feedback", "revise"]) {
     $(id).addEventListener("change", () => {
-      [...$("presets").children].forEach((b) => b.classList.remove("on"));
+      markPreset(null);
       syncModeDeps();
     });
   }
@@ -273,17 +303,25 @@ function syncModeDeps() {
   const withKw = $("use_keywords").checked;
   $("revise").disabled = !iterative || en;
   if (!iterative) $("revise").checked = false;
-  $("tmax-wrap").style.opacity = (iterative && !en) ? "1" : ".5";
+  $("tmax-wrap").hidden = !iterative || en;
   $("t_max").disabled = !iterative || en;
-  $("terms-card").style.opacity = withKw ? "1" : ".5";
+  $("terms-card").hidden = !withKw;
   for (const el2 of $("terms-card").querySelectorAll("input,select")) el2.disabled = !withKw;
 
   // Профиль TSM не нужен в EN (диагноза нет).
   $("profile_id").disabled = en;
-  const pw = $("profile-wrap");
-  if (pw) pw.style.opacity = en ? ".5" : "1";
+  $("profile-wrap").hidden = en;
   const en_note = $("lang-note");
   if (en_note) en_note.hidden = !en;
+
+  for (const button of $("presets").children) {
+    const [keywords, feedback, revise] = PRESETS[button.textContent];
+    button.disabled = (keywords && kweDown) || ((keywords || feedback) && en);
+    if (button.classList.contains("on")
+        && (keywords !== withKw || feedback !== iterative || revise !== $("revise").checked)) {
+      markPreset(null);
+    }
+  }
 }
 
 // ── Сбор конфигурации и запуск ────────────────────────────────────────
@@ -393,8 +431,7 @@ async function loadUserConfig() {
       restoreField(id, config[id]);
     for (const id of ["use_keywords", "use_feedback", "revise", "clean"])
       $(id).checked = config[id];
-    for (const button of $("presets").children)
-      button.classList.toggle("on", button.textContent === config.preset);
+    markPreset(config.preset);
     for (const id of ["instruction", "fmt", "k", "temperature", "target_words",
       "instruction_text", "format_template"])
       restoreField(id, config.theta0?.[id]);

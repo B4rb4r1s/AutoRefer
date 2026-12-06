@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AutoRefer Portal — новый прогон</title>
 <link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/run.css">
 </head>
 <body>
 <header>
@@ -12,18 +13,18 @@
   <span class="ver" id="version"></span>
   <nav></nav>
 </header>
-<main>
-  <div class="services" id="services"></div>
-
-  <p class="muted">Сквозной сценарий: текст → KWE (термины) → KGS (реферат;
-  внутри зовёт TSM за диагнозом) → сохранение в БД.</p>
+<main class="developer-run">
+  <div class="run-page-heading">
+    <h2>Новый прогон</h2>
+    <a href="/user">Пользовательский интерфейс</a>
+  </div>
 
   <!-- ── Источник документа ─────────────────────────────────────────── -->
   <div class="card">
-    <h2>Документ</h2>
-    <div class="tabs">
-      <button type="button" class="chip on" id="tab-text">Новый текст</button>
-      <button type="button" class="chip" id="tab-corpus">Из корпуса</button>
+    <h3>Документ</h3>
+    <div class="tabs" role="group" aria-label="Источник документа">
+      <button type="button" class="chip on" id="tab-text" aria-pressed="true" aria-controls="src-text">Новый текст</button>
+      <button type="button" class="chip" id="tab-corpus" aria-pressed="false" aria-controls="src-corpus">Из корпуса</button>
     </div>
 
     <div id="src-text">
@@ -31,47 +32,51 @@
         <input type="text" id="title" placeholder="берётся из первой строки, если пусто"></label>
       <label style="margin-top:.6rem"><span>Текст статьи</span>
         <textarea id="text" rows="7" placeholder="Вставьте текст научной публикации…"></textarea></label>
-      <label style="margin-top:.6rem"><span>Аспекты (предметные области)<span class="hint" tabindex="0"
-        data-tip="Необязательно. Введите предметные области через запятую для генерации отдельных рефератов под каждую область из одной статьи. Например: сварка, поршневые двигатели, металлообработка">?</span></span>
-        <input type="text" id="aspects" placeholder="например: сварка, поршневые двигатели"></label>
       <label class="row" style="margin-top:.5rem">
         <input type="checkbox" id="clean"> <span>очистить текст перед обработкой</span></label>
     </div>
 
     <div id="src-corpus" hidden>
       <div class="filters">
-        <label><span>source</span><input type="text" id="f-source" value="480" size="6"></label>
-        <label><span>tag</span><input type="text" id="f-tag" placeholder="любой"></label>
-        <label><span>лимит</span><input type="number" id="f-limit" value="50" min="1" max="1000"></label>
-        <button type="button" id="load-pubs">Загрузить</button>
+        <label><span>Корпус</span><input type="text" id="f-source" value="480" size="6"></label>
+        <label><span>Тег</span><input type="text" id="f-tag" placeholder="любой"></label>
+        <label><span>Лимит</span><input type="number" id="f-limit" value="50" min="1" max="1000"></label>
+        <button type="button" id="load-pubs">Показать публикации</button>
       </div>
       <label><span>Публикация (для одиночного прогона)</span>
         <select id="publication"><option value="">— загрузите список —</option></select></label>
-      <div class="row" style="margin-top:.7rem">
-        <button type="button" id="run-experiment">Запустить эксперимент над выборкой</button>
-        <span class="muted" id="exp-hint">та же конфигурация ниже — над всей выборкой по фильтрам</span>
-      </div>
+      <p class="notice" id="corpus-msg" role="status" hidden></p>
     </div>
+    <label class="run-field"><span>Аспекты одиночного прогона (необязательно)<span class="hint" tabindex="0"
+      data-tip="Введите предметные области через запятую. Для каждого аспекта будет создан отдельный реферат.">?</span></span>
+      <input type="text" id="aspects" placeholder="Например, сварка, металлообработка"></label>
   </div>
 
-  <!-- ── Режим генерации ────────────────────────────────────────────── -->
   <div class="card">
-    <h2>Режим генерации</h2>
-    <div class="row" style="margin-bottom:.7rem">
-      <label style="display:flex; gap:.5rem; align-items:center; margin:0">
-        <span style="margin:0">Язык реферата</span>
-        <select id="lang" style="width:auto">
+    <h3>Модель и режим генерации</h3>
+    <div class="grid">
+      <label><span>Модель генерации</span><select id="model"></select></label>
+      <label><span>Бэкенд</span><select id="backend">
+        <option value="">по умолчанию сервиса</option>
+        <option value="transformers">transformers</option>
+        <option value="ollama">ollama</option>
+        <option value="openrouter">openrouter (облако)</option>
+        <option value="dummy">dummy</option></select></label>
+      <label><span>Язык реферата</span>
+        <select id="lang">
           <option value="ru">русский</option>
           <option value="en">english</option>
         </select></label>
-      <span class="notice" id="lang-note" hidden>EN — однопроходно, без
-        ключевых слов и без диагноза TSM (метрика — русская).</span>
+      <label id="profile-wrap"><span>Профиль диагностики TSM<span class="hint" tabindex="0"
+        data-tip="Задаёт нормировку и пороги для класса диагноза и оценки Q. Профили создаются в разделе «Калибровка».">?</span></span>
+        <select id="profile_id"></select></label>
     </div>
-    <div class="row" style="margin-bottom:.7rem">
-      <span class="muted">Пресеты:</span>
+    <p class="notice" id="lang-note" hidden>Для английского реферата используется один проход, без ключевых слов и оценки TSM.</p>
+    <div class="row run-field">
+      <span class="muted">Пресеты генерации</span>
       <div class="presets" id="presets"></div>
     </div>
-    <div class="flags">
+    <div class="flags run-field">
       <label><input type="checkbox" id="use_keywords" checked><span>ключевые слова<span
         class="hint" tabindex="0" data-tip="Подавать ли модели извлечённые ключевые термины (K). Включено — термины добавляются в промпт (режимы E2/E4/E5); выключено — реферат строится только по тексту (E1/E3).">?</span></span></label>
       <label><input type="checkbox" id="use_feedback" checked><span>итерационная генерация<span
@@ -80,21 +85,19 @@
         class="hint" tabindex="0" data-tip="Только для итерационного режима (E5): на шаге коррекции модель видит свой предыдущий реферат и правит его, а не пишет с нуля.">?</span></span></label>
     </div>
     <p class="notice" id="kwe-gate" hidden></p>
+    <div class="grid run-field">
+      <label><span>Целевая длина, слов<span class="hint" tabindex="0"
+        data-tip="Желаемая длина реферата. Пустое поле оставляет значение по умолчанию.">?</span></span>
+        <input type="number" id="target_words" min="1" placeholder="~150"></label>
+      <label id="tmax-wrap"><span>Макс. число итераций<span class="hint" tabindex="0"
+        data-tip="Бюджет коррекции в итерационном режиме. Цикл может остановиться раньше при достижении класса c1.">?</span></span>
+        <input type="number" id="t_max" min="1" placeholder="из конфига KGS"></label>
+    </div>
   </div>
 
-  <!-- ── Модель и θ0 ────────────────────────────────────────────────── -->
-  <div class="card">
-    <h2>Модель и начальные параметры θ₀</h2>
+  <details class="card run-options">
+    <summary>Расширенные настройки модели</summary>
     <div class="grid">
-      <label><span>Модель генерации<span class="hint" tabindex="0"
-        data-tip="Какая языковая модель пишет реферат. Список зависит от выбранного бэкенда.">?</span></span><select id="model"></select></label>
-      <label><span>Бэкенд<span class="hint" tabindex="0"
-        data-tip="Где выполняется генерация: ollama/transformers — локальные модели на сервере; openrouter — облачный API; dummy — заглушка для проверки без модели. Бэкенд и квантование влияют на числа Q (фиксируются в провенансе).">?</span></span><select id="backend">
-        <option value="">(по умолчанию сервиса)</option>
-        <option value="transformers">transformers</option>
-        <option value="ollama">ollama</option>
-        <option value="openrouter">openrouter (облако)</option>
-        <option value="dummy">dummy</option></select></label>
       <label><span>Размышление (reasoning)<span class="hint" tabindex="0"
         data-tip="Для «думающих» моделей (qwen3, gpt-oss, deepseek-r1): выкл — модель отвечает сразу (рекомендуется для реферирования); вкл — сначала рассуждает, потом отвечает (дольше). «По умолчанию» — как настроено в KGS.">?</span></span><select id="think">
         <option value="">по умолчанию</option>
@@ -117,31 +120,25 @@
       <label><span>τ — температура<span class="hint" tabindex="0"
         data-tip="Разнообразие генерации: ниже (0.1–0.3) — точнее и стабильнее, выше (до 0.9) — свободнее. Для реферирования обычно 0.3.">?</span></span>
         <input type="number" id="temperature" step="0.1" min="0" placeholder="0.3"></label>
-      <label><span>s — целевая длина (слов)<span class="hint" tabindex="0"
-        data-tip="Желаемая длина реферата в словах. Управляет лимитом токенов генерации. Пусто — дефолт инструкции (≈150).">?</span></span>
-        <input type="number" id="target_words" min="1" placeholder="~150"></label>
-      <label id="tmax-wrap"><span>T_max — бюджет итераций<span class="hint" tabindex="0"
-        data-tip="Максимум итераций цикла коррекции (только итерационный режим). Цикл может остановиться раньше при достижении целевого класса c1.">?</span></span>
-        <input type="number" id="t_max" min="1" placeholder="из конфига KGS"></label>
     </div>
     <div class="row" style="margin-top:.6rem; gap:.5rem; flex-wrap:wrap; align-items:center">
-      <button type="button" id="reload-models" title="Обновить список моделей выбранного бэкенда">🔄 Обновить</button>
+      <button type="button" id="reload-models">Обновить список моделей</button>
       <input type="text" id="load-model-name" style="max-width:20rem"
         placeholder="имя модели для загрузки (ollama-тег или HF-repo)">
       <button type="button" id="load-model-btn">Загрузить</button>
       <span id="model-msg" class="muted"></span>
     </div>
-    <details style="margin-top:.7rem"><summary class="muted">Свои тексты ι/f (override)</summary>
+    <details class="run-field"><summary>Переопределить инструкцию и формат терминов</summary>
       <label style="margin-top:.5rem"><span>Свой текст инструкции</span>
         <textarea id="instruction_text" rows="2" placeholder="перекрывает выбранную ι в первой итерации"></textarea></label>
       <label style="margin-top:.5rem"><span>Свой шаблон формата (с {keywords})</span>
         <textarea id="format_template" rows="2" placeholder="перекрывает выбранный f"></textarea></label>
     </details>
-  </div>
+  </details>
 
   <!-- ── Источник терминов ──────────────────────────────────────────── -->
-  <div class="card" id="terms-card">
-    <h2>Источник ключевых терминов (KWE)</h2>
+  <details class="card run-options" id="terms-card">
+    <summary>Извлечение ключевых терминов (KWE)</summary>
     <div class="grid">
       <label><span>Метод извлечения<span class="hint" tabindex="0"
         data-tip="Алгоритм извлечения ключевых терминов из текста. dep_tree — основной метод (обход дерева зависимостей); остальные — базовые для сравнения (TextRank, YAKE, RAKE, TF-IDF и др.).">?</span></span><select id="method"></select></label>
@@ -150,9 +147,9 @@
     </div>
     <div id="method-params" class="grid" style="margin-top:.7rem"></div>
     <p class="muted" id="method-note"></p>
-  </div>
+  </details>
 
-  <details class="card">
+  <details class="card run-options">
     <summary>Промпты генерации</summary>
     <p class="muted">Применяются на всех итерациях. В требованиях можно использовать
       <code>{target_words}</code>. Пустые поля сохраняют штатные промпты.</p>
@@ -162,25 +159,25 @@
       <textarea id="prompt-user" rows="4" maxlength="16000"></textarea></label>
   </details>
 
-  <!-- ── Профиль и запуск ───────────────────────────────────────────── -->
+  <details class="card run-options">
+    <summary>Конфигурация для пользователя</summary>
+    <div class="row">
+      <button type="button" id="publish-config">Сохранить текущую</button>
+      <button type="button" id="load-config">Загрузить сохранённую</button>
+    </div>
+    <p id="config-msg" class="muted run-message" role="status"></p>
+  </details>
+
   <div class="card">
-    <h2>Диагностика и запуск</h2>
-    <div class="grid">
-      <label id="profile-wrap"><span>Калибровочный профиль TSM<span class="hint" tabindex="0"
-        data-tip="Профиль калибровки задаёт нормировку (μ, σ) и пороги, по которым TSM ставит диагноз (класс c1…c7, метрика Q). Строится на вкладке «Калибровка» по парам «оригинал — авторский реферат». В EN-режиме не используется (диагноза нет).">?</span></span><select id="profile_id"></select></label>
-    </div>
-    <p class="notice" id="gate-msg"></p>
-    <div class="row" style="margin-top:1rem">
+    <h3>Запуск</h3>
+    <p class="notice" id="gate-msg" role="status" hidden></p>
+    <div class="row">
       <button class="primary" id="run">Запустить прогон</button>
+      <button type="button" id="run-experiment" aria-describedby="exp-hint" hidden>Запустить эксперимент</button>
       <button class="danger" id="cancel" hidden>Отменить</button>
-      <span id="run-msg" class="notice"></span>
     </div>
-    <div class="row" style="margin-top:1rem">
-      <button type="button" id="publish-config">Сохранить конфигурацию для пользователя</button>
-      <button type="button" id="load-config">Загрузить сохранённую конфигурацию</button>
-      <a href="/user">Открыть пользовательский интерфейс</a>
-      <span id="config-msg" class="muted" role="status"></span>
-    </div>
+    <p class="muted run-field" id="exp-hint" hidden>Эксперимент обработает выборку по фильтрам корпуса.</p>
+    <p id="run-msg" class="notice run-message" role="status"></p>
   </div>
 
   <!-- ── Прогресс / результат ───────────────────────────────────────── -->
@@ -190,7 +187,10 @@
     <div id="result"></div>
   </div>
 
-  <!-- ── Легенда классов диагноза (цвета — как в TSM) ──────────────────── -->
+  <details class="card run-options">
+    <summary>Состояние сервисов</summary>
+    <div class="services" id="services"></div>
+  </details>
   <details class="card" id="class-legend">
     <summary class="muted">Классы диагноза c1…c7 — что означают</summary>
     <div id="class-legend-body" style="margin-top:.6rem"></div>

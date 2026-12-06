@@ -1,0 +1,27 @@
+.developer-run { max-width: 62rem; }
+.run-page-heading {
+  display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: baseline; gap: .5rem 1rem; margin-bottom: 1.2rem;
+}
+.run-page-heading h2 { font-size: 1.6rem; margin: 0; }
+.developer-run .card > h3 {
+  font-size: 1.08rem; margin-bottom: .85rem;
+  text-transform: none; letter-spacing: normal; color: CanvasText;
+}
+.run-field { margin: .75rem 0 0; }
+.run-options > summary { cursor: pointer; font-weight: 600; }
+.run-options[open] > summary { margin-bottom: .75rem; }
+.developer-run [role=status] { overflow-wrap: anywhere; }
+.run-message { margin: .6rem 0 0; }
+.run-message:empty { display: none; }
+.developer-run .presets { flex-wrap: wrap; }
+.developer-run .flags { gap: .5rem 1rem; }
+.developer-run .grid > label { min-width: 0; }
+
+@media (max-width: 42rem) {
+  .developer-run { padding: 1rem; }
+  .developer-run .card { padding: .85rem; }
+  .developer-run label { position: relative; }
+  .developer-run .hint { position: static; }
+  .developer-run .hint::after { left: 0; bottom: 100%; width: min(20rem, 100%); transform: none; }
+}
