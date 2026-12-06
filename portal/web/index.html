@@ -166,11 +166,13 @@
       <textarea id="prompt-user" rows="4" maxlength="16000"></textarea></label>
   </details>
 
-  <details class="card run-options">
+  <details class="card run-options" id="user-config">
     <summary>Конфигурация для пользователя</summary>
+    <p id="config-preview-status" class="muted" role="status">Загружаем сохранённые параметры…</p>
+    <dl id="config-preview" class="grid config-preview" hidden></dl>
     <div class="row">
-      <button type="button" id="publish-config">Сохранить текущую</button>
-      <button type="button" id="load-config">Загрузить сохранённую</button>
+      <button type="button" id="publish-config" disabled>Сохранить текущую</button>
+      <button type="button" id="load-config" disabled>Загрузить сохранённую</button>
     </div>
     <p id="config-msg" class="muted run-message" role="status"></p>
   </details>

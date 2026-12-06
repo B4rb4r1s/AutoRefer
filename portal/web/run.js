@@ -28,6 +28,7 @@ let methodsCache = {};
 let runActive = false;      // идёт прогон — не переопределять кнопку гейтингом
 let kweDown = false;        // KWE недоступен — режим «с КС» заблокирован (§7)
 let lastServices = null;
+let configActionPending = false;
 
 // ── Инициализация ─────────────────────────────────────────────────────
 async function init() {
@@ -52,6 +53,12 @@ async function init() {
   $("load-model-btn").addEventListener("click", loadNewModel);
   $("publish-config").addEventListener("click", publishUserConfig);
   $("load-config").addEventListener("click", loadUserConfig);
+  const configPanel = $("user-config");
+  $("publish-config").disabled = false;
+  configPanel.addEventListener("toggle", () => {
+    if (configPanel.open) refreshUserConfigPreview();
+  });
+  if (configPanel.open) refreshUserConfigPreview();
   // Смена языка перестраивает зависимости и гейтинг (EN — без TSM/KWE/профиля).
   $("lang").addEventListener("change", () => {
     if (lastServices) applyGating(lastServices); else syncModeDeps();
@@ -403,21 +410,95 @@ function collectConfig() {
   return cfg;
 }
 
-async function publishUserConfig() {
-  const button = $("publish-config");
-  button.disabled = true;
+async function withConfigControlsBusy(action) {
+  if (configActionPending) return;
+  configActionPending = true;
+  $("publish-config").disabled = true;
+  $("load-config").disabled = true;
   try {
-    const config = collectConfig();
-    if (config.lang === "ru" && !config.profile_id)
-      throw new Error("выберите калибровочный профиль TSM");
-    await api("/api/user/config", {
-      method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(config),
-    });
-    $("config-msg").textContent = "Конфигурация сохранена для новых прогонов.";
-  } catch (e) {
-    $("config-msg").textContent = "Не удалось сохранить — " + e.message;
-  } finally { button.disabled = false; }
+    await action();
+  } finally {
+    configActionPending = false;
+    $("publish-config").disabled = false;
+    $("load-config").disabled = $("config-preview").hidden;
+  }
+}
+
+function renderUserConfigPreview({ config, updated_at }, message = "") {
+  const preview = $("config-preview");
+  const status = $("config-preview-status");
+  preview.hidden = !config;
+  preview.replaceChildren();
+  if (!config) {
+    status.textContent = message || "Конфигурация ещё не сохранена.";
+    return;
+  }
+
+  const saved = new Date(updated_at);
+  status.replaceChildren("Сохранённая конфигурация");
+  if (updated_at && Number.isFinite(saved.getTime())) {
+    status.append(" · ", el("time", { datetime: updated_at, text: saved.toLocaleString("ru-RU", {
+      dateStyle: "short", timeStyle: "short",
+    }) }));
+  }
+
+  const english = config.lang === "en";
+  const iterative = !english && config.use_feedback;
+  const mode = iterative ? (config.revise ? "Итерационный с ревизией" : "Итерационный")
+    : "Однопроходный";
+  const theta = config.theta0 || {};
+  const customPrompts = [
+    config.prompts?.system && "системный",
+    config.prompts?.user && "пользовательский",
+  ].filter(Boolean);
+  const serviceDefault = "По умолчанию KGS";
+  const rows = [
+    ["Модель", config.model || serviceDefault],
+    ["Бэкенд", config.backend || serviceDefault],
+    ["Язык реферата", english ? "Английский" : "Русский"],
+    ["Режим", mode],
+    ["Профиль TSM", english ? "Не используется" : config.profile_id],
+    ["Целевая длина", theta.target_words == null ? serviceDefault : `${theta.target_words} слов`],
+    ["Макс. итераций", iterative ? (config.t_max ?? "5 по умолчанию") : "Не применяется"],
+    ["Начальная температура", theta.temperature?.toLocaleString("ru-RU", {
+      maximumFractionDigits: 20,
+    }) ?? serviceDefault],
+    ["Ключевые термины", !english && config.use_keywords ? config.terms.method : "Отключены"],
+    ["Свои промпты", customPrompts.length ? customPrompts.join(", ") : "Не заданы"],
+  ];
+  preview.append(...rows.map(([label, value]) => el("div", {}, [
+    el("dt", { text: label }), el("dd", { text: value }),
+  ])));
+}
+
+function refreshUserConfigPreview() {
+  return withConfigControlsBusy(async () => {
+    $("config-preview-status").textContent = "Загружаем сохранённые параметры…";
+    $("config-preview").hidden = true;
+    try {
+      renderUserConfigPreview(await api("/api/user/config", { cache: "no-store" }));
+    } catch (e) {
+      renderUserConfigPreview({}, "Не удалось получить сохранённые параметры — " + e.message);
+    }
+  });
+}
+
+function publishUserConfig() {
+  return withConfigControlsBusy(async () => {
+    try {
+      const config = collectConfig();
+      if (config.lang === "ru" && !config.profile_id)
+        throw new Error("выберите калибровочный профиль TSM");
+      const saved = await api("/api/user/config", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(config),
+      });
+      renderUserConfigPreview(saved);
+      $("config-msg").textContent = "Конфигурация сохранена для новых прогонов.";
+    } catch (e) {
+      $("config-msg").textContent = "Не удалось сохранить — " + e.message;
+    }
+  });
 }
 
 function restoreField(id, value) {
@@ -429,38 +510,43 @@ function restoreField(id, value) {
   field.value = value ?? "";
 }
 
-async function loadUserConfig() {
-  const button = $("load-config");
-  button.disabled = true;
-  try {
-    const { config } = await api("/api/user/config");
-    if (!config) {
-      $("config-msg").textContent = "Конфигурация ещё не сохранена.";
-      return;
+function loadUserConfig() {
+  return withConfigControlsBusy(async () => {
+    try {
+      const saved = await api("/api/user/config", { cache: "no-store" });
+      renderUserConfigPreview(saved);
+      if (!saved.config) {
+        $("config-msg").textContent = "Конфигурация ещё не сохранена.";
+        return;
+      }
+      await restoreUserConfig(saved.config);
+      $("config-msg").textContent = "Сохранённая конфигурация загружена в форму.";
+    } catch (e) {
+      $("config-msg").textContent = "Не удалось загрузить — " + e.message;
     }
-    restoreField("backend", config.backend);
-    await loadModels();
-    if (config.model != null) restoreField("model", config.model);
-    for (const id of ["lang", "profile_id", "think", "num_ctx", "t_max"])
-      restoreField(id, config[id]);
-    for (const id of ["use_keywords", "use_feedback", "revise", "clean"])
-      $(id).checked = config[id];
-    markPreset(config.preset);
-    for (const id of ["instruction", "fmt", "k", "temperature", "target_words",
-      "instruction_text", "format_template"])
-      restoreField(id, config.theta0?.[id]);
-    restoreField("method", config.terms.method);
-    restoreField("top_k", config.terms.top_k);
-    renderMethodParams();
-    for (const field of $("method-params").querySelectorAll("[data-param]"))
-      field.value = config.terms.params[field.dataset.param] ?? "";
-    restoreField("prompt-system", config.prompts?.system);
-    restoreField("prompt-user", config.prompts?.user);
-    if (lastServices) applyGating(lastServices); else syncModeDeps();
-    $("config-msg").textContent = "Сохранённая конфигурация загружена в форму.";
-  } catch (e) {
-    $("config-msg").textContent = "Не удалось загрузить — " + e.message;
-  } finally { button.disabled = false; }
+  });
+}
+
+async function restoreUserConfig(config) {
+  restoreField("backend", config.backend);
+  await loadModels();
+  if (config.model != null) restoreField("model", config.model);
+  for (const id of ["lang", "profile_id", "think", "num_ctx", "t_max"])
+    restoreField(id, config[id]);
+  for (const id of ["use_keywords", "use_feedback", "revise", "clean"])
+    $(id).checked = config[id];
+  markPreset(config.preset);
+  for (const id of ["instruction", "fmt", "k", "temperature", "target_words",
+    "instruction_text", "format_template"])
+    restoreField(id, config.theta0?.[id]);
+  restoreField("method", config.terms.method);
+  restoreField("top_k", config.terms.top_k);
+  renderMethodParams();
+  for (const field of $("method-params").querySelectorAll("[data-param]"))
+    field.value = config.terms.params[field.dataset.param] ?? "";
+  restoreField("prompt-system", config.prompts?.system);
+  restoreField("prompt-user", config.prompts?.user);
+  if (lastServices) applyGating(lastServices); else syncModeDeps();
 }
 
 function buildRequest() {

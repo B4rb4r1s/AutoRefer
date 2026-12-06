@@ -33,6 +33,11 @@
 .developer-run .presets { flex-wrap: wrap; }
 .developer-run .flags { gap: .5rem 1rem; }
 .developer-run .grid > label { min-width: 0; }
+.config-preview[hidden] { display: none; }
+.config-preview { margin: .65rem 0 1rem; overflow-wrap: anywhere; }
+.config-preview dt, #config-preview-status { font-size: .85rem; }
+.config-preview dt { color: var(--mut); }
+.config-preview dd { margin: .15rem 0 0; }
 
 @media (max-width: 42rem) {
   .developer-run { padding: 1rem; }
