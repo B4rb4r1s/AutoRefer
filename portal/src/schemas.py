@@ -482,6 +482,12 @@ class IngestDetail(BaseModel):
 # Страница «Данные»: обзор, выгрузка, уборка, браузер корпуса
 # ────────────────────────────────────────────────────────────────────────
 
+class CorpusCoverage(BaseModel):
+    source: Optional[str] = None
+    with_abstracts: int
+    without_abstracts: int
+
+
 class DataOverview(BaseModel):
     """Счётчики по таблицам общей БД."""
     runs: Dict[str, Dict[str, int]] = Field(description="вид → статус → число")
@@ -489,6 +495,7 @@ class DataOverview(BaseModel):
     abstracts: Dict[str, int] = Field(description="тип реферата → число")
     metrics: Dict[str, int] = Field(description="тип сравнения → число")
     keywords: Dict[str, int] = Field(description="author/extracted → число")
+    coverage: List[CorpusCoverage] = Field(default_factory=list)
 
 
 class RunsSelection(BaseModel):
@@ -540,6 +547,10 @@ class AbstractInfo(BaseModel):
     model_version: Optional[str] = None
     keywords_config: Optional[Dict[str, Any]] = None
     created_at: Optional[str] = None
+    aspect: Optional[str] = None
+    run_id: Optional[int] = None
+    q: Optional[float] = None
+    diagnostic_class: Optional[str] = None
 
 
 class KeywordInfo(BaseModel):
@@ -602,6 +613,24 @@ class PublicationList(BaseModel):
     """Страница списка публикаций."""
     total: int = Field(description="сколько публикаций подходит под фильтр")
     items: List[PublicationInfo] = Field(description="публикации страницы")
+
+
+class CatalogPublication(BaseModel):
+    id: int
+    title: str
+    source: Optional[str] = None
+    tag: Optional[str] = None
+    machine_abstracts_count: int
+
+
+class PublicationCatalog(BaseModel):
+    total: int
+    items: List[CatalogPublication]
+
+
+class CatalogFilters(BaseModel):
+    sources: List[str]
+    tags: List[str]
 
 
 class LoadModelRequest(BaseModel):

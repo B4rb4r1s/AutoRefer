@@ -19,7 +19,7 @@ from collections import Counter
 from urllib.parse import quote
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 import psycopg
 from fastapi import (BackgroundTasks, FastAPI, File, Form, HTTPException, Query,
@@ -46,12 +46,12 @@ from .questionnaire import (ORIGINAL_MODES, apply_answers,
                             parse_ranking_markdown, render_markdown,
                             render_ranking_markdown)
 from .ingest import batch_dir, read_item_text
-from .schemas import (CalibrationRequest, DataOverview, DeletePreview,
+from .schemas import (CalibrationRequest, CatalogFilters, DataOverview, DeletePreview,
                       ErrorResponse, ExperimentDetail, ExperimentRequest,
                       ExpertRatingRequest,
                       ExpertStudyDetail, ExpertStudyInfo, ExpertStudyRequest,
                       HealthResponse, IngestCommitRequest, IngestDetail,
-                      IngestScanRequest, LoadModelRequest, PublicationDetail,
+                      IngestScanRequest, LoadModelRequest, PublicationCatalog, PublicationDetail,
                       PublicationList, PublicationsDeleteRequest, PublicationText, RunAccepted,
                       ExpertRankingRequest, QuestionnaireImport, RunInfo,
                       RunConfig, RunList, RunRequest, RunsDeleteRequest, RunsSelection,
@@ -844,9 +844,9 @@ def create_calibration(request: CalibrationRequest,
                      "что вообще есть в системе.",
          response_description="Счётчики по каждой таблице и её разрезам",
          responses={**COMMON_RESPONSES})
-def data_overview() -> DataOverview:
+def data_overview(include_coverage: bool = False) -> DataOverview:
     with _db() as db:
-        return DataOverview(**db.overview())
+        return DataOverview(**db.overview(include_coverage=include_coverage))
 
 
 @app.post("/api/data/runs/export.csv", tags=["data"],
@@ -946,6 +946,31 @@ def delete_publications(request: PublicationsDeleteRequest) -> DeletePreview:
                                                "publications": deleted})
 
 
+@app.get("/api/data/publication-filters", response_model=CatalogFilters, tags=["data"],
+         summary="Корпуса и теги для фильтров каталога",
+         responses={**COMMON_RESPONSES})
+def publication_catalog_filters() -> CatalogFilters:
+    with _db() as db:
+        return CatalogFilters(**db.publication_catalog_filters())
+
+
+@app.get("/api/data/publications", response_model=PublicationCatalog, tags=["data"],
+         summary="Каталог документов с поиском по заголовку или ID",
+         responses={**COMMON_RESPONSES})
+def publication_catalog(
+    q: str = Query(default="", max_length=300),
+    source: Optional[str] = None,
+    tag: Optional[str] = None,
+    has_abstracts: Optional[bool] = None,
+    sort: Literal["newest", "title"] = "newest",
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> PublicationCatalog:
+    with _db() as db:
+        return PublicationCatalog(**db.publication_catalog(
+            q.strip(), source, tag, has_abstracts, sort, limit, offset))
+
+
 @app.get("/api/data/publications/{publication_id}/text",
          response_model=PublicationText, tags=["data"],
          summary="Исходный текст публикации для просмотра прогона",
@@ -973,6 +998,8 @@ def publication_detail(
     keywords_per_method: int = Query(
         default=50, ge=1, le=500,
         description="сколько извлечённых терминов на метод (топ по весу)"),
+    abstracts_offset: int = Query(default=0, ge=0),
+    include_runs: bool = False,
 ) -> PublicationDetail:
     """Карточка документа с ограничениями (полные числа — в полях *_total).
 
@@ -981,7 +1008,7 @@ def publication_detail(
     """
     with _db() as db:
         card = db.publication_card(publication_id, abstracts_limit,
-                                   keywords_per_method)
+                                   keywords_per_method, abstracts_offset, include_runs)
     if card is None:
         raise HTTPException(status_code=404,
                             detail=f"Публикация {publication_id} не найдена")
@@ -998,6 +1025,8 @@ def publication_detail(
             "id": a["id"], "abstract_type": a["abstract_type"], "text": a["text"],
             "model_name": a.get("model_name"), "model_version": a.get("model_version"),
             "keywords_config": a.get("keywords_config"),
+            "aspect": a.get("aspect"), "run_id": a.get("run_id"),
+            "q": a.get("q"), "diagnostic_class": a.get("diagnostic_class"),
             "created_at": (a["created_at"].isoformat()
                            if a.get("created_at") else None),
         } for a in card["abstracts"]],

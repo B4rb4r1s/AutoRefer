@@ -354,7 +354,7 @@ class PortalDB(Database):
     # при ошибке вызывающего кода.
 
     @_resilient
-    def overview(self) -> dict:
+    def overview(self, include_coverage: bool = False) -> dict:
         """Счётчики по таблицам общей БД (для страницы «Данные»)."""
         def grouped(sql: str) -> dict:
             cur.execute(sql)
@@ -367,7 +367,7 @@ class PortalDB(Database):
                         "GROUP BY kind, status ORDER BY kind, status")
             for row in cur.fetchall():
                 runs.setdefault(row["kind"], {})[row["status"]] = row["cnt"]
-            return {
+            overview = {
                 "runs": runs,
                 "publications": grouped(
                     "SELECT source AS key, count(*) AS cnt FROM publications "
@@ -382,6 +382,71 @@ class PortalDB(Database):
                     "SELECT source AS key, count(*) AS cnt FROM publication_keywords "
                     "GROUP BY source"),
             }
+            if include_coverage:
+                cur.execute(
+                    """
+                    SELECT p.source, count(*) FILTER (WHERE a.publication_id IS NOT NULL)
+                               AS with_abstracts,
+                           count(*) FILTER (WHERE a.publication_id IS NULL)
+                               AS without_abstracts
+                    FROM publications p
+                    LEFT JOIN (
+                        SELECT DISTINCT publication_id
+                        FROM abstracts WHERE abstract_type = 'machine'
+                    ) a ON a.publication_id = p.id
+                    GROUP BY p.source ORDER BY p.source
+                    """)
+                overview["coverage"] = cur.fetchall()
+            return overview
+
+    @_resilient
+    def publication_catalog_filters(self) -> dict:
+        with self.cursor(commit=False) as cur:
+            cur.execute("SELECT DISTINCT source FROM publications "
+                        "WHERE source <> '' ORDER BY source")
+            sources = [row["source"] for row in cur.fetchall()]
+            cur.execute("SELECT DISTINCT tag FROM publications "
+                        "WHERE tag <> '' ORDER BY tag")
+            return {"sources": sources, "tags": [row["tag"] for row in cur.fetchall()]}
+
+    @_resilient
+    def publication_catalog(self, query: str, source: Optional[str], tag: Optional[str],
+                            has_abstracts: Optional[bool], sort: str,
+                            limit: int, offset: int) -> dict:
+        conditions = []
+        params = []
+        machine = ("SELECT 1 FROM abstracts a WHERE a.publication_id = p.id "
+                   "AND a.abstract_type = 'machine'")
+        if query:
+            conditions.append("(strpos(lower(p.title), lower(%s)) > 0 OR p.id::text = %s)")
+            params.extend((query, query.removeprefix("#")))
+        if source:
+            conditions.append("p.source = %s")
+            params.append(source)
+        if tag:
+            conditions.append("p.tag = %s")
+            params.append(tag)
+        if has_abstracts is not None:
+            conditions.append(f"{'EXISTS' if has_abstracts else 'NOT EXISTS'} ({machine})")
+        where = "WHERE " + " AND ".join(conditions) if conditions else ""
+        order = {"newest": "p.id DESC", "title": "lower(p.title), p.id"}[sort]
+
+        with self.cursor(commit=False) as cur:
+            cur.execute(f"SELECT count(*) AS total FROM publications p {where}", params)
+            total = cur.fetchone()["total"]
+            cur.execute(
+                f"""
+                SELECT p.id, p.title, p.source, p.tag,
+                       (SELECT count(*) FROM abstracts a
+                        WHERE a.publication_id = p.id AND a.abstract_type = 'machine')
+                           AS machine_abstracts_count
+                FROM publications p
+                {where}
+                ORDER BY {order}
+                LIMIT %s OFFSET %s
+                """,
+                [*params, limit, offset])
+            return {"total": total, "items": cur.fetchall()}
 
     @_resilient
     def collect_run_tree(self, run_ids: list[int]) -> list[dict]:
@@ -510,7 +575,8 @@ class PortalDB(Database):
 
     @_resilient
     def publication_card(self, publication_id: int, abstracts_limit: int = 20,
-                         keywords_per_method: int = 50) -> Optional[dict]:
+                         keywords_per_method: int = 50, abstracts_offset: int = 0,
+                         include_runs: bool = False) -> Optional[dict]:
         """Карточка документа с ЛИМИТАМИ и полными счётчиками.
 
         Документ корпуса накапливает результаты всех прогонов: у активно
@@ -530,16 +596,37 @@ class PortalDB(Database):
 
             cur.execute(
                 """
-                SELECT a.id, a.abstract_type, a.text, a.keywords_config,
+                SELECT a.id, a.abstract_type, a.text, a.aspect, a.keywords_config,
                        a.created_at, m.name AS model_name, m.version AS model_version
                 FROM abstracts a LEFT JOIN models m ON m.id = a.model_id
                 WHERE a.publication_id = %s
                 ORDER BY a.created_at DESC NULLS LAST, a.id DESC
-                LIMIT %s
+                LIMIT %s OFFSET %s
                 """,
-                (publication_id, abstracts_limit))
+                (publication_id, abstracts_limit, abstracts_offset))
             abstracts = cur.fetchall()
             shown_ids = [a["id"] for a in abstracts]
+            machine_ids = [str(a["id"]) for a in abstracts if a["abstract_type"] == "machine"]
+            if include_runs and machine_ids:
+                cur.execute(
+                    """
+                    SELECT DISTINCT ON (entry->>'abstract_id')
+                           entry->>'abstract_id' AS abstract_id, r.id AS run_id,
+                           entry->'q' AS q, entry->>'class' AS diagnostic_class
+                    FROM portal_runs r
+                    CROSS JOIN LATERAL jsonb_array_elements(
+                        CASE WHEN jsonb_typeof(r.result->'aspects') = 'array'
+                             THEN r.result->'aspects'
+                             ELSE jsonb_build_array(r.result) END
+                    ) e(entry)
+                    WHERE r.publication_id = %s
+                      AND entry->>'abstract_id' = ANY(%s)
+                    ORDER BY entry->>'abstract_id', r.id DESC
+                    """,
+                    (publication_id, machine_ids))
+                runs = {run["abstract_id"]: run for run in cur.fetchall()}
+                for abstract in abstracts:
+                    abstract.update(runs.get(str(abstract["id"]), {}))
 
             cur.execute(
                 """

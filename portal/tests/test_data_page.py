@@ -131,6 +131,83 @@ def test_overview_shape():
     assert isinstance(d["runs"], dict)
 
 
+def test_catalog_search_filters_and_coverage():
+    source = f"{_MARK}-catalog"
+    first = _seed_publication(source)
+    second = _seed_publication(source)
+    _seed_abstract(first, "author")
+    _seed_abstract(second, "machine")
+    db = PortalDB(DSN)
+    try:
+        with db.cursor() as cur:
+            cur.execute("UPDATE publications SET tag = %s WHERE id = %s",
+                        (_MARK, second))
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        catalog = "/api/data/publications"
+        filters = {"q": _MARK.upper(), "source": source, "limit": 1}
+        page = client.get(catalog, params=filters).json()
+        assert page["total"] == 2
+        assert [p["id"] for p in page["items"]] == [second]
+        assert page["items"][0]["machine_abstracts_count"] == 1
+        other = client.get(catalog, params={**filters, "offset": 1}).json()
+        assert [p["id"] for p in other["items"]] == [first]
+
+        by_id = client.get(catalog, params={"q": f"#{first}"}).json()
+        assert [p["id"] for p in by_id["items"]] == [first]
+        assert client.get(catalog, params={"q": "%", "source": source}).json()["total"] == 0
+        with_abstract = client.get(catalog, params={
+            "source": source, "tag": _MARK, "has_abstracts": True,
+        }).json()
+        assert [p["id"] for p in with_abstract["items"]] == [second]
+        without_abstract = client.get(catalog, params={
+            "source": source, "has_abstracts": False,
+        }).json()
+        assert [p["id"] for p in without_abstract["items"]] == [first]
+        assert without_abstract["items"][0]["machine_abstracts_count"] == 0
+
+        options = client.get("/api/data/publication-filters").json()
+        assert source in options["sources"] and _MARK in options["tags"]
+        overview = client.get("/api/data/overview?include_coverage=true").json()
+        stat = next(row for row in overview["coverage"] if row["source"] == source)
+        assert stat == {"source": source, "with_abstracts": 1, "without_abstracts": 1}
+
+
+def test_document_paginates_abstracts_and_links_normal_and_aspect_runs():
+    pub_id = _seed_publication(f"{_MARK}-document")
+    normal_id = _seed_abstract(pub_id, "machine")
+    aspect_id = _seed_abstract(pub_id, "machine")
+    db = PortalDB(DSN)
+    try:
+        with db.cursor() as cur:
+            cur.execute("UPDATE abstracts SET aspect = %s WHERE id = %s",
+                        ("методы", aspect_id))
+        normal_run = db.create_run("single", {}, publication_id=pub_id)
+        db.finish_run(normal_run, {"abstract_id": normal_id, "q": 0.6, "class": "c1"})
+        aspect_run = db.create_run("single", {}, publication_id=pub_id)
+        db.finish_run(aspect_run, {"aspects": [
+            {"abstract_id": aspect_id, "q": 0.8, "class": "c2"},
+        ]})
+    finally:
+        db.close()
+    _CREATED["runs"] += [normal_run, aspect_run]
+
+    with TestClient(app) as client:
+        path = f"/api/data/publications/{pub_id}"
+        params = {"include_runs": True, "abstracts_limit": 1}
+        detail = client.get(path, params=params).json()
+        assert detail["abstracts_total"] == 2 and detail["full_text"]
+        aspect, = detail["abstracts"]
+        assert (aspect["id"], aspect["aspect"], aspect["run_id"]) == (
+            aspect_id, "методы", aspect_run)
+        assert (aspect["q"], aspect["diagnostic_class"]) == (0.8, "c2")
+        next_page = client.get(path, params={**params, "abstracts_offset": 1}).json()
+        normal, = next_page["abstracts"]
+        assert (normal["id"], normal["run_id"], normal["q"]) == (normal_id, normal_run, 0.6)
+
+
 # ── Экспорт выделенного ───────────────────────────────────────────────
 def test_export_selected_runs():
     db = PortalDB(DSN)
