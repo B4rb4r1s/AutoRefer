@@ -2024,37 +2024,38 @@ def _page(name: str) -> FileResponse:
     return FileResponse(_WEB_DIR / name, headers=_NO_CACHE)
 
 
-_DEVELOPER_LINKS = (("/", "Новый прогон"), ("/history", "История"), ("/data", "Данные"))
-_DEVELOPER_TOOLS = (
-    ("/experiments", "Эксперименты"), ("/studies", "Исследования"),
-    ("/expert-studies", "Экспертиза"), ("/calibration", "Калибровка"),
-    ("/docs", "API"),
+_DEVELOPER_LINKS = (
+    ("/", "Новый прогон"), ("/history", "История"), ("/data", "Данные"),
+    ("/tools", "Инструменты"),
 )
+_DEVELOPER_TOOL_ROUTES = {"/experiments", "/studies", "/expert-studies", "/calibration"}
 _USER_LINKS = (
     ("/user", "Новый прогон"), ("/user/history", "История"), ("/user/data", "Данные"),
 )
 
 
-def _nav_links(links: tuple[tuple[str, str], ...], current: str) -> str:
-    return "".join(
-        f'<a href="{path}"' + (' class="active" aria-current="page"' if path == current else "")
-        + f'>{label}</a>'
-        for path, label in links
-    )
+def _nav_links(links: tuple[tuple[str, str], ...], current: str,
+               section: Optional[str] = None) -> str:
+    nav = []
+    for path, label in links:
+        active = ""
+        if path == current:
+            active = ' class="active" aria-current="page"'
+        elif path == section:
+            active = ' class="active" aria-current="location"'
+        nav.append(f'<a href="{path}"{active}>{label}</a>')
+    return "".join(nav)
 
 
-def _navigation_page(name: str, nav: str) -> str:
+def _navigation_page(name: str, nav: str, *, developer: bool = False) -> str:
     html = (_WEB_DIR / name).read_text(encoding="utf-8")
-    return html.replace("<nav></nav>", f'<nav aria-label="Основная навигация">{nav}</nav>', 1)
+    style = ' class="developer-nav"' if developer else ""
+    return html.replace("<nav></nav>", f'<nav{style} aria-label="Основная навигация">{nav}</nav>', 1)
 
 
 def _developer_page(name: str, current: str, *, data_view: Optional[str] = None) -> HTMLResponse:
-    active = ' class="active"' if any(path == current for path, _ in _DEVELOPER_TOOLS) else ""
-    tools = _nav_links(_DEVELOPER_TOOLS, current)
-    nav = _nav_links(_DEVELOPER_LINKS, current) + (
-        f'<details class="developer-tools"><summary{active}>Инструменты</summary>'
-        f'<div class="developer-tools-links">{tools}</div></details>')
-    html = _navigation_page(name, nav)
+    section = "/tools" if current in _DEVELOPER_TOOL_ROUTES else None
+    html = _navigation_page(name, _nav_links(_DEVELOPER_LINKS, current, section), developer=True)
     if data_view:
         html = html.replace("<main>", f'<main data-data-view="{data_view}">', 1)
     return HTMLResponse(html, headers=_NO_CACHE)
@@ -2090,6 +2091,11 @@ def index() -> HTMLResponse:
 @app.get("/history", include_in_schema=False)
 def history_page() -> HTMLResponse:
     return _developer_page("history.html", "/history")
+
+
+@app.get("/tools", include_in_schema=False)
+def tools_page() -> HTMLResponse:
+    return _developer_page("tools.html", "/tools")
 
 
 @app.get("/experiments", include_in_schema=False)

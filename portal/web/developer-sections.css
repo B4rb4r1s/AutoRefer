@@ -1,0 +1,18 @@
+.developer-section { max-width: 62rem; }
+.developer-section h2 { font-size: 1.6rem; margin: 0 0 1.2rem; }
+.tool-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .75rem; margin: 0; padding: 0; list-style: none;
+}
+.tool-list a {
+  display: block; height: 100%; padding: 1rem;
+  border: 1px solid var(--border); border-radius: 10px; text-decoration: none;
+}
+.tool-list a:hover, .tool-list a:focus-visible { border-color: var(--accent); }
+.tool-list span {
+  display: block; margin-top: .25rem; color: CanvasText; font-size: .9rem;
+}
+
+@media (max-width: 42rem) {
+  .developer-section { padding: 1rem; }
+}
