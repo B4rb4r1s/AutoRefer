@@ -133,6 +133,7 @@ class SummarizeRequest(BaseModel):
         default_factory=list,
         description="K — ключевые термины по убыванию веса. Пустой список — "
                     "генерация без терминов. KGS термины не извлекает")
+    expected_encoder: Optional[str] = None
     profile_id: Optional[str] = Field(
         default=None,
         description="Калибровочный профиль TSM. Обязателен при `lang=ru`, при "
@@ -167,6 +168,10 @@ class SummarizeResponse(BaseModel):
     """Выход /summarize: реферат + диагноз от TSM (диагноз пуст для lang=en)."""
     model_config = ConfigDict(populate_by_name=True, protected_namespaces=())
 
+    profile_id: Optional[str] = None
+    encoder: Optional[str] = None
+    profile_revision: Optional[str] = None
+    metrics: Optional[RawMetrics] = None
     summary: str = Field(description="Текст реферата")
     diag_class: Optional[DiagClass] = Field(
         default=None, alias="class",
@@ -195,6 +200,7 @@ class IterateRequest(BaseModel):
     keywords: List[str] = Field(
         default_factory=list,
         description="K — ключевые термины по убыванию веса. KGS термины не извлекает")
+    expected_encoder: Optional[str] = None
     profile_id: Optional[str] = Field(
         default=None,
         description="Калибровочный профиль TSM. Обязателен при `lang=ru`")
@@ -247,6 +253,10 @@ class IterationRecord(BaseModel):
     """Одна итерация траектории H (бриф §4, шаг 3)."""
     model_config = ConfigDict(populate_by_name=True)
 
+    profile_id: Optional[str] = None
+    encoder: Optional[str] = None
+    profile_revision: Optional[str] = None
+    metrics: Optional[RawMetrics] = None
     iteration: int = Field(description="Номер итерации, с 0")
     theta: Theta = Field(description="Параметры θ, с которыми сгенерирован этот вариант")
     summary_text: str = Field(description="Текст реферата этой итерации")

@@ -47,6 +47,7 @@ class ResolvedRun:
     diagnose: bool = True
     aspect: Optional[str] = None    # предметная область для генерации и ревизии
     prompts: Optional[RunPrompts] = None
+    expected_encoder: Optional[str] = None
 
 
 # Таблица бриф §5: режим → (use_keywords, use_feedback, revise).
@@ -132,7 +133,7 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
 
     return ResolvedRun(
         original_text=request.original_text,
-        profile_id=request.profile_id,
+        profile_id=request.profile_id, expected_encoder=request.expected_encoder,
         theta0=theta0,
         t_max=request.t_max or settings.t_max,
         use_keywords=use_keywords,

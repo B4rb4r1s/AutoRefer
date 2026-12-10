@@ -314,6 +314,8 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
             _tsm_client.diagnose(
                 run.original_text, resp.best_summary, run.profile_id,
                 publication_id=run.publication_id, abstract_id=abstract_id,
+                expected_encoder=run.expected_encoder,
+                expected_revision=resp.trajectory[resp.best_iteration].profile_revision,
             )
         except TSMError:
             pass
@@ -353,7 +355,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
     _require_profile_for_ru(req.lang, req.profile_id)
     run = ResolvedRun(
         original_text=req.original_text,
-        profile_id=req.profile_id,
+        profile_id=req.profile_id, expected_encoder=req.expected_encoder,
         theta0=clamp_theta(req.theta) if req.theta else default_theta(settings),
         t_max=1,
         use_keywords=bool(req.keywords) and req.lang == "ru",
@@ -378,7 +380,8 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         summary=resp.best_summary,
         diag_class=rec.diag_class,
         q=rec.q,
-        z=rec.z,
+        z=rec.z, profile_id=rec.profile_id, encoder=rec.encoder,
+        profile_revision=rec.profile_revision, metrics=rec.metrics,
         model=getattr(generator, "id", "unknown"),
         abstract_id=abstract_id,
     )

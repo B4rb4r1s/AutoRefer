@@ -10,24 +10,40 @@
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
+import os
+import stat
 import json
+import re
+from contextlib import contextmanager
+from tempfile import NamedTemporaryFile
 from pathlib import Path
 from typing import Optional
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 
-class ProfileError(Exception):
+class ProfileError(ValueError):
     """Профиль непригоден к использованию (неполная конвенция/битый файл)."""
 
 
 class MetricConvention(BaseModel):
     """Метрическая конвенция — ВСЕ поля обязательны (fail-fast, бриф §4)."""
+    num_layers: Optional[int] = None
     rouge: str               # вид ROUGE, напр. "rougeL"
     rouge_measure: str       # мера: "precision"
     compression_unit: str    # единицы сжатия: "chars"
     lemmatization: bool      # флаг лемматизации
     encoder: str             # имя энкодера BERTScore
+
+
+    @field_validator("encoder")
+    @classmethod
+    def validate_encoder(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("В профиле отсутствует энкодер BERTScore")
+        return value.strip()
 
 
 class Hyperparams(BaseModel):
@@ -50,6 +66,7 @@ class NuBounds(BaseModel):
 
 
 class ProfileMeta(BaseModel):
+    parameters: dict = Field(default_factory=dict)
     corpus_size: Optional[int] = None
     method: Optional[str] = None
     normality_p: dict[str, float] = Field(default_factory=dict)
@@ -77,7 +94,9 @@ class CalibrationProfile(BaseModel):
 
 # ── Файловые операции ───────────────────────────────────────────────────
 
-def _profile_path(profiles_dir: Path, profile_id: str) -> Path:
+def profile_path(profiles_dir: Path, profile_id: str) -> Path:
+    if not re.fullmatch(r"[\w.-]{1,200}", profile_id) or profile_id.startswith("."):
+        raise ProfileError("Недопустимый ID профиля")
     return Path(profiles_dir) / f"{profile_id}.json"
 
 
@@ -85,11 +104,8 @@ def save_profile(profile: CalibrationProfile, profiles_dir: Path) -> Path:
     """Сохранить профиль в JSON. Возвращает путь к файлу."""
     profiles_dir = Path(profiles_dir)
     profiles_dir.mkdir(parents=True, exist_ok=True)
-    path = _profile_path(profiles_dir, profile.profile_id)
-    path.write_text(
-        json.dumps(profile.model_dump(), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    path = profile_path(profiles_dir, profile.profile_id)
+    _atomic_json(path, profile.model_dump())
     return path
 
 
@@ -105,18 +121,20 @@ def load_profile(
       * метрическая конвенция неполна (любое из полей MetricConvention);
       * ``expected_encoder`` задан и не совпадает с конвенцией профиля.
     """
-    path = _profile_path(profiles_dir, profile_id)
-    if not path.exists():
-        raise ProfileError(f"Профиль не найден: {path}")
+    path = profile_path(profiles_dir, profile_id)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         profile = CalibrationProfile.model_validate(data)
-    except (json.JSONDecodeError, ValidationError) as exc:
+    except FileNotFoundError as exc:
+        raise ProfileError(f"Профиль не найден: {path}") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
         raise ProfileError(
             f"Профиль '{profile_id}' непригоден (неполная метрическая "
             f"конвенция или битый файл): {exc}"
         ) from exc
 
+    if profile.profile_id != profile_id:
+        raise ProfileError(f"{path.name}: внутренний ID {profile.profile_id!r} отличается от имени файла. Требуется перекалибровка.")
     if expected_encoder is not None and profile.metric_convention.encoder != expected_encoder:
         raise ProfileError(
             f"Энкодер профиля '{profile.metric_convention.encoder}' не совпадает "
@@ -138,3 +156,79 @@ def list_profiles(profiles_dir: Path) -> list[CalibrationProfile]:
         except ProfileError:
             continue
     return out
+
+
+def _atomic_json(path: Path, data: dict) -> None:
+    with NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as out:
+        temp = Path(out.name)
+        try:
+            json.dump(data, out, ensure_ascii=False, indent=2)
+            out.flush()
+            if path.exists():
+                os.chmod(temp, stat.S_IMODE(path.stat().st_mode))
+            elif path.suffix == ".json":
+                os.chmod(temp, 0o644)
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+@contextmanager
+def catalog_lock(directory: Path):
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".catalog-lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def profile_revision(profile: CalibrationProfile) -> str:
+    return hashlib.sha256(profile.model_dump_json().encode()).hexdigest()
+
+
+def catalog(directory: Path, configured_encoder: str) -> dict:
+    path = directory / ".catalog"
+    state = json.loads(path.read_text()) if path.exists() else {}
+    encoders = set(state.get("encoders", [])) | {configured_encoder}
+    issues = {}
+    for file in directory.glob("*.json"):
+        try:
+            profile = load_profile(directory, file.stem)
+            encoders.add(profile.metric_convention.encoder)
+        except ProfileError as exc:
+            issues[file.stem] = str(exc)
+    return dict(default_profile=state.get("default_profile"), encoders=sorted(encoders),
+                configured_encoder=configured_encoder, issues=issues)
+
+
+def change_catalog(directory: Path, configured_encoder: str, action: str, value: str) -> dict:
+    with catalog_lock(directory):
+        state = catalog(directory, configured_encoder)
+        if action == "default":
+            if not value:
+                state["default_profile"] = None
+            else:
+                profile = load_profile(directory, value)
+                if not all((profile.mu, profile.sigma, profile.nu, profile.hyperparams)):
+                    raise ProfileError("Сначала откалибруйте профиль")
+                state["default_profile"] = value
+        elif action == "delete_profile":
+            if value == state["default_profile"]:
+                raise ProfileError("Сначала выберите другой профиль по умолчанию")
+            path = profile_path(directory, value)
+            if not path.exists():
+                raise ProfileError("Профиль не найден")
+            path.unlink()
+        elif action == "add_encoder":
+            if not re.fullmatch(r"[\w-]+(?:/[\w.-]+)?", value) or value.endswith(("/.", "/..")):
+                raise ProfileError("Укажите идентификатор модели, например ai-forever/ruRoberta-large")
+            state["encoders"] = sorted(set(state["encoders"]) | {value})
+        elif action == "remove_encoder":
+            if value == configured_encoder or any(
+                p.metric_convention.encoder == value for p in list_profiles(directory)
+            ):
+                raise ProfileError("Энкодер используется сервисом или профилем")
+            state["encoders"] = [enc for enc in state["encoders"] if enc != value]
+        else:
+            raise ProfileError("Неизвестная операция")
+        _atomic_json(directory / ".catalog", {k: state[k] for k in ("encoders", "default_profile")})
+        return catalog(directory, configured_encoder)

@@ -198,10 +198,23 @@ async function loadProfiles() {
       markUnavailable($("profile_id"), "нет профилей — выполните калибровку");
       return;
     }
-    await fillSelect($("profile_id"), d, {
-      value: (p) => p.profile_id,
-      label: (p) => p.profile_id + (p.label ? ` — ${p.label}` : ""),
-    });
+    const encoder = $("run-encoder");
+    const encoders = [...new Set(d.map(p => p.encoder))];
+    const preferred = d.find(p => p.is_default);
+    encoder.replaceChildren(el("option", { value: "", text: "Выберите энкодер" }),
+      ...encoders.map(text => el("option", { value: text, text })));
+    encoder.value = preferred?.encoder || "";
+    const selectProfiles = () => {
+      const profiles = d.filter(p => p.encoder === encoder.value);
+      $("profile_id").replaceChildren(el("option", { value: "", text: "Выберите профиль" }),
+        ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id +
+          (p.is_default ? " (по умолчанию)" : "") +
+          (p.configured_encoder && p.configured_encoder !== p.encoder ? " · отличается от энкодера сервиса" : "") })));
+      $("profile_id").value = profiles.find(p => p.is_default)?.profile_id ||
+        (profiles.length === 1 ? profiles[0].profile_id : "");
+    };
+    encoder.onchange = selectProfiles;
+    selectProfiles();
   } catch (e) { markUnavailable($("profile_id"), "TSM недоступен"); }
 }
 
@@ -332,6 +345,7 @@ function syncModeDeps() {
   // Профиль TSM не нужен в EN (диагноза нет).
   $("profile_id").disabled = en;
   $("profile-wrap").hidden = en;
+  $("encoder-wrap").hidden = en;
   const en_note = $("lang-note");
   if (en_note) en_note.hidden = !en;
 
@@ -401,6 +415,7 @@ function collectConfig() {
     t_max: (!en && $("use_feedback").checked) ? numOrNull("t_max") : null,
     terms: { method: $("method").value || "dep_tree",
              top_k: numOrNull("top_k") || 15, params: collectMethodParams() },
+    expected_encoder: en ? null : $("run-encoder").value || null,
     profile_id: en ? null : ($("profile_id").value || null),
     clean: $("clean").checked,
   };
@@ -458,6 +473,7 @@ function renderUserConfigPreview({ config, updated_at }, message = "") {
     ["Язык реферата", english ? "Английский" : "Русский"],
     ["Режим", mode],
     ["Профиль TSM", english ? "Не используется" : config.profile_id],
+    ["Энкодер TSM", english ? "Не используется" : config.expected_encoder || "Из профиля"],
     ["Целевая длина", theta.target_words == null ? serviceDefault : `${theta.target_words} слов`],
     ["Макс. итераций", iterative ? (config.t_max ?? "5 по умолчанию") : "Не применяется"],
     ["Начальная температура", theta.temperature?.toLocaleString("ru-RU", {
@@ -531,6 +547,16 @@ async function restoreUserConfig(config) {
   restoreField("backend", config.backend);
   await loadModels();
   if (config.model != null) restoreField("model", config.model);
+  if (config.lang === "ru" && config.profile_id) {
+    const profile = await api("/api/profiles/" + encodeURIComponent(config.profile_id));
+    const actual = profile.metric_convention?.encoder || profile.encoder;
+    if (config.expected_encoder && config.expected_encoder !== actual)
+      throw new Error("Сохранённый энкодер отличается от текущего профиля");
+    $("run-encoder").value = actual;
+    $("run-encoder").dispatchEvent(new Event("change"));
+    if (![...$("profile_id").options].some(opt => opt.value === config.profile_id))
+      throw new Error("Обновите список профилей TSM");
+  }
   for (const id of ["lang", "profile_id", "think", "num_ctx", "t_max"])
     restoreField(id, config[id]);
   for (const id of ["use_keywords", "use_feedback", "revise", "clean"])

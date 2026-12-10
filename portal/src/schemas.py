@@ -107,6 +107,7 @@ class RunConfig(BaseModel):
         description="источник ключевых терминов (метод KWE и параметры); используется при use_keywords=true")
 
     # Диагностика (TSM, через KGS). Нужен для lang=ru; для lang=en диагноза нет.
+    expected_encoder: Optional[str] = None
     profile_id: Optional[str] = Field(default=None, description="калибровочный профиль TSM (обязателен для lang=ru)")
 
     # Предобработка нового текста (data/preprocessing.py TextCleaner).

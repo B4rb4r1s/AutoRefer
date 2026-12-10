@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from .base import BaseHttpClient
+from .base import BaseHttpClient, UpstreamError
 
 
 class HttpTSMClient(BaseHttpClient):
@@ -27,6 +27,12 @@ class HttpTSMClient(BaseHttpClient):
 
     def profile(self, profile_id: str) -> dict:
         return self._get(f"/profiles/{profile_id}")
+
+    def profile_settings(self) -> dict:
+        return self._get("/profile-settings")
+
+    def edit_profile_settings(self, action: str, value: str) -> dict:
+        return self._request("POST", "/profile-settings", params={"action": action, "value": value})
 
     def calibrate(self, params: dict) -> dict:
         """Запуск калибровки; вызов синхронный и ДОЛГИЙ (BERTScore по корпусу).
@@ -55,6 +61,7 @@ class DummyTSMClient:
     _PROFILE = {
         "profile_id": "dummy-profile",
         "label": "заглушка портала",
+        "is_default": True,
         "created_at": "2026-01-01T00:00:00",
         "encoder": "dummy",
         "corpus_size": 42,
@@ -68,6 +75,13 @@ class DummyTSMClient:
 
     def profile(self, profile_id: str) -> dict:
         return dict(self._PROFILE, profile_id=profile_id)
+
+    def profile_settings(self) -> dict:
+        return {"configured_encoder": "dummy", "encoders": ["dummy"], "issues": {},
+                "default_profile": "dummy-profile"}
+
+    def edit_profile_settings(self, action: str, value: str) -> dict:
+        raise UpstreamError("TSM", "Управление профилями требует работающего TSM")
 
     def calibrate(self, params: dict) -> dict:
         return {

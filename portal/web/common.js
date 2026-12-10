@@ -165,6 +165,8 @@ function renderAspectResults(container, result) {
     }
 
     aspectCard.append(aspectHeader, summaryDiv);
+    if (aspectResult.encoder) aspectCard.append(el("p", { class: "muted",
+      text: [aspectResult.profile_id, aspectResult.encoder].filter(Boolean).join(" · ") }));
     if (metaParts.length > 0) aspectCard.append(metaInfo);
 
     // z-отклонения если есть
@@ -198,7 +200,7 @@ function renderResult(container, info) {
   if (info.status === "error") {
     container.append(el("p", { class: "notice", text: "Ошибка: " + (info.error || "—") }));
   }
-  if (r.profile_id != null) { renderCalibrationResult(container, r); return; }
+  if (info.kind === "calibration" && r.profile_id != null) { renderCalibrationResult(container, r); return; }
   if (r.total != null && r.summary == null) {
     renderExperimentResult(container, r); return;
   }
@@ -218,6 +220,9 @@ function renderResult(container, info) {
     r.z && kvItem("z (лекс/сем/сжат)",
       `${fmtNum(r.z.lex, 2)} / ${fmtNum(r.z.sem, 2)} / ${fmtNum(r.z.comp, 2)}`),
     r.model && kvItem("Модель", r.model),
+    r.encoder && kvItem("Энкодер TSM", r.encoder),
+    r.profile_id && kvItem("Профиль TSM", r.profile_id),
+    r.metrics?.sem != null && kvItem("BERTScore-F1", fmtNum(r.metrics.sem)),
     r.iterations != null && kvItem("Итераций", String(r.iterations)),
     r.stop_reason && kvItem("Останов", r.stop_reason),
     r.abstract_id != null && kvItem("abstract_id", String(r.abstract_id)),

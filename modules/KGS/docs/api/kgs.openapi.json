@@ -510,6 +510,17 @@
             "title": "Keywords",
             "description": "K — ключевые термины по убыванию веса. KGS термины не извлекает"
           },
+          "expected_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Encoder"
+          },
           "profile_id": {
             "anyOf": [
               {
@@ -791,6 +802,49 @@
       },
       "IterationRecord": {
         "properties": {
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encoder"
+          },
+          "profile_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Revision"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RawMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "iteration": {
             "type": "integer",
             "title": "Iteration",
@@ -994,6 +1048,33 @@
         "title": "ModelsResponse",
         "description": "Перечень моделей бэкенда."
       },
+      "RawMetrics": {
+        "properties": {
+          "lex": {
+            "type": "number",
+            "title": "Lex",
+            "description": "ROUGE-L (precision) реферата относительно оригинала"
+          },
+          "sem": {
+            "type": "number",
+            "title": "Sem",
+            "description": "BERTScore F1 реферата относительно оригинала"
+          },
+          "comp": {
+            "type": "number",
+            "title": "Comp",
+            "description": "Коэффициент сжатия: длина реферата / длина оригинала (единица — из профиля, по умолчанию символы)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lex",
+          "sem",
+          "comp"
+        ],
+        "title": "RawMetrics",
+        "description": "Сырые базовые метрики (из TSM, для прозрачности траектории)."
+      },
       "RegistriesResponse": {
         "properties": {
           "instructions": {
@@ -1096,6 +1177,17 @@
             "type": "array",
             "title": "Keywords",
             "description": "K — ключевые термины по убыванию веса. Пустой список — генерация без терминов. KGS термины не извлекает"
+          },
+          "expected_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Encoder"
           },
           "profile_id": {
             "anyOf": [
@@ -1207,6 +1299,49 @@
       },
       "SummarizeResponse": {
         "properties": {
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encoder"
+          },
+          "profile_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Revision"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RawMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "summary": {
             "type": "string",
             "title": "Summary",

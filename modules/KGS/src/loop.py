@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
+from .tsm_client import TSMError
 from .config import settings
 from .policy import apply_policy
 from .prompt import build_prompt, build_revise_prompt
@@ -126,13 +127,22 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         # политикой theta.target_words: генерацию политика раздувает намеренно,
         # но оценка должна оставаться относительно запрошенной длины.
         _t = perf_counter()
+        expected = {}
+        if run.expected_encoder:
+            expected["expected_encoder"] = run.expected_encoder
+        if trajectory and trajectory[0].profile_revision:
+            expected["expected_revision"] = trajectory[0].profile_revision
         diag = tsm_client.diagnose(run.original_text, summary, run.profile_id,
-                                   target_words=eval_target_words)
+                                   target_words=eval_target_words, **expected)
+        if trajectory and diag.profile_revision != trajectory[0].profile_revision:
+            raise TSMError("Профиль изменился между итерациями. Запустите прогон повторно.")
         diag_s = perf_counter() - _t
 
         # 3. Запись итерации в траекторию H.
         record = IterationRecord(
             iteration=t, theta=theta, summary_text=summary,
+            profile_id=run.profile_id, encoder=diag.encoder,
+            profile_revision=diag.profile_revision, metrics=diag.metrics,
             z=diag.z, diag_class=diag.diag_class, q=diag.q,
             seconds=gen_s + diag_s, gen_seconds=gen_s, diag_seconds=diag_s,
         )
@@ -191,6 +201,9 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             "mode": run.mode,
             "lang": lang,
             "diagnose": diagnose,
+            "profile_id": best.profile_id,
+            "encoder": best.encoder,
+            "profile_revision": best.profile_revision,
             "use_keywords": run.use_keywords,
             "use_feedback": run.use_feedback,
             "revise": run.revise,

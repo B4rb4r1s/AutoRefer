@@ -48,6 +48,8 @@ class DiagnoseRequest(BaseModel):
     пишутся в similarity_metrics (FK). Иначе диагноз считается в памяти и не
     записывается (см. бриф §6 и решение Ф0).
     """
+    expected_encoder: Optional[str] = None
+    expected_revision: Optional[str] = None
     original_text: str = Field(min_length=1, description="Текст оригинала")
     summary_text: str = Field(min_length=1, description="Текст реферата")
     profile_id: str = Field(description="Калибровочный профиль (`GET /profiles`)")
@@ -79,6 +81,9 @@ class DiagnoseResponse(BaseModel):
     """Выход диагностики. Поле `class` сериализуется через алиас."""
     model_config = ConfigDict(populate_by_name=True)
 
+    profile_id: Optional[str] = None
+    encoder: Optional[str] = None
+    profile_revision: Optional[str] = None
     z: ZScores = Field(description="Отклонения по трём осям в единицах σ "
                                    "калибровочного корпуса")
     diag_class: DiagClass = Field(
@@ -118,6 +123,7 @@ class CalibrateRequest(BaseModel):
     опциональный `tag`. k-fold и бутстрэп — опциональны: `kfold` < 2 → обычные
     mean/std; `bootstrap` == 0 → без доверительных интервалов.
     """
+    update_profile: Optional[str] = None
     source: str = Field(default="480",
                         description="Набор публикаций (`publications.source`) с "
                                     "авторскими рефератами")
@@ -162,6 +168,8 @@ class CalibrateResponse(BaseModel):
 # ── /profiles ───────────────────────────────────────────────────────────
 class ProfileSummary(BaseModel):
     """Краткие сведения о профиле для списков выбора."""
+    is_default: bool = False
+    configured_encoder: Optional[str] = None
     profile_id: str = Field(description="Идентификатор профиля")
     label: Optional[str] = Field(default=None, description="Подпись профиля")
     created_at: Optional[str] = Field(default=None, description="Время создания")

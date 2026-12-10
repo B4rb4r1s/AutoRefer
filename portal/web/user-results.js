@@ -45,6 +45,9 @@ function renderUserResult(container, run) {
       container.append(el("details", { class: "user-result-details" }, [
         el("summary", { text: "Оценка качества" }),
         el("p", { text: diagnosis.join(" · ") }),
+        entry.encoder ? el("p", { text: [entry.profile_id, entry.encoder,
+          entry.metrics?.sem == null ? null : "BERTScore-F1 " + fmtNum(entry.metrics.sem)]
+          .filter(Boolean).join(" · ") }) : null,
       ]));
     }
   }

@@ -69,6 +69,78 @@
         }
       }
     },
+    "/profile-settings": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Profile Settings",
+        "operationId": "profile_settings_profile_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Edit Profile Settings",
+        "operationId": "edit_profile_settings_profile_settings_post",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "default",
+                "delete_profile",
+                "add_encoder",
+                "remove_encoder"
+              ],
+              "type": "string",
+              "title": "Action"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Value"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/profiles/{profile_id}": {
       "get": {
         "tags": [
@@ -414,6 +486,17 @@
     "schemas": {
       "CalibrateRequest": {
         "properties": {
+          "update_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Update Profile"
+          },
           "source": {
             "type": "string",
             "title": "Source",
@@ -593,6 +676,28 @@
       },
       "DiagnoseRequest": {
         "properties": {
+          "expected_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Encoder"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
           "original_text": {
             "type": "string",
             "minLength": 1,
@@ -659,6 +764,39 @@
       },
       "DiagnoseResponse": {
         "properties": {
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encoder"
+          },
+          "profile_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Revision"
+          },
           "z": {
             "$ref": "#/components/schemas/ZScores",
             "description": "Отклонения по трём осям в единицах σ калибровочного корпуса"
@@ -774,6 +912,22 @@
       },
       "ProfileSummary": {
         "properties": {
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default",
+            "default": false
+          },
+          "configured_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Encoder"
+          },
           "profile_id": {
             "type": "string",
             "title": "Profile Id",

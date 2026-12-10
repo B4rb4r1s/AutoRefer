@@ -1998,6 +1998,16 @@ def tsm_profiles():
     return tsm_client.profiles()
 
 
+@app.get("/api/profile-settings", tags=["reference"])
+def profile_settings():
+    return tsm_client.profile_settings()
+
+
+@app.post("/api/profile-settings", tags=["reference"])
+def edit_profile_settings(action: Literal["default", "delete_profile", "add_encoder", "remove_encoder"], value: str):
+    return tsm_client.edit_profile_settings(action, value)
+
+
 @app.get("/api/profiles/{profile_id}", tags=["reference"],
          summary="Полный профиль TSM",
          description="Содержимое калибровочного профиля целиком: μ/σ по "

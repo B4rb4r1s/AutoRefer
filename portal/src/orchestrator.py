@@ -184,6 +184,8 @@ def _generate(kgs, publication_id: Optional[int], text: str,
     """KGS-генерация; итог приводится к единой форме для history-UI."""
     theta_payload = cfg.theta0.to_payload() if cfg.theta0 else None
     prompt_options = {"prompts": cfg.prompts.model_dump(exclude_none=True)} if cfg.prompts else {}
+    if cfg.expected_encoder:
+        prompt_options["expected_encoder"] = cfg.expected_encoder
     started = perf_counter()
 
     # EN-режим — однопроходно, без диагноза (итерации требуют TSM). Итерационный
@@ -214,6 +216,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             "class": best.get("class"),
             "q": data.get("best_q"),
             "z": best.get("z"),
+            **{key: best.get(key) for key in ("profile_id", "encoder", "profile_revision", "metrics")},
             "model": data.get("model"),
             "abstract_id": data.get("abstract_id"),
             "iterations": data.get("total_iterations"),
@@ -245,6 +248,7 @@ def _generate(kgs, publication_id: Optional[int], text: str,
         "class": data.get("class"),
         "q": data.get("q"),
         "z": data.get("z"),
+        **{key: data.get(key) for key in ("profile_id", "encoder", "profile_revision", "metrics")},
         "model": data.get("model"),
         "abstract_id": data.get("abstract_id"),
         "iterations": 1,

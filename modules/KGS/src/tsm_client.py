@@ -29,6 +29,8 @@ class DiagnoseResult:
     diag_class: str          # "c1".."c7"
     q: float
     metrics: Optional[RawMetrics] = None
+    encoder: Optional[str] = None
+    profile_revision: Optional[str] = None
 
 
 class TSMError(RuntimeError):
@@ -46,6 +48,8 @@ class TSMClient(Protocol):
         publication_id: Optional[int] = None,
         abstract_id: Optional[int] = None,
         target_words: Optional[int] = None,
+        expected_encoder: Optional[str] = None,
+        expected_revision: Optional[str] = None,
     ) -> DiagnoseResult: ...
 
 
@@ -58,7 +62,8 @@ def _parse_response(data: dict) -> DiagnoseResult:
     except (KeyError, TypeError, ValueError) as exc:
         raise TSMError(f"Неожиданный формат ответа TSM /diagnose: {data!r}") from exc
     metrics = RawMetrics(**data["metrics"]) if data.get("metrics") else None
-    return DiagnoseResult(z=z, diag_class=diag_class, q=q, metrics=metrics)
+    return DiagnoseResult(z=z, diag_class=diag_class, q=q, metrics=metrics,
+                          encoder=data.get("encoder"), profile_revision=data.get("profile_revision"))
 
 
 class HttpTSMClient:
@@ -76,6 +81,8 @@ class HttpTSMClient:
         publication_id: Optional[int] = None,
         abstract_id: Optional[int] = None,
         target_words: Optional[int] = None,
+        expected_encoder: Optional[str] = None,
+        expected_revision: Optional[str] = None,
     ) -> DiagnoseResult:
         payload = {
             "original_text": original_text,
@@ -90,6 +97,10 @@ class HttpTSMClient:
         # Целевая длина реферата (заданная оператором): TSM нормирует ось сжатия
         # относительно цели, а не корпусного среднего (иначе короткий реферат
         # при большой цели ошибочно классифицируется как «недостаточное сжатие»).
+        if expected_encoder:
+            payload["expected_encoder"] = expected_encoder
+        if expected_revision:
+            payload["expected_revision"] = expected_revision
         if target_words is not None:
             payload["target_words"] = target_words
         try:
@@ -108,7 +119,12 @@ class HttpTSMClient:
             raise TSMError(
                 f"TSM /diagnose вернул {resp.status_code}: {resp.text[:300]}"
             )
-        return _parse_response(resp.json())
+        result = _parse_response(resp.json())
+        if expected_encoder and result.encoder != expected_encoder:
+            raise TSMError("TSM не подтвердил запрошенный энкодер")
+        if expected_revision and result.profile_revision != expected_revision:
+            raise TSMError("TSM не подтвердил версию профиля")
+        return result
 
 
 def _tokens(text: str) -> list[str]:
@@ -137,7 +153,11 @@ class DummyTSMClient:
         publication_id: Optional[int] = None,
         abstract_id: Optional[int] = None,
         target_words: Optional[int] = None,
+        expected_encoder: Optional[str] = None,
+        expected_revision: Optional[str] = None,
     ) -> DiagnoseResult:
+        if expected_encoder and expected_encoder != "dummy":
+            raise TSMError("Включена заглушка TSM, запрошен рабочий энкодер")
         orig = _tokens(original_text)
         summ = _tokens(summary_text)
         n_orig = max(len(orig), 1)
@@ -159,7 +179,7 @@ class DummyTSMClient:
         q = math.exp(-(z_lex ** 2 + z_sem ** 2 + z_comp ** 2) / 6.0)
 
         return DiagnoseResult(
-            z=ZScores(lex=z_lex, sem=z_sem, comp=z_comp),
+            encoder="dummy", z=ZScores(lex=z_lex, sem=z_sem, comp=z_comp),
             diag_class=diag_class,
             q=min(1.0, max(0.0, q)),
             metrics=RawMetrics(lex=lex, sem=jac, comp=comp),

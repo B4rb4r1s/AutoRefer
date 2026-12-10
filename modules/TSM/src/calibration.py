@@ -24,7 +24,7 @@ from scipy import stats
 from . import db
 from . import q_kernel as qk
 from .config import settings
-from .metrics import (bertscore_f1_batch, compression_ratio_chars,
+from .metrics import (bertscore_f1_batch, calibration_layers, compression_ratio_chars,
                       rouge_l_precision)
 from .profile import (
     AxisStats,
@@ -33,6 +33,10 @@ from .profile import (
     MetricConvention,
     NuBounds,
     ProfileMeta,
+    catalog_lock,
+    profile_path,
+    ProfileError,
+    load_profile,
     save_profile,
 )
 from .schemas import CalibrateRequest, RawMetrics
@@ -196,6 +200,26 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
     if not settings.db_dsn:
         raise ValueError("DB_DSN не задан — калибровка требует доступ к БД")
 
+    profile_id = req.update_profile or _slug(req.label or f"calib_{req.source}_{date.today().isoformat()}")
+    path = profile_path(settings.profiles_dir, profile_id)
+    previous = path.read_bytes() if path.exists() else None
+    if req.update_profile and previous is None:
+        raise ValueError("Обновляемый профиль не найден")
+    if not req.update_profile and previous is not None:
+        raise ValueError("ID уже занят. Задайте другую метку или выберите обновление профиля.")
+
+    if req.update_profile:
+        try:
+            old = load_profile(settings.profiles_dir, profile_id)
+        except ProfileError:
+            if not req.encoder:
+                raise ValueError("Для восстановления профиля явно укажите энкодер")
+        else:
+            defaults = dict(old.meta.parameters)
+            if old.hyperparams:
+                defaults.update(old.hyperparams.model_dump())
+            defaults.update(encoder=old.metric_convention.encoder, label=old.label)
+            req = CalibrateRequest.model_validate({**defaults, **req.model_dump(exclude_unset=True)})
     pairs = db.read_calibration_pairs(settings.db_dsn, req.source, req.tag)
     if not pairs:
         raise ValueError(
@@ -203,7 +227,9 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
             + (f", tag={req.tag!r}" if req.tag else "")
         )
 
-    encoder = req.encoder or settings.encoder
+    encoder = (req.encoder or settings.encoder).strip()
+    if not encoder:
+        raise ValueError("Укажите энкодер BERTScore")
     writer = db.get_writer()
     samples: list[tuple[float, float, float]] = []
     ids: list = []
@@ -226,7 +252,6 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
                 comparison_type=db.COMPARISON_CALIBRATION,
             )
 
-    profile_id = _slug(req.label or f"calib_{req.source}_{date.today().isoformat()}")
     profile = build_profile(
         profile_id, samples,
         h_lex=req.h_lex, h_sem=req.h_sem, h_comp=req.h_comp,
@@ -235,5 +260,11 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
         encoder=encoder, label=req.label, lemmatization=settings.lemmatize,
         sample_ids=ids,
     )
-    save_profile(profile, settings.profiles_dir)
+    profile.metric_convention.num_layers = calibration_layers(encoder)
+    profile.meta.parameters = {**req.model_dump(exclude={"update_profile"}), "encoder": encoder}
+    with catalog_lock(settings.profiles_dir):
+        current = path.read_bytes() if path.exists() else None
+        if current != previous:
+            raise ValueError("Профиль изменился во время калибровки. Повторите операцию.")
+        save_profile(profile, settings.profiles_dir)
     return profile

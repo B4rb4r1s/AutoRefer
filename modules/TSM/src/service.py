@@ -74,7 +74,8 @@ def diagnose_texts(
     _require_calibrated(profile)
     conv = profile.metric_convention
     s_lex = M.rouge_l_precision(original_text, summary_text, conv.lemmatization)
-    s_sem = M.bertscore_f1(original_text, summary_text, encoder=conv.encoder)
+    layers = {"num_layers": conv.num_layers} if conv.num_layers is not None else {}
+    s_sem = M.bertscore_f1(original_text, summary_text, encoder=conv.encoder, **layers)
     s_comp = M.compression_ratio(original_text, summary_text, conv.compression_unit)
     metrics = RawMetrics(lex=s_lex, sem=s_sem, comp=s_comp)
 

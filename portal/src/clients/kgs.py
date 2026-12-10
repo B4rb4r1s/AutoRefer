@@ -59,11 +59,12 @@ class HttpKGSClient(BaseHttpClient):
         publication_id: Optional[int] = None,
         aspect: Optional[str] = None,
         prompts: Optional[dict] = None,
+        expected_encoder: Optional[str] = None,
     ) -> dict:
         return self._post("/summarize", _drop_none({
             "original_text": original_text,
             "keywords": keywords,
-            "profile_id": profile_id,
+            "profile_id": profile_id, "expected_encoder": expected_encoder,
             "theta": theta,
             "model": model,
             "backend": backend,
@@ -93,11 +94,12 @@ class HttpKGSClient(BaseHttpClient):
         publication_id: Optional[int] = None,
         aspect: Optional[str] = None,
         prompts: Optional[dict] = None,
+        expected_encoder: Optional[str] = None,
     ) -> dict:
         return self._post("/iterate", _drop_none({
             "original_text": original_text,
             "keywords": keywords,
-            "profile_id": profile_id,
+            "profile_id": profile_id, "expected_encoder": expected_encoder,
             "use_keywords": use_keywords,
             "use_feedback": use_feedback,
             "revise": revise,
@@ -154,7 +156,7 @@ class DummyKGSClient:
 
     def summarize(self, original_text, keywords, profile_id=None, theta=None,
                     model=None, backend=None, think=None, num_ctx=None,
-                    lang="ru", publication_id=None, aspect=None, prompts=None) -> dict:
+                    lang="ru", publication_id=None, aspect=None, prompts=None, expected_encoder=None) -> dict:
         diag = (None, None, None) if lang == "en" else ("c1", 0.9, dict(_DUMMY_Z))
         return {
             "summary": _dummy_summary(original_text),
@@ -166,7 +168,7 @@ class DummyKGSClient:
     def iterate(self, original_text, keywords, profile_id=None, use_keywords=None,
                 use_feedback=None, revise=None, theta0=None, t_max=None,
                 model=None, backend=None, think=None, num_ctx=None,
-                lang="ru", publication_id=None, aspect=None, prompts=None) -> dict:
+                lang="ru", publication_id=None, aspect=None, prompts=None, expected_encoder=None) -> dict:
         theta = {"instruction": "INSTR_NEUTRAL", "fmt": "FMT_LIST",
                  "k": 15, "temperature": 0.3, "target_words": None}
         record = {

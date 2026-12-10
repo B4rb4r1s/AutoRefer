@@ -19,7 +19,7 @@ from src import q_kernel as qk
 from src import service
 from src.config import settings
 from src.profile import (CalibrationProfile, ProfileError, list_profiles,
-                         load_profile, save_profile)
+                         load_profile, save_profile, catalog_lock, profile_path)
 
 from . import data, figures, styling
 
@@ -260,6 +260,7 @@ def build_view(_n, selected_profile, source, tag, lex, lexm, sem, semm, comp,
                 df, h_lex=float(h_lex), h_sem=float(h_sem), h_comp=float(h_comp),
                 beta=float(beta), alpha=float(alpha),
                 lex_mode=lex, rouge_measure=lexm, comp_unit=comp)
+            profile.meta.parameters["unverified_metric_source"] = True
         oa_z = data.classify_df(df[df["comparison"] == "OT-AR"], profile)
         models = sorted(df[df["comparison"] == "OT-SR"]["model"].unique())
         ref_fig = figures.reference_distribution(oa_z, profile)
@@ -394,10 +395,19 @@ def do_save(_n, prof_dict, label):
     if not prof_dict:
         return "Нет калибровки для сохранения."
     profile = CalibrationProfile.model_validate(prof_dict)
+    if profile.meta.parameters.get("unverified_metric_source"):
+        return ("У архивных метрик отсутствует ID энкодера. Для рабочего профиля "
+                "откройте «Инструменты → Калибровка» и пересчитайте метрики на текстах.")
     if label:
         profile.profile_id = label
         profile.label = label
-    path = save_profile(profile, settings.profiles_dir)
+    try:
+        with catalog_lock(settings.profiles_dir):
+            if profile_path(settings.profiles_dir, profile.profile_id).exists():
+                return "ID уже занят. Для обновления используйте калибровку в портале."
+            path = save_profile(profile, settings.profiles_dir)
+    except ProfileError as exc:
+        return str(exc)
     return f"Сохранён профиль: {path.name}"
 
 
@@ -477,7 +487,7 @@ def update_probe(zl, zs, zc, hl, hs, hc, beta, alpha, metrics_json, prof_dict):
 @app.callback(Output("dd-profile-manual", "options"),
               Output("dd-profile-models", "options"), Input("tabs", "value"))
 def fill_profiles(_tab):
-    opts = [{"label": p.profile_id, "value": p.profile_id}
+    opts = [{"label": f"{p.profile_id} · {p.metric_convention.encoder}", "value": p.profile_id}
             for p in list_profiles(settings.profiles_dir)]
     return opts, opts
 

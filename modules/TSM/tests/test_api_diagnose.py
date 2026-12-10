@@ -146,3 +146,12 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_expected_encoder_rejected_before_metrics():
+    response = client.post("/diagnose", json={
+        "profile_id": "p_test", "original_text": "статья", "summary_text": "реферат",
+        "expected_encoder": "another/encoder",
+    })
+    assert response.status_code == 409
+    assert ENC in response.json()["detail"]

@@ -8,11 +8,13 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import FastAPI, HTTPException, Path
 
 from . import calibration, db, service, validation
 from .config import settings
-from .profile import CalibrationProfile, ProfileError, list_profiles, load_profile
+from .profile import catalog, change_catalog, profile_revision, CalibrationProfile, ProfileError, list_profiles, load_profile
 from .schemas import (
     CalibrateRequest,
     CalibrateResponse,
@@ -139,15 +141,29 @@ def get_profiles() -> list[ProfileSummary]:
     энкодерами, несравнимы между собой, и при загрузке это проверяется.
     """
     summaries: list[ProfileSummary] = []
+    default = profile_settings()["default_profile"]
     for p in list_profiles(settings.profiles_dir):
         summaries.append(ProfileSummary(
-            profile_id=p.profile_id,
+            profile_id=p.profile_id, is_default=p.profile_id == default, configured_encoder=settings.encoder,
             label=p.label,
             created_at=p.created_at,
             encoder=p.metric_convention.encoder,
             corpus_size=p.meta.corpus_size,
         ))
-    return summaries
+    return sorted(summaries, key=lambda p: not p.is_default)
+
+
+@app.get("/profile-settings", tags=["profiles"])
+def profile_settings():
+    return catalog(settings.profiles_dir, settings.encoder)
+
+
+@app.post("/profile-settings", tags=["profiles"])
+def edit_profile_settings(action: Literal["default", "delete_profile", "add_encoder", "remove_encoder"], value: str):
+    try:
+        return change_catalog(settings.profiles_dir, settings.encoder, action, value)
+    except ProfileError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
 
 
 @app.get("/profiles/{profile_id}", tags=["profiles"],
@@ -200,6 +216,11 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
                    "(или оба отсутствовать).",
         )
     profile = _load_or_404(req.profile_id)
+    revision = profile_revision(profile)
+    if req.expected_encoder and req.expected_encoder != profile.metric_convention.encoder:
+        raise HTTPException(409, detail=f"Запрошен {req.expected_encoder}, энкодер профиля {profile.metric_convention.encoder}")
+    if req.expected_revision and req.expected_revision != revision:
+        raise HTTPException(409, detail="Профиль изменился после начала прогона")
     try:
         metrics, z, cls, q, components = service.diagnose_texts(
             profile, req.original_text, req.summary_text,
@@ -214,7 +235,8 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
                 req.publication_id, req.abstract_id, metrics,
                 comparison_type=db.COMPARISON_DIAGNOSIS,
             )
-    return DiagnoseResponse(z=z, diag_class=cls, q=q, metrics=metrics,
+    return DiagnoseResponse(profile_id=profile.profile_id, encoder=profile.metric_convention.encoder,
+                            profile_revision=revision, z=z, diag_class=cls, q=q, metrics=metrics,
                             components=QComponents(**components))
 
 

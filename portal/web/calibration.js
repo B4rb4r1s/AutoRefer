@@ -5,10 +5,10 @@ const $ = (id) => document.getElementById(id);
 const RUNNING = new Set(["pending", "running"]);
 
 // Поля параметров TSM /calibrate (контракт TSM swagger). Числовые — числами.
-const NUM_FIELDS = ["h_sem", "h_comp", "beta", "alpha", "kfold", "bootstrap"];
-const STR_FIELDS = ["source", "tag", "label", "encoder"];
+const NUM_FIELDS = ["h_lex", "h_sem", "h_comp", "beta", "alpha", "kfold", "bootstrap"];
+const STR_FIELDS = ["source", "tag", "label", "encoder", "update_profile"];
 
-let calTimer = null;
+let listTimer = null;
 let calActive = false;      // калибровка идёт — не переопределять кнопку гейтингом
 let lastServices = null;
 
@@ -19,6 +19,26 @@ async function init() {
   refreshServices();
   setInterval(refreshServices, 10000);
 
+  $("encoder-add").onclick = () => editCatalog("add_encoder", $("encoder-name").value.trim());
+  $("encoder-remove").onclick = () => editCatalog("remove_encoder", $("encoder-remove-name").value);
+  $("update_profile").onchange = async () => {
+    const id = $("update_profile").value;
+    if (!id) return;
+    if ($("update_profile").selectedOptions[0]?.dataset.invalid) {
+      $("msg").textContent = "Выберите энкодер и выборку для новой калибровки этого файла.";
+      return;
+    }
+    try {
+      const p = await api("/api/profiles/" + encodeURIComponent(id));
+      if ($("update_profile").value !== id) return;
+      $("encoder").value = p.metric_convention.encoder;
+      $("label").value = p.label || id;
+      for (const key of ["h_lex", "h_sem", "h_comp", "beta", "alpha"]) $(key).value = p.hyperparams?.[key] ?? "";
+      for (const key of ["source", "tag", "bootstrap", "kfold"]) {
+        if (key in (p.meta?.parameters || {})) $(key).value = p.meta.parameters[key] ?? "";
+      }
+    } catch (e) { $("msg").textContent = e.message; }
+  };
   $("run-calibration").addEventListener("click", startCalibration);
   $("reload-profiles").addEventListener("click", loadProfiles);
   await Promise.all([loadCalibrations(), loadProfiles()]);
@@ -50,6 +70,8 @@ function collectParams() {
 
 async function startCalibration() {
   $("msg").textContent = "";
+  if (!$("encoder").value) { $("msg").textContent = "Выберите энкодер"; return; }
+  if ($("update_profile").value && !confirm("Пересчитать и заменить профиль " + $("update_profile").value + "?")) return;
   calActive = true;
   $("run-calibration").disabled = true;
   try {
@@ -70,21 +92,22 @@ function watchCalibration(calId) {
   const poll = async () => {
     let info;
     try { info = await api("/api/runs/" + calId); }
-    catch (e) { badge.textContent = "ошибка опроса: " + e.message; return; }
+    catch (e) { badge.textContent = "Ошибка опроса: " + e.message; setTimeout(poll, 5000); return; }
 
-    if (["done", "error", "cancelled"].includes(info.status)) {
+    if (["done", "error", "cancelled", "interrupted"].includes(info.status)) {
       const label = info.status === "done"
         ? `готово — профиль ${info.result && info.result.profile_id}`
         : (info.status === "error" ? "ошибка: " + (info.error || "") : info.status);
       badge.replaceChildren(document.createTextNode(label));
-      $("run-calibration").disabled = false;
+      calActive = false;
+      if (lastServices) applyGating(lastServices);
       loadCalibrations();
       loadProfiles();
       return;
     }
     badge.replaceChildren(el("span", { class: "spinner" }),
       document.createTextNode(" калибровка #" + calId + " выполняется…"));
-    calTimer = setTimeout(poll, 1500);
+    setTimeout(poll, 1500);
   };
   poll();
 }
@@ -111,9 +134,9 @@ async function loadCalibrations() {
       ]);
     }));
     // Автообновление, пока есть незавершённые калибровки.
-    clearTimeout(calTimer);
+    clearTimeout(listTimer);
     if (d.items.some((it) => RUNNING.has(it.status))) {
-      calTimer = setTimeout(loadCalibrations, 2000);
+      listTimer = setTimeout(loadCalibrations, 2000);
     }
   } catch (e) {
     tbody.replaceChildren(el("tr", {}, el("td", { colspan: "5", class: "notice",
@@ -127,10 +150,38 @@ function statusPill(status) {
   return el("span", { class: "pill " + kind, text: status });
 }
 
+async function editCatalog(action, value) {
+  try {
+    await api("/api/profile-settings?" + new URLSearchParams({ action, value }), { method: "POST" });
+    $("catalog-msg").textContent = "Настройки сохранены.";
+    await loadProfiles();
+  } catch (e) { $("catalog-msg").textContent = e.message; }
+}
+
+function deleteProfile(id) {
+  if (confirm("Удалить профиль " + id + "? Для повторной диагностики он станет недоступен."))
+    editCatalog("delete_profile", id);
+}
+
 async function loadProfiles() {
   const tbody = $("profile-rows");
   try {
-    const profiles = await api("/api/profiles");
+    const [profiles, state] = await Promise.all([api("/api/profiles"), api("/api/profile-settings")]);
+    for (const id of ["encoder", "encoder-remove-name"]) {
+      const previous = $(id).value;
+      $(id).replaceChildren(...state.encoders.map(text => el("option", { value: text, text })));
+      $(id).value = state.encoders.includes(previous) ? previous : state.configured_encoder;
+    }
+    $("encoder-config").textContent = "Энкодер сервиса: " + state.configured_encoder +
+      ". При диагностике TSM использует энкодер выбранного профиля.";
+    $("profile-issues").replaceChildren(...Object.entries(state.issues).map(([id, issue]) =>
+      el("p", {}, [issue, " ", el("button", { text: "Удалить", onclick: () => deleteProfile(id) })])));
+    const selected = $("update_profile").value;
+    $("update_profile").replaceChildren(el("option", { value: "", text: "Создать новый" }),
+      ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id })),
+      ...Object.keys(state.issues).map(id => el("option", { value: id, text: id + " · восстановить", "data-invalid": "true" })));
+    $("update_profile").value = selected;
+
     if (!profiles.length) {
       tbody.replaceChildren(el("tr", {}, el("td", { colspan: "5", class: "muted",
         text: "профилей нет — запустите калибровку" })));
@@ -139,11 +190,17 @@ async function loadProfiles() {
     tbody.replaceChildren(...profiles.map((p) => {
       const created = (p.created_at || "").replace("T", " ").slice(0, 19);
       return el("tr", { class: "clickable", onclick: () => showProfile(p.profile_id) }, [
-        el("td", { text: p.profile_id }),
+        el("td", { text: p.profile_id + (p.is_default ? " (по умолчанию)" : "") }),
         el("td", { text: p.label || "—" }),
-        el("td", { text: p.encoder || "—" }),
+        el("td", { text: p.encoder + (p.encoder !== state.configured_encoder ? " · отличается от настройки сервиса" : "") }),
         el("td", { text: p.corpus_size != null ? String(p.corpus_size) : "—" }),
         el("td", { class: "muted", text: created }),
+        el("td", { onclick: e => e.stopPropagation() }, [
+          el("button", { text: p.is_default ? "Снять по умолчанию" : "По умолчанию",
+            onclick: () => editCatalog("default", p.is_default ? "" : p.profile_id) }),
+          el("button", { text: "Удалить", disabled: p.is_default ? "" : null,
+            onclick: () => deleteProfile(p.profile_id) }),
+        ]),
       ]);
     }));
   } catch (e) {

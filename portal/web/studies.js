@@ -64,7 +64,9 @@ function applyGating(svc) {
 async function loadReference() {
   try {
     const profiles = await api("/api/profiles");
-    fillSelect($("base-profile"), profiles.map((p) => p.profile_id));
+    $("base-profile").replaceChildren(el("option", { value: "", text: "Выберите профиль и энкодер" }),
+      ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id + " · " + p.encoder })));
+    $("base-profile").value = profiles.find(p => p.is_default)?.profile_id || "";
     fillChecks($("ax-profiles"), profiles.map((p) => p.profile_id));
   } catch (e) { $("base-profile").replaceChildren(el("option", { text: "(TSM недоступен)" })); }
   try {

@@ -4001,6 +4001,78 @@
         }
       }
     },
+    "/api/profile-settings": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Profile Settings",
+        "operationId": "profile_settings_api_profile_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Edit Profile Settings",
+        "operationId": "edit_profile_settings_api_profile_settings_post",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "default",
+                "delete_profile",
+                "add_encoder",
+                "remove_encoder"
+              ],
+              "type": "string",
+              "title": "Action"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Value"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profiles/{profile_id}": {
       "get": {
         "tags": [
@@ -5757,6 +5829,17 @@
             "title": "Clean",
             "description": "применить очистку к переданному тексту",
             "default": false
+          },
+          "expected_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Encoder"
           }
         },
         "type": "object",

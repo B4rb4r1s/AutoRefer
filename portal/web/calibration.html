@@ -24,6 +24,7 @@
   <div class="card">
     <h3>Параметры калибровки</h3>
     <div class="grid">
+      <label><span>Профиль для калибровки</span><select id="update_profile"><option value="">Создать новый</option></select></label>
       <label><span>source (выборка пар)</span>
         <input type="text" id="source" value="480"></label>
       <label><span>tag (научная область)</span>
@@ -31,7 +32,8 @@
       <label><span>label (метка профиля)</span>
         <input type="text" id="label" placeholder="необязательно"></label>
       <label><span>encoder (энкодер BERTScore)</span>
-        <input type="text" id="encoder" placeholder="канон TSM по умолчанию"></label>
+        <select id="encoder"></select></label>
+      <label><span>h_lex</span><input type="number" id="h_lex" step="0.1" placeholder="1.0"></label>
       <label><span>h_sem</span><input type="number" id="h_sem" step="0.1" placeholder="2.0"></label>
       <label><span>h_comp</span><input type="number" id="h_comp" step="0.1" placeholder="1.5"></label>
       <label><span>beta</span><input type="number" id="beta" step="0.1" placeholder="2.0"></label>
@@ -49,6 +51,15 @@
     </div>
   </div>
 
+  <h2>Энкодеры BERTScore</h2>
+  <div class="card">
+    <p id="encoder-config" class="muted"></p>
+    <div class="row"><label>Модель Hugging Face<input id="encoder-name" placeholder="организация/модель"></label>
+      <button id="encoder-add">Добавить в список</button>
+      <label>Энкодер каталога<select id="encoder-remove-name"></select></label>
+      <button id="encoder-remove">Убрать из списка</button></div>
+    <p id="catalog-msg" role="status"></p><div id="profile-issues" class="notice"></div>
+  </div>
   <h2>Калибровки</h2>
   <div class="card">
     <table>
@@ -62,7 +73,7 @@
   <div class="card">
     <table>
       <thead><tr><th>profile_id</th><th>метка</th><th>энкодер</th><th>выборка</th>
-        <th>создан</th></tr></thead>
+        <th>создан</th><th>Действия</th></tr></thead>
       <tbody id="profile-rows"><tr><td colspan="5" class="muted">загрузка…</td></tr></tbody>
     </table>
     <details id="profile-detail" hidden style="margin-top:1rem">

@@ -178,8 +178,14 @@ def _get_scorer(enc: str, num_layers: int | None, device: str):
         scorer = BERTScorer(device=device, **kwargs)
         _cap_tokenizer(scorer)
         _SCORER_CACHE[key] = scorer
+        _SCORER_CACHE[(enc, scorer.num_layers, device)] = scorer
         logger.info("TSM: BERTScore готов за %.1f с", perf_counter() - started)
         return scorer
+
+
+def calibration_layers(encoder: str) -> int:
+    scorer = _get_scorer(encoder, settings.bertscore_num_layers, settings.bertscore_device)
+    return scorer.num_layers
 
 
 def bertscore_f1(original_text: str, summary_text: str,
