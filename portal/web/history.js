@@ -2,7 +2,7 @@
 // клик по строке → детали (результат через общий renderResult + конфигурация).
 
 const $ = (id) => document.getElementById(id);
-let listRequest = 0;
+
 
 async function init() {
   fetch("/health").then((r) => r.json())
@@ -10,28 +10,8 @@ async function init() {
   if (openLinkedHistoryRun("/history", showDetail)) return;
   refreshServices();
   setInterval(refreshServices, 10000);
-  $("reload").addEventListener("click", loadRuns);
-  $("f-kind").addEventListener("change", loadRuns);
-  $("f-status").addEventListener("change", loadRuns);
-  loadRuns();
-}
-
-async function loadRuns() {
-  const request = ++listRequest;
-  const params = new URLSearchParams();
-  if ($("f-kind").value) params.set("kind", $("f-kind").value);
-  if ($("f-status").value) params.set("status", $("f-status").value);
-  const tbody = $("rows");
-  try {
-    const items = await api("/api/history/versions?" + params);
-    if (request !== listRequest) return;
-    $("msg").textContent = items.length ? "" : "Прогонов нет.";
-    tbody.replaceChildren(...articleHistory(items, rowFor));
-  } catch (e) {
-    if (request !== listRequest) return;
-    $("msg").textContent = "Не удалось загрузить историю — " + e.message;
-    tbody.replaceChildren();
-  }
+  mountHistory({ list: $("rows"), status: $("msg"), refresh: $("reload"),
+    filters: { kind: $("f-kind"), status: $("f-status") }, versionRows: rowFor });
 }
 
 function rowFor(info) {

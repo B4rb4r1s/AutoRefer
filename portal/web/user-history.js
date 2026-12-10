@@ -1,19 +1,5 @@
 const $ = (id) => document.getElementById(id);
 
-async function loadHistory() {
-  const status = $("user-history-status");
-  const refresh = $("user-history-refresh");
-  refresh.disabled = true;
-  status.textContent = "Загружаем историю…";
-  try {
-    const items = await api("/api/history/versions?kind=single");
-    $("user-history-list").replaceChildren(...articleHistory(items, historyItem));
-    status.textContent = items.length ? "" : "Одиночных прогонов пока нет.";
-  } catch (e) {
-    status.textContent = "Не удалось загрузить историю — " + e.message;
-  } finally { refresh.disabled = false; }
-}
-
 function historyItem(run) {
   return historyRows(run, [
     historyStatus(run, USER_RUN_STATUS[run.status]),
@@ -45,6 +31,6 @@ function showHistoryResult(container, run) {
 }
 
 if (!openLinkedHistoryRun("/user/history", showHistoryResult)) {
-  $("user-history-refresh").addEventListener("click", loadHistory);
-  loadHistory();
+  mountHistory({ list: $("user-history-list"), status: $("user-history-status"),
+    refresh: $("user-history-refresh"), filters: {}, defaultKind: "single", versionRows: historyItem });
 }

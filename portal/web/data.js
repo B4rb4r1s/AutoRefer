@@ -65,6 +65,10 @@ async function loadOverview() {
   if (toolView && toolView !== "statistics") return;
   const box = $("overview");
   const coverage = $("coverage");
+  const refresh = $("reload-overview");
+  refresh.disabled = true;
+  coverage.hidden = true;
+  box.replaceChildren(loadingIndicator("Загружаем статистику БД…"));
   try {
     const d = await api("/api/data/overview" + (toolView ? "?include_coverage=true" : ""));
     const cards = [];
@@ -104,7 +108,7 @@ async function loadOverview() {
   } catch (e) {
     coverage.hidden = true;
     box.replaceChildren(el("p", { class: "notice", text: e.message }));
-  }
+  } finally { refresh.disabled = false; }
 }
 
 function overviewCard(title, children) {

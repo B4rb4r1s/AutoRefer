@@ -314,7 +314,8 @@ class PortalDB(Database):
             return row["status"] if row else None
 
     @_resilient
-    def history_index(self, kind: Optional[str], status: Optional[str]) -> list[dict]:
+    def history_index(self, kind: Optional[str], status: Optional[str],
+                      page: int, page_size: int) -> list[dict]:
         """Метаданные версий без текстов, промптов и траекторий генерации."""
         conditions, params = [], []
         for column, value in (("r.kind", kind), ("r.status", status)):
@@ -324,10 +325,22 @@ class PortalDB(Database):
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
         with self.cursor(commit=False) as cur:
             cur.execute(f"""
+                WITH members AS MATERIALIZED (
+                    SELECT r.id, CASE
+                        WHEN r.kind NOT IN ('single', 'experiment_item') OR r.publication_id IS NULL
+                            THEN 'r' || r.id
+                        WHEN p.source = 'portal' AND p.full_text <> ''
+                            THEN 't' || encode(sha256(convert_to(p.full_text, 'UTF8')), 'hex')
+                        ELSE 'p' || r.publication_id END AS article_key
+                    FROM portal_runs r LEFT JOIN publications p ON p.id = r.publication_id
+                    {where}
+                ), page_groups AS (
+                    SELECT article_key, count(*) OVER () AS group_count
+                    FROM members GROUP BY article_key ORDER BY max(id) DESC
+                    LIMIT %s OFFSET %s
+                )
                 SELECT r.id AS run_id, r.kind, r.status, r.created_at, r.publication_id,
-                       p.title, CASE WHEN p.source = 'portal' AND p.full_text <> ''
-                           THEN encode(sha256(convert_to(p.full_text, 'UTF8')), 'hex')
-                       END AS text_hash,
+                       p.title, g.article_key, g.group_count,
                        r.config->>'model' AS model,
                        r.config->'theta0'->>'target_words' AS target_words,
                        jsonb_build_object('class', r.result->'class', 'q', r.result->'q',
@@ -343,9 +356,11 @@ class PortalDB(Database):
                                THEN r.result->'aspects' ELSE '[]'::jsonb END) a
                            WHERE coalesce(a->>'summary', '') <> ''
                        )) AS has_summary
-                FROM portal_runs r LEFT JOIN publications p ON p.id = r.publication_id
-                {where} ORDER BY r.id DESC
-            """, params)
+                FROM page_groups g JOIN members m USING (article_key)
+                JOIN portal_runs r ON r.id = m.id
+                LEFT JOIN publications p ON p.id = r.publication_id
+                ORDER BY r.id DESC
+            """, [*params, page_size, (page - 1) * page_size])
             return cur.fetchall()
 
     @_resilient

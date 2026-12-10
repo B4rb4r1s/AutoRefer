@@ -31,6 +31,10 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+function loadingIndicator(text) {
+  return el("span", { class: "loading-indicator", role: "status", text });
+}
+
 function classPill(cls) {
   if (!cls) return el("span", { class: "muted", text: "—" });
   const info = CLASS_INFO[cls];

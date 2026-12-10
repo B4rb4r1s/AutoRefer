@@ -202,3 +202,11 @@ pre { background: var(--pill-bg); padding: .7rem; border-radius: 6px;
 .article-versions > details, .version-output:not(:empty) { margin-top: .75rem; }
 .version-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
 .version-columns > section { min-width: 0; }
+.history-pagination { margin: 1rem 0; }
+.loading-indicator { display: inline-flex; gap: .55em; align-items: center; color: CanvasText; }
+.loading-indicator::before {
+  content: ""; width: .85em; height: .85em; border: 2px solid var(--border);
+  border-top-color: var(--accent); border-radius: 50%; animation: loading-spin .8s linear infinite;
+}
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading-indicator::before { animation: none; } }

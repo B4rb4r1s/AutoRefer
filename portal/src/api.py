@@ -373,9 +373,13 @@ def list_runs(
 
 
 @app.get("/api/history/versions", include_in_schema=False)
-def history_versions(kind: Optional[str] = None, status: Optional[str] = None):
+def history_versions(kind: Optional[str] = None, status: Optional[str] = None,
+                     page: int = Query(1, ge=1, le=2147483647)):
     with _db() as db:
-        return db.history_index(kind, status)
+        page_size = 20
+        rows = db.history_index(kind, status, page, page_size)
+    total = rows[0]["group_count"] if rows else 0
+    return {"items": rows, "pages": (total + page_size - 1) // page_size}
 
 
 @app.get("/api/runs/{run_id}", response_model=RunInfo, tags=["runs"],

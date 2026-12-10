@@ -8,7 +8,7 @@ function openLinkedHistoryRun(historyPath, renderDetail) {
 
 async function showLinkedRun(runId, historyPath, renderDetail) {
   const content = el("section", { class: "card" },
-    el("p", { class: "muted", role: "status", text: "Загружаем результат…" }));
+    loadingIndicator("Загружаем результат…"));
   document.querySelector("main").replaceChildren(
     el("a", { href: historyPath, text: "← К истории прогонов" }),
     el("h2", { text: "Прогон #" + runId }),
@@ -48,7 +48,7 @@ function historyRows(run, cells, renderDetail) {
     if (!opening || loading || complete) return;
 
     loading = true;
-    content.replaceChildren(el("p", { class: "muted", role: "status", text: "Загружаем результат…" }));
+    content.replaceChildren(loadingIndicator("Загружаем результат…"));
     try {
       const current = await api("/api/runs/" + run.run_id);
       if (!content.isConnected) return;
@@ -91,13 +91,64 @@ function versionParameters(run, developer = false) {
   return el("td", { text: values.join(" · ") || "—" });
 }
 
+function mountHistory({ list, status, refresh, filters, versionRows, defaultKind }) {
+  const previous = document.getElementById("history-prev");
+  const next = document.getElementById("history-next");
+  const label = document.getElementById("history-page");
+  let page = 1;
+  let pages = 0;
+  let request = 0;
+
+  async function load(target) {
+    const token = ++request;
+    const params = new URLSearchParams({ page: target });
+    if (defaultKind) params.set("kind", defaultKind);
+    for (const [name, field] of Object.entries(filters)) {
+      if (field.value) params.set(name, field.value);
+    }
+    previous.disabled = next.disabled = refresh.disabled = true;
+    status.replaceChildren(loadingIndicator("Загружаем историю…"));
+    list.setAttribute("aria-busy", "true");
+    try {
+      const data = await api("/api/history/versions?" + params);
+      if (token !== request) return;
+      if (!data.items.length && target > 1) return load(1);
+      list.replaceChildren(...articleHistory(data.items, versionRows));
+      page = target;
+      pages = data.pages;
+      label.textContent = pages ? "Страница " + page + " из " + pages : "";
+      status.textContent = pages ? "" : "Прогонов нет.";
+    } catch (error) {
+      if (token !== request) return;
+      status.textContent = "Не удалось загрузить историю — " + error.message;
+    } finally {
+      if (token === request) {
+        list.removeAttribute("aria-busy");
+        previous.disabled = page <= 1;
+        next.disabled = page >= pages;
+        refresh.disabled = false;
+      }
+    }
+  }
+  previous.addEventListener("click", () => load(page - 1));
+  next.addEventListener("click", () => load(page + 1));
+  refresh.addEventListener("click", () => load(page));
+  for (const field of Object.values(filters)) {
+    field.addEventListener("change", () => {
+      page = 1;
+      pages = 0;
+      label.textContent = "";
+      list.replaceChildren();
+      load(1);
+    });
+  }
+  load(1);
+}
+
 function articleHistory(items, versionRows) {
   const groups = new Map();
   for (const run of items) {
-    let key = "run-" + run.run_id;
-    if (["single", "experiment_item"].includes(run.kind) && run.publication_id != null) {
-      key = run.text_hash ? "text-" + run.text_hash : "publication-" + run.publication_id;
-    }
+    const key = run.article_key;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(run);
   }
@@ -120,7 +171,7 @@ function articleHistory(items, versionRows) {
         onclick: async () => {
           const content = el("div", { role: "region", "aria-label": "Последний готовый реферат" });
           output.replaceChildren(content);
-          content.textContent = "Загружаем реферат…";
+          content.replaceChildren(loadingIndicator("Загружаем реферат…"));
           try {
             renderUserResult(content, await api("/api/runs/" + ready[0].run_id));
           } catch (error) {
@@ -159,7 +210,7 @@ function compareVersions(output, ready) {
       result.replaceChildren(el("p", { role: "status", text: "Выберите две разные версии." }));
       return;
     }
-    result.replaceChildren(el("p", { role: "status", text: "Загружаем рефераты…" }));
+    result.replaceChildren(loadingIndicator("Загружаем рефераты…"));
     try {
       const runs = await Promise.all(ids.map(id => api("/api/runs/" + id)));
       if (token !== request) return;
