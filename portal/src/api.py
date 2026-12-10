@@ -372,6 +372,12 @@ def list_runs(
     return RunList(total=total, items=[run_row_to_info(r) for r in rows])
 
 
+@app.get("/api/history/versions", include_in_schema=False)
+def history_versions(kind: Optional[str] = None, status: Optional[str] = None):
+    with _db() as db:
+        return db.history_index(kind, status)
+
+
 @app.get("/api/runs/{run_id}", response_model=RunInfo, tags=["runs"],
          summary="Состояние и результат прогона",
          description="**Метод опроса для всех фоновых операций.** Вызывайте "

@@ -6,8 +6,8 @@ async function loadHistory() {
   refresh.disabled = true;
   status.textContent = "Загружаем историю…";
   try {
-    const { items } = await api("/api/runs?kind=single&limit=100");
-    $("user-history-list").replaceChildren(...items.flatMap(historyItem));
+    const items = await api("/api/history/versions?kind=single");
+    $("user-history-list").replaceChildren(...articleHistory(items, historyItem));
     status.textContent = items.length ? "" : "Одиночных прогонов пока нет.";
   } catch (e) {
     status.textContent = "Не удалось загрузить историю — " + e.message;
@@ -19,6 +19,7 @@ function historyItem(run) {
     historyStatus(run, USER_RUN_STATUS[run.status]),
     ...historyQuality(run),
     historyCreated(run),
+    versionParameters(run),
   ], showHistoryResult);
 }
 

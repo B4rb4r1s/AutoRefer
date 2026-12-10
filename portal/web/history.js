@@ -18,25 +18,19 @@ async function init() {
 
 async function loadRuns() {
   const request = ++listRequest;
-  const params = new URLSearchParams({ limit: "100" });
+  const params = new URLSearchParams();
   if ($("f-kind").value) params.set("kind", $("f-kind").value);
   if ($("f-status").value) params.set("status", $("f-status").value);
   const tbody = $("rows");
   try {
-    const d = await api("/api/runs?" + params);
+    const items = await api("/api/history/versions?" + params);
     if (request !== listRequest) return;
-    $("msg").textContent = "";
-    if (!d.items.length) {
-      tbody.replaceChildren(el("tr", {}, el("td", { colspan: "7", class: "muted",
-        text: "прогонов нет" })));
-      return;
-    }
-    tbody.replaceChildren(...d.items.flatMap(rowFor));
+    $("msg").textContent = items.length ? "" : "Прогонов нет.";
+    tbody.replaceChildren(...articleHistory(items, rowFor));
   } catch (e) {
     if (request !== listRequest) return;
-    $("msg").textContent = e.message;
-    tbody.replaceChildren(el("tr", {}, el("td", { colspan: "7", class: "notice",
-      text: "не удалось загрузить: " + e.message })));
+    $("msg").textContent = "Не удалось загрузить историю — " + e.message;
+    tbody.replaceChildren();
   }
 }
 
@@ -47,6 +41,7 @@ function rowFor(info) {
     ...historyQuality(info),
     el("td", { text: info.publication_id != null ? "#" + info.publication_id : "—" }),
     historyCreated(info),
+    versionParameters(info, true),
   ], showDetail);
 }
 

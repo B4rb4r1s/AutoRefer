@@ -194,3 +194,11 @@ pre { background: var(--pill-bg); padding: .7rem; border-radius: 6px;
   transition: opacity .12s ease; z-index: 30; pointer-events: none;
   white-space: normal; }
 .hint:hover::after, .hint:focus::after { opacity: 1; visibility: visible; }
+
+.article-history { display: grid; gap: .75rem; }
+.article-versions { min-width: 0; overflow-wrap: anywhere; }
+.article-versions > h3 { font-size: 1.1rem; text-transform: none; color: CanvasText; }
+.article-versions > p { margin: .25rem 0 .6rem; }
+.article-versions > details, .version-output:not(:empty) { margin-top: .75rem; }
+.version-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+.version-columns > section { min-width: 0; }

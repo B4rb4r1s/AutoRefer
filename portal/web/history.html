@@ -35,14 +35,17 @@
     <span id="msg" class="notice"></span>
   </div>
 
+  <div id="rows" class="article-history"></div>
+  <template id="version-table">
   <div class="card history-table">
     <table>
       <thead><tr><th>#</th><th>вид</th><th>статус</th><th>класс</th><th>Q</th>
-        <th>публикация</th><th>создан</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="7" class="muted">загрузка…</td></tr></tbody>
+        <th>публикация</th><th>создан</th><th>параметры</th></tr></thead>
+      <tbody></tbody>
     </table>
   </div>
 
+  </template>
   <details class="card" id="class-legend">
     <summary class="muted">Классы диагноза c1…c7 — что означают</summary>
     <div id="class-legend-body" style="margin-top:.6rem"></div>
@@ -52,6 +55,7 @@
 <script src="/static/common.js"></script>
 <script src="/static/run-detail.js"></script>
 <script src="/static/history-table.js"></script>
+<script src="/static/user-results.js"></script>
 <script src="/static/history.js"></script>
 </body>
 </html>

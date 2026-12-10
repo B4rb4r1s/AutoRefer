@@ -314,6 +314,41 @@ class PortalDB(Database):
             return row["status"] if row else None
 
     @_resilient
+    def history_index(self, kind: Optional[str], status: Optional[str]) -> list[dict]:
+        """Метаданные версий без текстов, промптов и траекторий генерации."""
+        conditions, params = [], []
+        for column, value in (("r.kind", kind), ("r.status", status)):
+            if value is not None:
+                conditions.append(f"{column} = %s")
+                params.append(value)
+        where = "WHERE " + " AND ".join(conditions) if conditions else ""
+        with self.cursor(commit=False) as cur:
+            cur.execute(f"""
+                SELECT r.id AS run_id, r.kind, r.status, r.created_at, r.publication_id,
+                       p.title, CASE WHEN p.source = 'portal' AND p.full_text <> ''
+                           THEN encode(sha256(convert_to(p.full_text, 'UTF8')), 'hex')
+                       END AS text_hash,
+                       r.config->>'model' AS model,
+                       r.config->'theta0'->>'target_words' AS target_words,
+                       jsonb_build_object('class', r.result->'class', 'q', r.result->'q',
+                           'aspects', (SELECT jsonb_agg(jsonb_build_object(
+                               'aspect', a->'aspect', 'class', a->'class', 'q', a->'q'))
+                               FROM jsonb_array_elements(CASE WHEN
+                                   jsonb_typeof(r.result->'aspects') = 'array'
+                                   THEN r.result->'aspects' ELSE '[]'::jsonb END) a)
+                       ) AS result,
+                       (coalesce(r.result->>'summary', '') <> '' OR EXISTS (
+                           SELECT 1 FROM jsonb_array_elements(CASE WHEN
+                               jsonb_typeof(r.result->'aspects') = 'array'
+                               THEN r.result->'aspects' ELSE '[]'::jsonb END) a
+                           WHERE coalesce(a->>'summary', '') <> ''
+                       )) AS has_summary
+                FROM portal_runs r LEFT JOIN publications p ON p.id = r.publication_id
+                {where} ORDER BY r.id DESC
+            """, params)
+            return cur.fetchall()
+
+    @_resilient
     def list_runs(
         self,
         kind: Optional[str] = None,

@@ -17,15 +17,18 @@
     <button type="button" id="user-history-refresh">Обновить</button>
   </div>
   <p class="muted" id="user-history-status" role="status"></p>
+  <div id="user-history-list" class="article-history"></div>
+  <template id="version-table">
   <div class="user-panel history-table">
     <table aria-label="Одиночные прогоны">
       <thead><tr>
         <th scope="col">Прогон</th><th scope="col">Статус</th><th scope="col">Класс</th>
-        <th scope="col">Q</th><th scope="col">Создан</th>
+        <th scope="col">Q</th><th scope="col">Создан</th><th scope="col">Параметры</th>
       </tr></thead>
-      <tbody id="user-history-list"></tbody>
+      <tbody></tbody>
     </table>
   </div>
+  </template>
 </main>
 <script src="/static/common.js"></script>
 <script src="/static/run-detail.js"></script>
