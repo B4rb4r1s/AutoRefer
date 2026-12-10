@@ -2031,7 +2031,7 @@ _DEVELOPER_LINKS = (
 )
 _DEVELOPER_TOOL_ROUTES = {"/experiments", "/studies", "/expert-studies", "/calibration"}
 _USER_LINKS = (
-    ("/user", "Новый прогон"), ("/user/history", "История"), ("/user/data", "Данные"),
+    ("/user", "Создать реферат"), ("/user/history", "История"), ("/user/data", "Данные"),
 )
 DataToolView = Literal["upload", "statistics", "manage"]
 
