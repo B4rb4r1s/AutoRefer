@@ -40,11 +40,14 @@ services:
       BERTSCORE_DEVICE: ${BERTSCORE_DEVICE:-cpu}
       # Для CPU/демо — лёгкий энкодер; канон ai-forever/ruRoberta-large (GPU).
       TSM_ENCODER: ${TSM_ENCODER:-cointegrated/rubert-tiny2}
+      HF_HOME: /cache/huggingface
+      HF_HUB_OFFLINE: "${TSM_HF_OFFLINE:-0}"
     ports:
       - "8020:8020"
     volumes:
       # - ./profiles:/app/profiles   # профили сохраняются на хост
       - ./:/app
+      - ../../models/tsm:/cache/huggingface/hub
     depends_on:
       tsm-db:
         condition: service_healthy
@@ -64,11 +67,14 @@ services:
       DB_DSN: postgresql://user:1234@tsm-db:5432/articles
       BERTSCORE_DEVICE: ${BERTSCORE_DEVICE:-cpu}
       TSM_ENCODER: ${TSM_ENCODER:-cointegrated/rubert-tiny2}
+      HF_HOME: /cache/huggingface
+      HF_HUB_OFFLINE: "${TSM_HF_OFFLINE:-0}"
     ports:
       - "8050:8050"
     volumes:
       # - ./profiles:/app/profiles
       - ./:/app
+      - ../../models/tsm:/cache/huggingface/hub
     depends_on:
       tsm:
         condition: service_started

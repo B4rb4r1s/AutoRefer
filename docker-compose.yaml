@@ -93,11 +93,12 @@ services:
       BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"    # cuda — на сервере с GPU / cpu
       TSM_ENCODER: "${TSM_ENCODER:-ai-forever/ruRoberta-large}"
       HF_HOME: /cache/huggingface
+      HF_HUB_OFFLINE: "${TSM_HF_OFFLINE:-0}"
     ports:
       - "8020:8020"
     volumes:
       - ./modules/TSM/profiles:/app/profiles         # профили калибровки (persist)
-      - tsm-hf-cache:/cache/huggingface
+      - ./models/tsm:/cache/huggingface/hub
     # GPU (опц., ускоряет BERTScore): + BERTSCORE_DEVICE=cuda.
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
@@ -115,11 +116,12 @@ services:
       BERTSCORE_DEVICE: "${BERTSCORE_DEVICE:-cpu}"
       TSM_ENCODER: "${TSM_ENCODER:-ai-forever/ruRoberta-large}"
       HF_HOME: /cache/huggingface
+      HF_HUB_OFFLINE: "${TSM_HF_OFFLINE:-0}"
     ports:
       - "8050:8050"
     volumes:
       - ./modules/TSM/profiles:/app/profiles
-      - tsm-hf-cache:/cache/huggingface
+      - ./models/tsm:/cache/huggingface/hub
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     depends_on:
@@ -164,6 +166,3 @@ networks:
   ollama-network:
     external: true
     name: "${OLLAMA_NETWORK:-ollama-network}"
-
-volumes:
-  tsm-hf-cache:
