@@ -169,11 +169,14 @@ async function loadProfiles() {
     const [profiles, state] = await Promise.all([api("/api/profiles"), api("/api/profile-settings")]);
     for (const id of ["encoder", "encoder-remove-name"]) {
       const previous = $(id).value;
-      $(id).replaceChildren(...state.encoders.map(text => el("option", { value: text, text })));
-      $(id).value = state.encoders.includes(previous) ? previous : state.configured_encoder;
+      const options = id === "encoder" ? state.local_encoders : state.encoders;
+      $(id).replaceChildren(...options.map(name => el("option", { value: name,
+        text: state.local_encoders.includes(name) ? name : name + " · нет локально" })));
+      $(id).value = options.includes(previous) ? previous :
+        options.includes(state.configured_encoder) ? state.configured_encoder : options[0] || "";
     }
     $("encoder-config").textContent = "Энкодер сервиса: " + state.configured_encoder +
-      ". При диагностике TSM использует энкодер выбранного профиля.";
+      ". " + missingEncoderText(state);
     $("profile-issues").replaceChildren(...Object.entries(state.issues).map(([id, issue]) =>
       el("p", {}, [issue, " ", el("button", { text: "Удалить", onclick: () => deleteProfile(id) })])));
     const selected = $("update_profile").value;
@@ -192,7 +195,7 @@ async function loadProfiles() {
       return el("tr", { class: "clickable", onclick: () => showProfile(p.profile_id) }, [
         el("td", { text: p.profile_id + (p.is_default ? " (по умолчанию)" : "") }),
         el("td", { text: p.label || "—" }),
-        el("td", { text: p.encoder + (p.encoder !== state.configured_encoder ? " · отличается от настройки сервиса" : "") }),
+        el("td", { text: p.encoder + (!p.encoder_local ? " · нет локально" : "") + (p.encoder !== state.configured_encoder ? " · отличается от настройки сервиса" : "") }),
         el("td", { text: p.corpus_size != null ? String(p.corpus_size) : "—" }),
         el("td", { class: "muted", text: created }),
         el("td", { onclick: e => e.stopPropagation() }, [

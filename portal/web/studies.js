@@ -63,7 +63,7 @@ function applyGating(svc) {
 // ── Справочники → чекбоксы/мультиселекты осей ─────────────────────────
 async function loadReference() {
   try {
-    const profiles = await api("/api/profiles");
+    const profiles = (await api("/api/profiles")).filter(p => p.encoder_local);
     $("base-profile").replaceChildren(el("option", { value: "", text: "Выберите профиль и энкодер" }),
       ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id + " · " + p.encoder })));
     $("base-profile").value = profiles.find(p => p.is_default)?.profile_id || "";

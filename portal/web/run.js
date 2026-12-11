@@ -193,9 +193,11 @@ async function loadMethods() {
 
 async function loadProfiles() {
   try {
-    const d = await api("/api/profiles");
+    const [profiles, state] = await Promise.all([api("/api/profiles"), api("/api/profile-settings")]);
+    $("encoder-local-status").textContent = missingEncoderText(state);
+    const d = profiles.filter(p => p.encoder_local);
     if (!d || !d.length) {
-      markUnavailable($("profile_id"), "нет профилей — выполните калибровку");
+      markUnavailable($("profile_id"), "нет профилей для локальных энкодеров");
       return;
     }
     const encoder = $("run-encoder");

@@ -61,7 +61,7 @@ class DummyTSMClient:
     _PROFILE = {
         "profile_id": "dummy-profile",
         "label": "заглушка портала",
-        "is_default": True,
+        "is_default": True, "encoder_local": True,
         "created_at": "2026-01-01T00:00:00",
         "encoder": "dummy",
         "corpus_size": 42,
@@ -77,7 +77,8 @@ class DummyTSMClient:
         return dict(self._PROFILE, profile_id=profile_id)
 
     def profile_settings(self) -> dict:
-        return {"configured_encoder": "dummy", "encoders": ["dummy"], "issues": {},
+        return {"configured_encoder": "dummy", "encoders": ["dummy"], "local_encoders": ["dummy"],
+                "missing_encoders": [], "issues": {},
                 "default_profile": "dummy-profile"}
 
     def edit_profile_settings(self, action: str, value: str) -> dict:

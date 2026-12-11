@@ -168,6 +168,7 @@ class CalibrateResponse(BaseModel):
 # ── /profiles ───────────────────────────────────────────────────────────
 class ProfileSummary(BaseModel):
     """Краткие сведения о профиле для списков выбора."""
+    encoder_local: bool = False
     is_default: bool = False
     configured_encoder: Optional[str] = None
     profile_id: str = Field(description="Идентификатор профиля")

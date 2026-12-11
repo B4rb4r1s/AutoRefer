@@ -912,6 +912,11 @@
       },
       "ProfileSummary": {
         "properties": {
+          "encoder_local": {
+            "type": "boolean",
+            "title": "Encoder Local",
+            "default": false
+          },
           "is_default": {
             "type": "boolean",
             "title": "Is Default",

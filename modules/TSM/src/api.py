@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Path
 
 from . import calibration, db, service, validation
+from .encoder_cache import STANDARD_ENCODERS, local_encoders
 from .config import settings
 from .profile import catalog, change_catalog, profile_revision, CalibrationProfile, ProfileError, list_profiles, load_profile
 from .schemas import (
@@ -141,13 +142,15 @@ def get_profiles() -> list[ProfileSummary]:
     энкодерами, несравнимы между собой, и при загрузке это проверяется.
     """
     summaries: list[ProfileSummary] = []
-    default = profile_settings()["default_profile"]
+    state = profile_settings()
+    default = state["default_profile"]
     for p in list_profiles(settings.profiles_dir):
         summaries.append(ProfileSummary(
             profile_id=p.profile_id, is_default=p.profile_id == default, configured_encoder=settings.encoder,
             label=p.label,
             created_at=p.created_at,
             encoder=p.metric_convention.encoder,
+            encoder_local=p.metric_convention.encoder in state["local_encoders"],
             corpus_size=p.meta.corpus_size,
         ))
     return sorted(summaries, key=lambda p: not p.is_default)
@@ -155,13 +158,17 @@ def get_profiles() -> list[ProfileSummary]:
 
 @app.get("/profile-settings", tags=["profiles"])
 def profile_settings():
-    return catalog(settings.profiles_dir, settings.encoder)
+    state = catalog(settings.profiles_dir, settings.encoder)
+    local = local_encoders()
+    return {**state, "local_encoders": sorted(local),
+            "missing_encoders": sorted((STANDARD_ENCODERS | set(state["encoders"])) - local)}
 
 
 @app.post("/profile-settings", tags=["profiles"])
 def edit_profile_settings(action: Literal["default", "delete_profile", "add_encoder", "remove_encoder"], value: str):
     try:
-        return change_catalog(settings.profiles_dir, settings.encoder, action, value)
+        change_catalog(settings.profiles_dir, settings.encoder, action, value)
+        return profile_settings()
     except ProfileError as exc:
         raise HTTPException(400, detail=str(exc)) from exc
 

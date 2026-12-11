@@ -349,3 +349,7 @@ function trajectoryTable(traj, file, bestIteration) {
 
 // Скрипты подключены в конце body — DOM уже разобран.
 mountClassLegend();
+
+function missingEncoderText(state) {
+  return state.missing_encoders?.length ? "Нет локально: " + state.missing_encoders.join(", ") + "." : "";
+}

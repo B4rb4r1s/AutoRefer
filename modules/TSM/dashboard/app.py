@@ -17,6 +17,7 @@ from dash import ALL, Dash, Input, Output, State, ctx, dcc, html, no_update
 from src import db
 from src import q_kernel as qk
 from src import service
+from src.encoder_cache import local_encoders
 from src.config import settings
 from src.profile import (CalibrationProfile, ProfileError, list_profiles,
                          load_profile, save_profile, catalog_lock, profile_path)
@@ -487,9 +488,12 @@ def update_probe(zl, zs, zc, hl, hs, hc, beta, alpha, metrics_json, prof_dict):
 @app.callback(Output("dd-profile-manual", "options"),
               Output("dd-profile-models", "options"), Input("tabs", "value"))
 def fill_profiles(_tab):
+    profiles = list_profiles(settings.profiles_dir)
+    available = local_encoders()
     opts = [{"label": f"{p.profile_id} · {p.metric_convention.encoder}", "value": p.profile_id}
-            for p in list_profiles(settings.profiles_dir)]
-    return opts, opts
+            for p in profiles]
+    manual = [option for p, option in zip(profiles, opts) if p.metric_convention.encoder in available]
+    return manual, opts
 
 
 @app.callback(Output("div-manual", "children"), Output("graph-manual-ref", "figure"),
