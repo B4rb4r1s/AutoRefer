@@ -39,6 +39,11 @@ class Ledger:
     services: list[dict] = field(default_factory=list)
     unsupported: set[str] = field(default_factory=set)
 
+    # Fixed experimental draws occupy one physical request each.
+    single_dispatch: bool = False
+    seed_offset: int = 0
+    verbatim: bool = False
+
     def report(self):
         return dict(generation_requests=len(self.attempts), service_requests=len(self.services),
                     attempts=self.attempts, services=self.services, request_limit=self.limit,
@@ -47,6 +52,8 @@ class Ledger:
                     unsupported_parameters=sorted(self.unsupported))
 
     def check(self):
+        if self.single_dispatch and len(self.attempts) > self.iteration:
+            raise BudgetExceeded("Повтор требует отдельного шага эксперимента")
         if self.limit is not None and len(self.attempts) >= self.limit:
             raise BudgetExceeded(f"Исчерпан лимит запросов генерации ({self.limit})")
 
@@ -55,10 +62,10 @@ class Ledger:
         self.check()
         number = len(self.attempts)
         base = digest([self.seed, self.document, self.model, self.repeat])
-        seed = (int(base[:8], 16) + number) % (2**31)
+        seed = (int(base[:8], 16) + self.seed_offset + number) % (2**31)
         if not supports_seed:
             self.unsupported.add("seed")
-        sent = seed if "seed" not in self.unsupported else None
+        sent = seed if supports_seed and (self.single_dispatch or "seed" not in self.unsupported) else None
         row = dict(attempt=number + 1, iteration=self.iteration, reason=self.reason,
                    model=self.model, backend=self.backend, profile_id=self.profile_id,
                    profile_revision=self.revision, seed=sent, planned_seed=seed,

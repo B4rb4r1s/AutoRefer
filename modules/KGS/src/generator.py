@@ -65,6 +65,8 @@ _THINK_OPEN = re.compile(r"<think(?:ing)?>.*$", re.S | re.I)
 
 def _strip_think(text: str) -> str:
     """Убрать инлайн-блоки размышления из текста ответа (см. выше)."""
+    if current.get() is not None and current.get().verbatim:
+        return text or ""
     text = _THINK_BLOCK.sub("", text or "")
     text = _THINK_OPEN.sub("", text)          # незакрытый блок (обрыв по длине)
     return text.strip()
@@ -140,6 +142,8 @@ class _RetryingGenerator:
         (done_reason/finish_reason=length): повтор с тем же бюджетом бесполезен,
         а повышение даёт модели дойти до ответа. Кап — не ниже базового лимита.
         """
+        if current.get() is not None and current.get().single_dispatch:
+            return [base_limit]
         cap = max(base_limit, self.length_escalate_cap)
         limits = [base_limit]
         cur = base_limit
@@ -216,13 +220,22 @@ class _RetryingGenerator:
             f"(попыток: {self.max_retries + 1}). {failure}"
         ) from last_error
 
+    def generate_once(self, messages, decoding):
+        """One physical draw. Acceptance and recovery belong to the task adapter."""
+        ledger = current.get()
+        if ledger is None or not ledger.single_dispatch:
+            raise RuntimeError("Single dispatch ledger required")
+        return self._raw_generate(messages, decoding)
+
     def _send(self, url, body, *, ollama=False, **kwargs):
         """One dispatch per HTTP call, including unsupported-parameter fallbacks."""
         ledger = current.get()
         if ledger is None:
             raise RuntimeError("Generation outside accounting scope")
         while True:
-            payload = {k: v for k, v in body.items() if k not in ledger.unsupported}
+            # Fixed draws must preserve the assigned input, even on rejection.
+            omit = set() if ledger.single_dispatch else ledger.unsupported
+            payload = {k: v for k, v in body.items() if k not in omit}
             options = payload
             if ollama:
                 options = payload["options"] = dict(body["options"])
@@ -242,8 +255,9 @@ class _RetryingGenerator:
                     if rejected:
                         ledger.unsupported.add(rejected)
                         attempt["unsupported"] = rejected
-                        ledger.reason = "without_" + rejected
-                        continue
+                        if not ledger.single_dispatch:
+                            ledger.reason = "without_" + rejected
+                            continue
                 if resp.status_code != 200:
                     raise GenerationError(f"{self.backend} HTTP {resp.status_code}: {resp.text[:200]}")
                 data = resp.json()
