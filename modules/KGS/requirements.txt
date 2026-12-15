@@ -8,6 +8,8 @@ pydantic>=2.9,<3
 pydantic-settings>=2.4
 httpx>=0.27
 psycopg[binary]>=3.1
+# Публичная структурная диагностика экспериментального адаптера API.
+jsonschema>=4.18,<5
 
 # Тяжёлые зависимости генератора (Transformers, torch) — только для Ф1, ставятся
 # отдельно в образ сервера/GPU (см. requirements-generator.txt). Заглушки
