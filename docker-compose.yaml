@@ -68,6 +68,7 @@ services:
     ports:
       - "8010:8010"
     volumes:
+      - ./modules/KGS/web:/app/web:ro
       - ./modules/KGS/runs:/app/runs                 # JSON-экспорт траекторий H
       - ./modules/KGS/src:/app/src
     depends_on:
@@ -120,6 +121,7 @@ services:
     ports:
       - "8050:8050"
     volumes:
+      - ./modules/TSM/dashboard:/app/dashboard:ro
       - ./modules/TSM/profiles:/app/profiles
       - ./models/tsm:/cache/huggingface/hub
     deploy:
@@ -151,6 +153,7 @@ services:
     ports:
       - "8080:8080"
     volumes:
+      - ./portal/web:/app/portal/web:ro
       - ./portal/results:/app/portal/results         # CSV/таблицы экспериментов и исследований
       - ./portal/ingest_staging:/app/portal/ingest_staging  # стейджинг загрузки (предпросмотр→коммит)
       - ./data/ingest_incoming:/app/ingest_incoming:ro      # каталоги PDF для режима «каталог» (только чтение)
