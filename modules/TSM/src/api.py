@@ -208,7 +208,8 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
 
     **Целевая длина.** Необязательное `target_words` задаёт, к какой длине
     реферат стремился: ось сжатия считается относительно неё, а не «стиля
-    авторов» корпуса. Без него берётся корпусное среднее из профиля.
+    авторов» корпуса. Для символов цель оценивается по средней длине слова
+    с разделителями в оригинале. Без цели берётся корпусное среднее из профиля.
 
     **Запись в БД.** `publication_id` и `abstract_id` передаются **только
     вместе**: тогда базовые метрики пишутся в `similarity_metrics`. Передать
@@ -232,7 +233,7 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
         metrics, z, cls, q, components = service.diagnose_texts(
             profile, req.original_text, req.summary_text,
             target_words=req.target_words)
-    except service.ProfileNotCalibrated as exc:
+    except (service.ProfileNotCalibrated, service.InvalidLength) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if req.publication_id is not None and req.abstract_id is not None:
@@ -241,6 +242,7 @@ def diagnose(req: DiagnoseRequest) -> DiagnoseResponse:
             writer.write_base_metrics(
                 req.publication_id, req.abstract_id, metrics,
                 comparison_type=db.COMPARISON_DIAGNOSIS,
+                compression_unit=profile.metric_convention.compression_unit,
             )
     return DiagnoseResponse(profile_id=profile.profile_id, encoder=profile.metric_convention.encoder,
                             profile_revision=revision, z=z, diag_class=cls, q=q, metrics=metrics,
@@ -285,7 +287,7 @@ def _auto_for_abstracts(profile, abstract_ids: list[int]) -> tuple[dict, int]:
         metrics = stored.get(abstract_id) or {}
         s_lex = metrics.get(settings.metric_name_lex)
         s_sem = metrics.get(settings.metric_name_sem)
-        s_comp = metrics.get(settings.metric_name_comp)
+        s_comp = metrics.get(f"compression_ratio_{profile.metric_convention.compression_unit}")
         if None in (s_lex, s_sem, s_comp):
             skipped += 1
             continue

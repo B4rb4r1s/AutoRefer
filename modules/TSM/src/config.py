@@ -73,7 +73,7 @@ class Settings(BaseSettings):
 
     @property
     def metric_name_comp(self) -> str:
-        return "compression_ratio_chars"
+        return f"compression_ratio_{self.compression_unit}"
 
 
 settings = Settings()

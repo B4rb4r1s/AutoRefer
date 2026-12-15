@@ -85,6 +85,7 @@ class MetricsWriter:
         abstract_id: int,
         metrics: RawMetrics,
         comparison_type: str = COMPARISON_DIAGNOSIS,
+        compression_unit: Optional[str] = None,
     ) -> None:
         """Записать три базовые метрики (lex/sem/comp) с каноническими именами."""
         self.add_metric(publication_id, abstract_id, comparison_type,
@@ -92,7 +93,7 @@ class MetricsWriter:
         self.add_metric(publication_id, abstract_id, comparison_type,
                         settings.metric_name_sem, metrics.sem)
         self.add_metric(publication_id, abstract_id, comparison_type,
-                        settings.metric_name_comp, metrics.comp)
+                        f"compression_ratio_{compression_unit or settings.compression_unit}", metrics.comp)
 
 
 def get_writer() -> Optional[MetricsWriter]:
@@ -152,7 +153,7 @@ def read_metrics_for_abstracts(dsn: str, abstract_ids: list[int]) -> dict:
                abstract_id, metric_name, metric_value
         FROM similarity_metrics
         WHERE abstract_id = ANY(%s)
-        ORDER BY abstract_id, metric_name, calculated_at DESC
+        ORDER BY abstract_id, metric_name, calculated_at DESC NULLS LAST, id DESC
     """
     conn = psycopg.connect(dsn, row_factory=dict_row)
     try:
@@ -281,15 +282,16 @@ def read_metrics_dataframe(
     cond = " AND ".join(where)
 
     sql_oa = f"""
-        SELECT p.id AS publication_id, sm.metric_name, sm.metric_value
+        SELECT p.id AS publication_id, a.id AS abstract_id, sm.metric_name, sm.metric_value
         FROM publications p
         JOIN abstracts a ON a.publication_id = p.id AND a.abstract_type = 'author'
         JOIN similarity_metrics sm ON sm.abstract_id = a.id
              AND sm.comparison_type = 'text_vs_author'
         WHERE {cond} AND sm.metric_name = ANY(%s)
+        ORDER BY a.id DESC, sm.calculated_at DESC NULLS LAST, sm.id DESC
     """
     sql_sr = f"""
-        SELECT p.id AS publication_id, m.name AS model_name, m.version AS model_version,
+        SELECT p.id AS publication_id, a.id AS abstract_id, m.name AS model_name, m.version AS model_version,
                sm.metric_name, sm.metric_value
         FROM publications p
         JOIN abstracts a ON a.publication_id = p.id AND a.abstract_type = 'machine'
@@ -297,6 +299,7 @@ def read_metrics_dataframe(
              AND sm.comparison_type = 'text_vs_machine'
         LEFT JOIN models m ON m.id = a.model_id
         WHERE {cond} AND sm.metric_name = ANY(%s)
+        ORDER BY a.id DESC, sm.calculated_at DESC NULLS LAST, sm.id DESC
     """
     conn = psycopg.connect(dsn, row_factory=dict_row)
     try:
@@ -313,10 +316,12 @@ def read_metrics_dataframe(
     if oa_rows:
         oa = pd.DataFrame(oa_rows)
         oa["mkey"] = oa["metric_name"].map(key)
-        pv = oa.pivot_table(index="publication_id", columns="mkey",
+        pv = oa.pivot_table(index=["publication_id", "abstract_id"], columns="mkey", sort=False,
                             values="metric_value", aggfunc="first")
         pv = pv.dropna(subset=[c for c in triple if c in pv.columns])
-        for pub, r in pv.iterrows():
+        # Select one latest complete abstract per document, never mix its axes.
+        pv = pv.reset_index("abstract_id", drop=True)
+        for pub, r in pv[~pv.index.duplicated()].iterrows():
             if all(c in pv.columns for c in triple):
                 frames.append({"doc_id": int(pub), "model": "reference",
                                "comparison": "OT-AR",
@@ -330,10 +335,11 @@ def read_metrics_dataframe(
             lambda x: f"{x['model_name']}::{x['model_version']}"
             if x["model_version"] else x["model_name"], axis=1)
         sr["mkey"] = sr["metric_name"].map(key)
-        pv = sr.pivot_table(index=["publication_id", "model"], columns="mkey",
+        pv = sr.pivot_table(index=["publication_id", "model", "abstract_id"], columns="mkey", sort=False,
                             values="metric_value", aggfunc="first")
         pv = pv.dropna(subset=[c for c in triple if c in pv.columns])
-        for (pub, mdl), r in pv.iterrows():
+        pv = pv.reset_index("abstract_id", drop=True)
+        for (pub, mdl), r in pv[~pv.index.duplicated()].iterrows():
             if models is not None and mdl not in models:
                 continue
             if all(c in pv.columns for c in triple):
@@ -362,7 +368,7 @@ def read_text_pairs(dsn: str, source: str, abstract_type: str,
         where.append("p.tag = %s")
         params.append(tag)
     sql = f"""
-        SELECT p.id AS publication_id, a.id AS abstract_id,
+        SELECT p.id AS publication_id, a.id AS abstract_id, a.id AS abstract_id,
                COALESCE(p.clean_text, p.full_text) AS original_text,
                a.text AS summary_text
         FROM publications p

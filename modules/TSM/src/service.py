@@ -7,12 +7,40 @@
 
 from __future__ import annotations
 
+import math
 from typing import Optional
 
 from . import metrics as M
 from . import q_kernel as qk
 from .profile import CalibrationProfile
 from .schemas import RawMetrics, ZScores
+
+
+class InvalidLength(ValueError):
+    """Длина не определена в единицах калибровочного профиля."""
+
+
+def compression_target(text: str, unit: str, target_words: int | None) -> float | None:
+    """В chars приближаем длину цели по средней длине слова с разделителями.
+
+    Для исходника C символов, W слов получаем T·(C/W) символов. Отношение
+    к исходнику равно T/W. Вычисляем сокращённую дробь без округления цели,
+    сохраняя точность исторических расчётов. Это оценка, а не точное число слов.
+    """
+    if unit not in ("chars", "words"):
+        raise InvalidLength(f"Неизвестная единица сжатия {unit!r}")
+    if not text.strip():
+        raise InvalidLength("Пустой оригинал — коэффициент сжатия не определён")
+    if target_words is None and unit == "chars":
+        return None
+    words = M.word_count(text)
+    if not words:
+        raise InvalidLength("В оригинале нет слов для расчёта сжатия")
+    if target_words is None:
+        return None
+    if target_words <= 0:
+        raise InvalidLength("target_words должен быть положительным")
+    return target_words / words
 
 
 class ProfileNotCalibrated(ValueError):
@@ -51,6 +79,8 @@ def diagnose_from_metrics(
     """
     _require_calibrated(profile)
     mu, sg, hp = profile.mu, profile.sigma, profile.hyperparams
+    if not all(math.isfinite(v) and v > 0 for v in (sg.lex, sg.sem, sg.comp)):
+        raise ProfileNotCalibrated("Профиль содержит некорректное σ")
     mu_comp = mu.comp if mu_comp_override is None else mu_comp_override
     z_lex = qk.z_score(s_lex, mu.lex, sg.lex)
     z_sem = qk.z_score(s_sem, mu.sem, sg.sem)
@@ -73,17 +103,12 @@ def diagnose_texts(
     """
     _require_calibrated(profile)
     conv = profile.metric_convention
+    mu_comp_override = compression_target(original_text, conv.compression_unit, target_words)
     s_lex = M.rouge_l_precision(original_text, summary_text, conv.lemmatization)
     layers = {"num_layers": conv.num_layers} if conv.num_layers is not None else {}
     s_sem = M.bertscore_f1(original_text, summary_text, encoder=conv.encoder, **layers)
     s_comp = M.compression_ratio(original_text, summary_text, conv.compression_unit)
     metrics = RawMetrics(lex=s_lex, sem=s_sem, comp=s_comp)
-
-    mu_comp_override = None
-    if target_words:
-        n_words = M.word_count(original_text)
-        if n_words > 0:
-            mu_comp_override = target_words / n_words
 
     z, cls, q, components = diagnose_from_metrics(
         profile, s_lex, s_sem, s_comp, mu_comp_override=mu_comp_override)

@@ -63,6 +63,8 @@ CLASS_LABELS = {
 
 def z_score(s: float, mu: float, sigma: float) -> float:
     """Нормализация z_x = (s_x − μ_x) / σ_x."""
+    if not all(map(math.isfinite, (s, mu, sigma))) or sigma < 0:
+        raise ValueError("Нужны конечные метрики и положительное σ")
     if sigma == 0:
         raise ValueError("sigma=0: нормализация невозможна (вырожденная ось)")
     return (s - mu) / sigma
@@ -176,6 +178,8 @@ def classify(
     nu: {"lex": {"lo": .., "hi": ..}, "sem": {...}, "comp": {...}} —
     положительные величины границ.
     """
+    if not all(map(math.isfinite, (z_lex, z_sem, z_comp))):
+        raise ValueError("Неконечное z нельзя классифицировать")
     if z_comp > nu["comp"]["hi"]:
         return "c5"
     if z_comp < -nu["comp"]["lo"]:

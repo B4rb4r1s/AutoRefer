@@ -103,14 +103,14 @@ class DiagnoseResponse(BaseModel):
 # ── /diagnose/from-metrics ──────────────────────────────────────────────
 class DiagnoseFromMetricsRequest(BaseModel):
     """Для дашборда и батч-раннера: метрики уже посчитаны, пересчёта нет."""
-    s_lex: float = Field(description="ROUGE-L (precision) реферата относительно оригинала")
-    s_sem: float = Field(description="BERTScore F1, посчитанный тем же энкодером, "
+    s_lex: float = Field(allow_inf_nan=False, description="ROUGE-L (precision) реферата относительно оригинала")
+    s_sem: float = Field(allow_inf_nan=False, description="BERTScore F1, посчитанный тем же энкодером, "
                                      "что и в профиле")
-    s_comp: float = Field(description="Коэффициент сжатия в единицах профиля")
+    s_comp: float = Field(allow_inf_nan=False, description="Коэффициент сжатия в единицах профиля")
     profile_id: str = Field(description="Калибровочный профиль (`GET /profiles`)")
     # z_comp = (s_comp − target_comp_mean) / σ_comp (σ из профиля).
     target_comp_mean: Optional[float] = Field(
-        default=None, gt=0,
+        default=None, gt=0, allow_inf_nan=False,
         description="Целевой коэффициент сжатия (целевая длина / длина "
                     "оригинала). Если задан, заменяет среднее оси сжатия из профиля")
 

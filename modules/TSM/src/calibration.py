@@ -24,7 +24,7 @@ from scipy import stats
 from . import db
 from . import q_kernel as qk
 from .config import settings
-from .metrics import (bertscore_f1_batch, calibration_layers, compression_ratio_chars,
+from .metrics import (bertscore_f1_batch, calibration_layers, compression_ratio,
                       rouge_l_precision)
 from .profile import (
     AxisStats,
@@ -82,7 +82,8 @@ def _normality(X: np.ndarray) -> dict[str, float]:
                 p = float("nan")
         except Exception:
             p = float("nan")
-        out[ax] = p
+        if np.isfinite(p):
+            out[ax] = p
     return out
 
 
@@ -138,15 +139,21 @@ def build_profile(
     sample_ids: Optional[Sequence] = None,
 ) -> CalibrationProfile:
     """Собрать калибровочный профиль из выборки троек (s_lex, s_sem, s_comp)."""
-    X = np.asarray(samples, dtype=float).reshape(-1, 3)
+    X = np.asarray(samples, dtype=float)
     if len(X) == 0:
         raise ValueError("пустая калибровочная выборка")
+    if X.ndim != 2 or X.shape[1] != 3 or len(X) < 2 or not np.isfinite(X).all():
+        raise ValueError("Для калибровки нужны как минимум две конечные тройки метрик")
+    if sample_ids is not None and len(sample_ids) != len(X):
+        raise ValueError("Число идентификаторов и троек различается")
     ids = list(sample_ids) if sample_ids is not None else list(range(len(X)))
 
     keep, removed_idx = iterative_3sigma(X)
     Xc = X[keep]
     removed_ids = [ids[i] for i in removed_idx.tolist()]
 
+    if len(Xc) < 2 or (kfold >= 2 and len(Xc) < 2 * kfold):
+        raise ValueError("Для выборочного σ нужны минимум два наблюдения в каждой части")
     normp = _normality(Xc)
     mu, sigma, method = _estimate_mu_sigma(Xc, kfold)
     boot = _bootstrap_ci(Xc, bootstrap)
@@ -155,7 +162,7 @@ def build_profile(
     thr: dict[str, float] = {}
     nu: dict[str, NuBounds] = {}
     for i, ax in enumerate(AXES):
-        if sigma[i] == 0:
+        if not np.isfinite(sigma[i]) or sigma[i] <= 0:
             raise ValueError(f"σ_{ax}=0 — вырожденная ось, калибровка невозможна")
         z = (Xc[:, i] - mu[i]) / sigma[i]
         q = np.array([qk.phi(float(zz), h[ax], beta) for zz in z])
@@ -208,6 +215,7 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
     if not req.update_profile and previous is not None:
         raise ValueError("ID уже занят. Задайте другую метку или выберите обновление профиля.")
 
+    unit = settings.compression_unit
     if req.update_profile:
         try:
             old = load_profile(settings.profiles_dir, profile_id)
@@ -215,6 +223,7 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
             if not req.encoder:
                 raise ValueError("Для восстановления профиля явно укажите энкодер")
         else:
+            unit = old.metric_convention.compression_unit
             defaults = dict(old.meta.parameters)
             if old.hyperparams:
                 defaults.update(old.hyperparams.model_dump())
@@ -238,18 +247,23 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
     # корпусе идёт перезагрузка/по-парный forward и калибровка тянется минутами.
     originals = [row["original_text"] or "" for row in pairs]
     summaries = [row["summary_text"] or "" for row in pairs]
+    from .service import compression_target
+    for original in originals:
+        compression_target(original, unit, None)
     sem_scores = bertscore_f1_batch(originals, summaries, encoder=encoder)
 
+    if len(sem_scores) != len(pairs):
+        raise ValueError("Неполный ответ BERTScore")
     for row, orig, summ, s_sem in zip(pairs, originals, summaries, sem_scores):
         s_lex = rouge_l_precision(orig, summ, settings.lemmatize)
-        s_comp = compression_ratio_chars(orig, summ)
+        s_comp = compression_ratio(orig, summ, unit)
         samples.append((s_lex, s_sem, s_comp))
         ids.append(row["publication_id"])
         if writer is not None:
             writer.write_base_metrics(
                 row["publication_id"], row["abstract_id"],
                 RawMetrics(lex=s_lex, sem=s_sem, comp=s_comp),
-                comparison_type=db.COMPARISON_CALIBRATION,
+                comparison_type=db.COMPARISON_CALIBRATION, compression_unit=unit,
             )
 
     profile = build_profile(
@@ -258,7 +272,7 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
         beta=req.beta, alpha=req.alpha,
         kfold=req.kfold, bootstrap=req.bootstrap,
         encoder=encoder, label=req.label, lemmatization=settings.lemmatize,
-        sample_ids=ids,
+        sample_ids=ids, compression_unit=unit,
     )
     profile.metric_convention.num_layers = calibration_layers(encoder)
     profile.meta.parameters = {**req.model_dump(exclude={"update_profile"}), "encoder": encoder}

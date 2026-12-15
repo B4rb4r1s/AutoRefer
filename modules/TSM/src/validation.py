@@ -507,6 +507,10 @@ def kendall_w(rank_rows: Sequence[Sequence[float]]) -> Optional[float]:
     if m.ndim != 2 or m.shape[0] < 2 or m.shape[1] < 2:
         return None
     p, n = m.shape                       # p экспертов, n объектов
+    # Dense/competition ranks for ties need midranks before the W correction.
+    if not np.isfinite(m).all():
+        return None
+    m = stats.rankdata(m, axis=1, method="average")
     col_sums = m.sum(axis=0)
     s = float(((col_sums - col_sums.mean()) ** 2).sum())
     correction = 0.0                     # поправка на связи: T = Σ(t³ − t)
@@ -641,7 +645,7 @@ def _document_agreement(doc: dict, metric: str,
     exp_ranks = [consensus[c["cand_id"]] for c in usable]
 
     rho = None                           # порядок при ≥3 рефератах
-    if len(usable) >= 3:
+    if len(usable) >= 3 and len(set(values)) > 1 and len(set(exp_ranks)) > 1:
         metric_ranks = _value_quality_ranks(values)
         r = (stats.kendalltau(metric_ranks, exp_ranks) if method == "kendall"
              else stats.spearmanr(metric_ranks, exp_ranks))
