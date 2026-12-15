@@ -20,8 +20,9 @@ from __future__ import annotations
 import math
 from time import perf_counter
 
-from .accounting import BudgetExceeded, GenerationError, Ledger, accounting, digest
-from .selection import select_candidate
+from .accounting import GenerationError, Ledger, accounting, digest
+from .engine import Cycle, Decision
+from .selection import in_target
 from .generator import _RetryingGenerator
 
 from .tsm_client import TSMError
@@ -105,8 +106,7 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             raise
 
 
-def _execute(generator, tsm_client, run, settings, ledger, trajectory):
-    theta = run.theta0
+def summary_cycle(generator, tsm_client, run, settings, ledger):
     keywords = run.keywords if run.use_keywords else []
     # Диагноз выключен (lang=en) → однопроходно, без TSM и политики.
     diagnose = getattr(run, "diagnose", True)
@@ -119,9 +119,9 @@ def _execute(generator, tsm_client, run, settings, ledger, trajectory):
     # реферат нужной (исходной) длины на поздней итерации оценивался бы
     # относительно раздутой политикой цели.
     eval_target_words = run.operator_target_words or run.theta0.target_words
-    stop_reason = STOP_T_MAX
 
-    def request(state, draft=None):
+    def request(state, previous):
+        draft = previous.summary_text if previous is not None else None
         opts = dict(lang=lang, aspect=run.aspect, prompts=run.prompts)
         if run.revise and draft is not None:
             messages = build_revise_prompt(state, run.original_text, keywords, draft, **opts)
@@ -129,38 +129,23 @@ def _execute(generator, tsm_client, run, settings, ledger, trajectory):
             messages = build_prompt(state, run.original_text, keywords, **opts)
         return messages, _decoding_for(state, run.think, run.num_ctx, lang, settings)
 
-    def effective(dec):
+    def effective(request):
+        messages, dec = request
         # target_words itself is not sent by real backends, only token limits.
         if isinstance(generator, _RetryingGenerator):
             limits = generator._resolve_length(dec)
-            return dec["temperature"], limits if ledger.backend == "transformers" else limits[0]
-        return dec
+            return messages, dec["temperature"], limits if ledger.backend == "transformers" else limits[0]
+        return messages, dec
 
-    messages, decoding = request(theta)
-    for t in range(t_max):
+    def generate(t, request):
         ledger.iteration = t
         ledger.reason = "feedback" if t else "initial"
-        _t = perf_counter()
-        try:
-            summary = generator.generate(messages, decoding)
-        except GenerationError as exc:
-            if not trajectory:
-                raise
-            stop_reason = "request_budget" if isinstance(exc, BudgetExceeded) else "generation_failed"
-            break
-        gen_s = perf_counter() - _t
+        return generator.generate(*request)
 
-        # 2. Диагностика в TSM (единственный источник метрики). Для lang=en
-        # диагноза нет — генерируем один реферат и завершаем (без класса/Q/z).
+    def evaluate(t, theta, summary, gen_s, trajectory):
         if not diagnose:
-            trajectory.append(IterationRecord(
-                iteration=t, theta=theta, summary_text=summary,
-                z=None, diag_class=None, q=None,
-                seconds=gen_s, gen_seconds=gen_s, diag_seconds=0.0,
-                action="single_pass",
-            ))
-            stop_reason = STOP_SINGLE_PASS
-            break
+            return IterationRecord(iteration=t, theta=theta, summary_text=summary,
+                                   seconds=gen_s, gen_seconds=gen_s, action="single_pass")
 
         # На ось сжатия передаём ИСХОДНУЮ цель оператора (θ₀), а не «уплывшую»
         # политикой theta.target_words: генерацию политика раздувает намеренно,
@@ -187,49 +172,50 @@ def _execute(generator, tsm_client, run, settings, ledger, trajectory):
                 row["profile_revision"] = ledger.revision
         diag_s = perf_counter() - _t
 
-        # 3. Запись итерации в траекторию H.
-        record = IterationRecord(
+        return IterationRecord(
             iteration=t, theta=theta, summary_text=summary,
             profile_id=run.profile_id, encoder=diag.encoder,
             profile_revision=diag.profile_revision, metrics=diag.metrics,
             z=diag.z, diag_class=diag.diag_class, q=diag.q,
             seconds=gen_s + diag_s, gen_seconds=gen_s, diag_seconds=diag_s,
         )
-        trajectory.append(record)
-        # 4. Условия завершения (любое).
-        if diag.diag_class == "c1":
-            stop_reason = STOP_TARGET
-            break
-        if settings.q_early_stop is not None and diag.q >= settings.q_early_stop:
-            stop_reason = STOP_Q_EARLY
-            break
-        if t >= t_max - 1:
-            stop_reason = STOP_T_MAX
-            break
-        if t >= settings.stagnation_window:
-            recent = max(r.q for r in trajectory)
-            older = max(r.q for r in trajectory[:-settings.stagnation_window])
+
+    def signal(records, terminal):
+        last = records[-1]
+        if not diagnose:
+            return STOP_SINGLE_PASS
+        if in_target(last):
+            return STOP_TARGET
+        if settings.q_early_stop is not None and last.q >= settings.q_early_stop:
+            return STOP_Q_EARLY
+        if terminal or last.iteration >= t_max - 1:
+            return STOP_T_MAX
+        window = settings.stagnation_window
+        if len(records) > window:
+            recent = max(r.q for r in records)
+            older = max(r.q for r in records[:-window])
             if recent - older < settings.stagnation_eps:
-                stop_reason = STOP_STAGNATION
-                break
+                return STOP_STAGNATION
+        return None
 
-        # 5. Политика: θ_{t+1} = ψ(θ_t, π(c_t)) (уже с clamp в Θ).
-        class_history = [r.diag_class for r in trajectory[:-1]]
-        new_theta = apply_policy(theta, diag.diag_class, diag.z, class_history, settings=settings)
-        record.action = _describe_action(theta, new_theta, diag.diag_class)
+    def policy(records):
+        last = records[-1]
+        history = [r.diag_class for r in records[:-1]]
+        new = apply_policy(last.theta, last.diag_class, last.z, history, settings=settings)
+        return Decision(new, _describe_action(last.theta, new, last.diag_class))
 
-        next_messages, next_decoding = request(new_theta, summary)
-        record.theta_changed = new_theta != theta
-        record.request_changed = (next_messages != messages
-                                  or effective(next_decoding) != effective(decoding))
-        if not record.request_changed:
-            stop_reason = "unchanged_request" if record.theta_changed else STOP_STUCK_THETA
-            record.action += " [запрос не изменился]"
-            break
-        messages, decoding, theta = next_messages, next_decoding, new_theta
+    return Cycle(request, generate, evaluate, signal, policy, in_target, effective)
 
-    best = select_candidate(trajectory) if diagnose else trajectory[0]
-    selected = select_candidate(trajectory, run.selection_strategy) if diagnose else best
+
+def _execute(generator, tsm_client, run, settings, ledger, trajectory):
+    cycle = summary_cycle(generator, tsm_client, run, settings, ledger)
+    diagnose = run.diagnose
+    lang = run.lang
+    t_max = run.t_max if run.use_feedback and diagnose else 1
+    eval_target_words = run.operator_target_words or run.theta0.target_words
+    stop_reason = cycle.run(run.theta0, t_max, trajectory).reason
+    best = cycle.select(trajectory, "R0") if diagnose else trajectory[0]
+    selected = cycle.select(trajectory, run.selection_strategy) if diagnose else best
     # Без диагноза (lang=en) Q* и «достигнута цель» не определены.
     reached = (trajectory[-1].diag_class == "c1") if diagnose else None
 
@@ -239,7 +225,7 @@ def _execute(generator, tsm_client, run, settings, ledger, trajectory):
         selected_summary=selected.summary_text, selected_iteration=selected.iteration,
         selected_q=selected.q, selected_class=selected.diag_class,
         last_class=trajectory[-1].diag_class,
-        ever_reached_target=any(r.diag_class == "c1" for r in trajectory) if diagnose else None,
+        ever_reached_target=any(cycle.admissible(r) for r in trajectory) if diagnose else None,
         policy_version=POLICY_VERSION, selection_strategy=run.selection_strategy,
         accounting=ledger.report(),
         total_iterations=len(trajectory),

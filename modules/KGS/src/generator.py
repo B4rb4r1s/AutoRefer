@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Protocol
 
 import httpx
 
+from .natural_text import _cyrillic_ratio, _latin_ratio, _script_ratio, rejection
 from .accounting import BudgetExceeded, GenerationError, Ledger, accounting, current, digest
 
 # Перечни поддерживаемых моделей (пополняются; бриф §12.3).
@@ -54,19 +55,12 @@ DEFAULT_OPENROUTER_MODELS = [
 
 ]
 
-# Диапазон кириллицы (проверка целевого языка ru).
-_CYRILLIC = (0x0400, 0x04FF)
-
 # Блоки рассуждения reasoning-моделей, попадающие ИНЛАЙН в текст ответа
 # (некоторые модели/версии оборачивают размышление в <think>…</think> прямо в
 # content). Их надо вырезать, иначе в реферат уходит рассуждение, а при обрыве
 # по длине (незакрытый тег) — обрезок рассуждения без ответа.
 _THINK_BLOCK = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.S | re.I)
 _THINK_OPEN = re.compile(r"<think(?:ing)?>.*$", re.S | re.I)
-_LANGUAGE_REMINDER = {
-    "ru": "Напиши только готовый реферат на русском языке. Не добавляй рассуждения или вводные фразы.",
-    "en": "Write only the finished abstract in English. Omit reasoning and introductory phrases.",
-}
 
 
 def _strip_think(text: str) -> str:
@@ -83,30 +77,6 @@ class Generator(Protocol):
     backend: str
 
     def generate(self, messages: List[Dict[str, str]], decoding: dict) -> str: ...
-
-
-def _cyrillic_ratio(text: str) -> float:
-    """Доля кириллических букв среди всех буквенных символов (0..1)."""
-    letters = [c for c in text if c.isalpha()]
-    if not letters:
-        return 0.0
-    cyr = sum(1 for c in letters if _CYRILLIC[0] <= ord(c) <= _CYRILLIC[1])
-    return cyr / len(letters)
-
-
-def _latin_ratio(text: str) -> float:
-    """Доля латинских букв среди всех буквенных символов (0..1) — проверка EN."""
-    letters = [c for c in text if c.isalpha()]
-    if not letters:
-        return 0.0
-    lat = sum(1 for c in letters
-              if ("a" <= c.lower() <= "z"))
-    return lat / len(letters)
-
-
-def _script_ratio(text: str, lang: str) -> float:
-    """Доля букв целевого письма для языка: en → латиница, иначе кириллица."""
-    return _latin_ratio(text) if lang == "en" else _cyrillic_ratio(text)
 
 
 class DummyGenerator:
@@ -229,27 +199,17 @@ class _RetryingGenerator:
                 failure = f"{type(exc).__name__}: {exc}"
                 continue
             last_error = None
-            chars = len(text.strip())
-            if chars < self.min_chars:
-                if len(ledger.attempts) > before:
-                    ledger.attempts[-1]["rejected"] = "short_response"
-                ledger.reason = "short_response"
-                failure = f"слишком короткий ответ ({chars} симв., минимум {self.min_chars})"
-                continue
-            if lang not in _LANGUAGE_REMINDER:
+            problem = rejection(text, lang, self.min_chars, self.lang_min_ratio)
+            if problem is None:
                 return text
-            ratio = _script_ratio(text, lang)
-            if ratio >= self.lang_min_ratio:
-                return text
+            code, failure, reminder = problem
             if len(ledger.attempts) > before:
-                ledger.attempts[-1]["rejected"] = "language"
-            ledger.reason = "language_retry"
-            failure = (f"не пройдена проверка языка {lang}: "
-                       f"доля букв требуемого письма {ratio:.0%}, минимум {self.lang_min_ratio:.0%}")
-            if retry_messages is messages and messages:
+                ledger.attempts[-1]["rejected"] = code
+            ledger.reason = "language_retry" if reminder else code
+            if reminder and retry_messages is messages and messages:
                 user = messages[-1]
                 retry_messages = [*messages[:-1], {
-                    **user, "content": f"{user['content']}\n\n{_LANGUAGE_REMINDER[lang]}",
+                    **user, "content": f"{user['content']}\n\n{reminder}",
                 }]
         raise GenerationError(
             f"{self.backend}/{self.id}: генерация не удалась "
