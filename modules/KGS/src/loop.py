@@ -20,8 +20,10 @@ from __future__ import annotations
 import math
 from time import perf_counter
 
+from .accounting import BudgetExceeded, GenerationError, Ledger, accounting, digest
 from .selection import select_candidate
 from .generator import _RetryingGenerator
+
 from .tsm_client import TSMError
 from .config import settings
 from .policy import apply_policy
@@ -81,6 +83,29 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         run: ResolvedRun — разрешённая конфигурация запуска;
         settings: конфиг (границы Θ, окно стагнации, порог раннего останова).
     """
+    limits = [n for n in (settings.max_generation_requests, run.max_generation_requests)
+              if n is not None]
+    if isinstance(generator, _RetryingGenerator):
+        # Without an explicit ceiling retain the backend retry envelope.
+        steps = run.t_max if run.use_feedback and run.diagnose else 1
+        limits.append(steps * (generator.max_retries + 1) * (generator.length_escalate_tries + 1) + 2)
+        if generator.request_limit is not None:
+            limits.append(generator.request_limit)
+    ledger = Ledger(digest(run.original_text), getattr(generator, "id", "unknown"),
+                    getattr(generator, "backend", "unknown"), min(limits, default=None),
+                    run.seed if run.seed is not None else getattr(generator, "seed", None) or 0,
+                    run.repeat, run.profile_id)
+    trajectory = []
+    with accounting(ledger):
+        try:
+            return _execute(generator, tsm_client, run, settings, ledger, trajectory)
+        except (GenerationError, TSMError) as exc:
+            exc.accounting = ledger.report()
+            exc.trajectory = [r.model_dump(by_alias=True) for r in trajectory]
+            raise
+
+
+def _execute(generator, tsm_client, run, settings, ledger, trajectory):
     theta = run.theta0
     keywords = run.keywords if run.use_keywords else []
     # Диагноз выключен (lang=en) → однопроходно, без TSM и политики.
@@ -94,7 +119,6 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
     # реферат нужной (исходной) длины на поздней итерации оценивался бы
     # относительно раздутой политикой цели.
     eval_target_words = run.operator_target_words or run.theta0.target_words
-    trajectory = []
     stop_reason = STOP_T_MAX
 
     def request(state, draft=None):
@@ -109,13 +133,21 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         # target_words itself is not sent by real backends, only token limits.
         if isinstance(generator, _RetryingGenerator):
             limits = generator._resolve_length(dec)
-            return dec["temperature"], limits if generator.backend == "transformers" else limits[0]
+            return dec["temperature"], limits if ledger.backend == "transformers" else limits[0]
         return dec
 
     messages, decoding = request(theta)
     for t in range(t_max):
+        ledger.iteration = t
+        ledger.reason = "feedback" if t else "initial"
         _t = perf_counter()
-        summary = generator.generate(messages, decoding)
+        try:
+            summary = generator.generate(messages, decoding)
+        except GenerationError as exc:
+            if not trajectory:
+                raise
+            stop_reason = "request_budget" if isinstance(exc, BudgetExceeded) else "generation_failed"
+            break
         gen_s = perf_counter() - _t
 
         # 2. Диагностика в TSM (единственный источник метрики). Для lang=en
@@ -139,10 +171,20 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             expected["expected_encoder"] = run.expected_encoder
         if trajectory and trajectory[0].profile_revision:
             expected["expected_revision"] = trajectory[0].profile_revision
-        diag = tsm_client.diagnose(run.original_text, summary, run.profile_id,
-                                   target_words=eval_target_words, **expected)
-        if trajectory and diag.profile_revision != trajectory[0].profile_revision:
-            raise TSMError("Профиль изменился между итерациями. Запустите прогон повторно.")
+        with ledger.service("tsm/diagnose"):
+            diag = tsm_client.diagnose(run.original_text, summary, run.profile_id,
+                                       target_words=eval_target_words, **expected)
+            if (diag.q is None or not math.isfinite(diag.q) or not 0 <= diag.q <= 1
+                    or diag.diag_class not in ("c1", "c2", "c3", "c4", "c5", "c6", "c7")
+                    or diag.z is None or not all(map(math.isfinite, diag.z.model_dump().values()))):
+                raise TSMError("Некорректный диагноз TSM")
+            if trajectory and (diag.profile_revision != trajectory[0].profile_revision
+                               or diag.encoder != trajectory[0].encoder):
+                raise TSMError("Профиль изменился между итерациями. Запустите прогон повторно.")
+        if not trajectory:
+            ledger.revision = diag.profile_revision
+            for row in ledger.attempts:
+                row["profile_revision"] = ledger.revision
         diag_s = perf_counter() - _t
 
         # 3. Запись итерации в траекторию H.
@@ -199,6 +241,7 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         last_class=trajectory[-1].diag_class,
         ever_reached_target=any(r.diag_class == "c1" for r in trajectory) if diagnose else None,
         policy_version=POLICY_VERSION, selection_strategy=run.selection_strategy,
+        accounting=ledger.report(),
         total_iterations=len(trajectory),
         reached_target=reached,
         stop_reason=stop_reason,
@@ -210,6 +253,8 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             "operator_target_words": eval_target_words,
             "stagnation_window": settings.stagnation_window,
             "stagnation_eps": settings.stagnation_eps,
+            "max_generation_requests": ledger.limit,
+            "seed": ledger.seed, "repeat": ledger.repeat,
             "lang": lang,
             "diagnose": diagnose,
             "profile_id": best.profile_id,

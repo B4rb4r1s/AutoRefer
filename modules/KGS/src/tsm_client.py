@@ -59,9 +59,9 @@ def _parse_response(data: dict) -> DiagnoseResult:
         z = ZScores(**data["z"])
         diag_class = data["class"]
         q = float(data["q"])
+        metrics = RawMetrics(**data["metrics"]) if data.get("metrics") else None
     except (KeyError, TypeError, ValueError) as exc:
         raise TSMError(f"Неожиданный формат ответа TSM /diagnose: {data!r}") from exc
-    metrics = RawMetrics(**data["metrics"]) if data.get("metrics") else None
     return DiagnoseResult(z=z, diag_class=diag_class, q=q, metrics=metrics,
                           encoder=data.get("encoder"), profile_revision=data.get("profile_revision"))
 
@@ -119,7 +119,10 @@ class HttpTSMClient:
             raise TSMError(
                 f"TSM /diagnose вернул {resp.status_code}: {resp.text[:300]}"
             )
-        result = _parse_response(resp.json())
+        try:
+            result = _parse_response(resp.json())
+        except ValueError as exc:
+            raise TSMError("Некорректный JSON ответа TSM") from exc
         if expected_encoder and result.encoder != expected_encoder:
             raise TSMError("TSM не подтвердил запрошенный энкодер")
         if expected_revision and result.profile_revision != expected_revision:

@@ -20,6 +20,7 @@ class UpstreamError(RuntimeError):
         super().__init__(f"{service}: {detail}")
         self.service = service
         self.detail = detail
+        self.result = {}
 
 
 class BaseHttpClient:
@@ -62,10 +63,19 @@ class BaseHttpClient:
                 self.service, f"недоступен ({self.base_url}): {exc}"
             ) from exc
         if resp.status_code >= 300:
-            raise UpstreamError(
+            error = UpstreamError(
                 self.service,
                 f"{method} {path} → {resp.status_code}: {resp.text[:300]}",
             )
+            if self.service == "KGS":
+                try:
+                    detail = resp.json().get("detail")
+                    if isinstance(detail, dict) and "accounting" in detail:
+                        error = UpstreamError(self.service, detail.get("message", "Ошибка KGS"))
+                        error.result = detail
+                except (ValueError, AttributeError):
+                    pass
+            raise error
         try:
             return resp.json()
         except ValueError as exc:

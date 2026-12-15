@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse
 from . import db
 from .config import settings
 from .generator import GenerationError, GeneratorService
+from .accounting import BudgetExceeded
 from .loop import POLICY_VERSION, run_loop
 from .modes import ResolvedRun, default_theta, resolve_run_config
 from .policy import clamp_theta
@@ -273,10 +274,15 @@ def _run(generator, run: ResolvedRun) -> IterateResponse:
     """Прогон цикла с маппингом ошибок генератора/TSM в 502."""
     try:
         return run_loop(generator, _tsm_client, run, settings)
-    except GenerationError as exc:
-        raise HTTPException(502, f"Генератор: {exc}") from exc
-    except TSMError as exc:
-        raise HTTPException(502, f"TSM: {exc}") from exc
+    except (GenerationError, TSMError) as exc:
+        service = "TSM" if isinstance(exc, TSMError) else "Генератор"
+        raise HTTPException(502, detail={
+            "message": f"{service}: {exc}", "accounting": exc.accounting,
+            "trajectory": exc.trajectory, "total_iterations": len(exc.trajectory),
+            "stop_reason": ("diagnosis_failed" if isinstance(exc, TSMError) else
+                            "request_budget" if isinstance(exc, BudgetExceeded) else "generation_failed"),
+            "policy_version": POLICY_VERSION, "selection_strategy": run.selection_strategy,
+        }) from exc
 
 
 def _keywords_config(run: ResolvedRun, resp: IterateResponse, generator) -> dict:
@@ -288,7 +294,7 @@ def _keywords_config(run: ResolvedRun, resp: IterateResponse, generator) -> dict
         "q": resp.selected_q,
         **resp.model_dump(include={"best_q", "best_iteration", "selected_q", "selected_iteration",
                                    "selected_class", "last_class", "ever_reached_target",
-                                   "reached_target", "selection_strategy", "policy_version"}),
+                                   "reached_target", "selection_strategy", "policy_version", "accounting"}),
         "class": best.diag_class,
         "stop_reason": resp.stop_reason,
         "profile_id": run.profile_id,
@@ -314,6 +320,10 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
     # Метрики r* пишет TSM — только для диагностируемых прогонов (lang=ru).
     # Для lang=en диагноза нет (метрика русская), TSM не зовём.
     if getattr(run, "diagnose", True) and run.profile_id:
+        event = {"service": "tsm/persist", "iteration": resp.selected_iteration}
+        resp.accounting["services"].append(event)
+        resp.accounting["service_requests"] += 1
+        started = perf_counter()
         try:  # метрики r* → TSM (пишет при обоих id); падение не критично
             _tsm_client.diagnose(
                 run.original_text, resp.selected_summary, run.profile_id,
@@ -323,7 +333,9 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
                 expected_revision=resp.trajectory[resp.selected_iteration].profile_revision,
             )
         except TSMError:
-            pass
+            event["error"] = "TSMError"
+        finally:
+            event["seconds"] = perf_counter() - started
     return abstract_id
 
 
@@ -362,7 +374,8 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         original_text=req.original_text,
         profile_id=req.profile_id, expected_encoder=req.expected_encoder,
         operator_target_words=req.theta.target_words if req.theta else None,
-        selection_strategy=req.selection_strategy,
+        selection_strategy=req.selection_strategy, seed=req.seed, repeat=req.repeat,
+        max_generation_requests=req.max_generation_requests,
         theta0=clamp_theta(req.theta) if req.theta else default_theta(settings),
         t_max=1,
         use_keywords=bool(req.keywords) and req.lang == "ru",
@@ -384,7 +397,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
     rec = resp.trajectory[0]
     abstract_id = _persist_best(run, resp, generator)
     return SummarizeResponse(
-        summary=resp.selected_summary, resolved=resp.resolved,
+        summary=resp.selected_summary, accounting=resp.accounting, resolved=resp.resolved,
         diag_class=rec.diag_class,
         q=rec.q,
         z=rec.z, profile_id=rec.profile_id, encoder=rec.encoder,

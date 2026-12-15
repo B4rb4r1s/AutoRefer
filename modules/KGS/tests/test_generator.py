@@ -157,7 +157,7 @@ def test_dummy_generator_length():
 
 
 def test_generator_service_dummy():
-    svc = GeneratorService(settings)   # settings.dummy=True
+    svc = GeneratorService(_settings_with(KGS_DUMMY="true"))
     assert svc.default_model == "dummy"
     gen = svc.ensure()
     assert gen.backend == "dummy"
@@ -179,7 +179,7 @@ def test_generator_service_transformers_lists_lazily():
 
 def test_ollama_options_mapping():
     g = OllamaGenerator(settings, "qwen2.5:7b-instruct")
-    opts = g._options({"target_words": 150, "temperature": 0.4})
+    opts = g._options({"target_words": 150, "temperature": 0.4, "num_ctx": 4096})
     tpw, buf = settings.tokens_per_word, settings.length_buffer_words
     assert opts["num_predict"] == int((150 + buf) * tpw)   # верхний лимит длины
     assert opts["temperature"] == 0.4
@@ -220,6 +220,7 @@ def test_escalated_limits():
 def test_ollama_escalates_num_predict_on_length():
     # Пустой content + done_reason=length → повышаем num_predict и повторяем.
     g = OllamaGenerator(settings, "m")
+    g._max_ctx = 4096
     seen = []
 
     def fake_post(payload):
@@ -239,6 +240,7 @@ def test_ollama_escalates_num_predict_on_length():
 def test_ollama_escalation_exhausted_raises():
     # Если и на капе пусто по длине — информативная ошибка (не бесконечный цикл).
     g = OllamaGenerator(settings, "m")
+    g._max_ctx = 4096
     g._post_chat = lambda payload: {"message": {"content": ""}, "done_reason": "length"}
     try:
         g._raw_generate([{"role": "user", "content": "x"}], {"target_words": 150})
@@ -297,6 +299,7 @@ def test_ollama_inherits_retry():
 def test_generator_service_ollama_lists_lazily():
     s_ol = _settings_with(KGS_DUMMY="false", KGS_BACKEND="ollama")
     svc = GeneratorService(s_ol)
+    svc._ollama_tags = lambda: []
     assert svc.default_backend == "ollama"
     assert svc.default_model == s_ol.ollama_model
     listed = svc.list()
@@ -321,6 +324,7 @@ def test_service_multibackend_cache_keyed_by_backend():
     # Один сервис держит несколько бэкендов; кэш по (backend, model).
     s = _settings_with(KGS_DUMMY="false", KGS_BACKEND="transformers")
     svc = GeneratorService(s)
+    svc._ollama_tags = lambda: []
     assert svc.resolve_backend("ollama") == "ollama"          # per-request override
     assert svc.resolve_backend(None) == "transformers"        # дефолт
     assert [m["backend"] for m in svc.list("ollama")][0] == "ollama"

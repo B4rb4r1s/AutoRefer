@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _KGS_ROOT = Path(__file__).resolve().parents[1]  # modules/KGS
@@ -133,13 +133,14 @@ class Settings(BaseSettings):
     port: int = 8010
 
     # ── Бюджет цикла и условия останова (бриф §4) ───────────────────────
-    t_max: int = 5
-    stagnation_window: int = 3
-    stagnation_eps: float = 0.01
+    t_max: int = Field(default=5, ge=1)
+    max_generation_requests: Optional[int] = Field(default=None, ge=0)
+    stagnation_window: int = Field(default=3, ge=1)
+    stagnation_eps: float = Field(default=0.01, ge=0)
     # Порог раннего останова по Q (бриф §4, условие ii). В идеале берётся из
     # калибровочного профиля TSM (напр. 90-й перцентиль Q) и передаётся порталом;
     # None → условие раннего останова по Q отключено (полагаемся на c1/T_max/…).
-    q_early_stop: Optional[float] = None
+    q_early_stop: Optional[float] = Field(default=None, ge=0, le=1)
 
     # ── Область Θ вектора θ=(k,f,ι,τ,s) (бриф §2) ───────────────────────
     k_min: int = 5
@@ -178,7 +179,7 @@ class Settings(BaseSettings):
     # Пустой ответ / слишком короткий / не на целевом языке / исключение →
     # повторная попытка БЕЗ расхода итерации. Это
     # техническая обработка, а не диагностический класс.
-    gen_max_retries: int = 2
+    gen_max_retries: int = Field(default=2, ge=0)
     gen_min_chars: int = 20
     gen_lang: str = "ru"
     gen_lang_min_ratio: float = 0.3    # мин. доля кириллицы для gen_lang="ru"
@@ -190,8 +191,17 @@ class Settings(BaseSettings):
     # (в отличие от обычного повтора с тем же бюджетом — тот бесполезен). Кап —
     # верхний предел num_predict/max_tokens при эскалации.
     gen_length_escalate_factor: float = 2.0
-    gen_length_escalate_tries: int = 3
+    gen_length_escalate_tries: int = Field(default=3, ge=0)
     gen_length_escalate_cap: int = 4096
+
+    @model_validator(mode="after")
+    def validate_bounds(self):
+        if not (5 <= self.k_min <= self.k0 <= self.k_max <= 30
+                and .1 <= self.tau_min <= self.tau0 <= self.tau_max <= .9
+                and 50 <= self.target_words_floor <= self.s0
+                and 0 < self.target_words_min_factor <= 1 <= self.target_words_max_factor):
+            raise ValueError("Границы Θ несовместимы со стартовыми параметрами")
+        return self
 
     def decoding_params(self, temperature: float) -> dict:
         """Базовый набор параметров декодирования; τ управляется циклом (θ)."""

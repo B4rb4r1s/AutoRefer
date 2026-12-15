@@ -50,6 +50,9 @@ class ResolvedRun:
     prompts: Optional[RunPrompts] = None
     expected_encoder: Optional[str] = None
     selection_strategy: Strategy = "R0"
+    max_generation_requests: Optional[int] = None
+    seed: Optional[int] = None
+    repeat: int = 0
     operator_target_words: Optional[int] = None
 
 
@@ -138,6 +141,8 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         original_text=request.original_text,
         operator_target_words=request.theta0.target_words if request.theta0 else None,
         selection_strategy=request.selection_strategy,
+        max_generation_requests=request.max_generation_requests,
+        seed=request.seed, repeat=request.repeat,
         profile_id=request.profile_id, expected_encoder=request.expected_encoder,
         theta0=theta0,
         t_max=request.t_max or settings.t_max,

@@ -22,6 +22,8 @@ from typing import Dict, List, Optional, Protocol
 
 import httpx
 
+from .accounting import BudgetExceeded, GenerationError, Ledger, accounting, current, digest
+
 # Перечни поддерживаемых моделей (пополняются; бриф §12.3).
 DEFAULT_AVAILABLE_MODELS = [
     "Qwen/Qwen2.5-7B-Instruct",
@@ -72,10 +74,6 @@ def _strip_think(text: str) -> str:
     text = _THINK_BLOCK.sub("", text or "")
     text = _THINK_OPEN.sub("", text)          # незакрытый блок (обрыв по длине)
     return text.strip()
-
-
-class GenerationError(RuntimeError):
-    """Отказ генерации после исчерпания повторов (пустой/короткий/не тот язык)."""
 
 
 class Generator(Protocol):
@@ -152,6 +150,7 @@ class _RetryingGenerator:
         self.default_min_new = settings.min_new_tokens
         # Обработка отказов.
         self.max_retries = settings.gen_max_retries
+        self.request_limit = settings.max_generation_requests
         self.min_chars = settings.gen_min_chars
         self.lang = settings.gen_lang
         self.lang_min_ratio = settings.gen_lang_min_ratio
@@ -204,20 +203,37 @@ class _RetryingGenerator:
         raise NotImplementedError
 
     def generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
+        ledger = current.get()
+        if ledger is None:
+            seed = decoding.get("seed")
+            ledger = Ledger(digest(messages), self.id, self.backend, self.request_limit,
+                            seed if seed is not None else getattr(self, "seed", None) or 0, 0)
+            with accounting(ledger):
+                return self.generate(messages, decoding)
         lang = decoding.get("lang") or self.lang
         retry_messages = messages
         failure = "модель не вернула текст"
         last_error: Optional[Exception] = None
         for _ in range(self.max_retries + 1):
+            ledger.check()
+            before = len(ledger.attempts)
             try:
                 text = self._raw_generate(retry_messages, decoding)
+            except BudgetExceeded:
+                raise
             except Exception as exc:  # noqa: BLE001 — сбой/тайм-аут → повтор без расхода итерации
+                if len(ledger.attempts) > before:
+                    ledger.attempts[-1]["error"] = type(exc).__name__
+                ledger.reason = "retry_" + type(exc).__name__
                 last_error = exc
                 failure = f"{type(exc).__name__}: {exc}"
                 continue
             last_error = None
             chars = len(text.strip())
             if chars < self.min_chars:
+                if len(ledger.attempts) > before:
+                    ledger.attempts[-1]["rejected"] = "short_response"
+                ledger.reason = "short_response"
                 failure = f"слишком короткий ответ ({chars} симв., минимум {self.min_chars})"
                 continue
             if lang not in _LANGUAGE_REMINDER:
@@ -225,6 +241,9 @@ class _RetryingGenerator:
             ratio = _script_ratio(text, lang)
             if ratio >= self.lang_min_ratio:
                 return text
+            if len(ledger.attempts) > before:
+                ledger.attempts[-1]["rejected"] = "language"
+            ledger.reason = "language_retry"
             failure = (f"не пройдена проверка языка {lang}: "
                        f"доля букв требуемого письма {ratio:.0%}, минимум {self.lang_min_ratio:.0%}")
             if retry_messages is messages and messages:
@@ -236,6 +255,49 @@ class _RetryingGenerator:
             f"{self.backend}/{self.id}: генерация не удалась "
             f"(попыток: {self.max_retries + 1}). {failure}"
         ) from last_error
+
+    def _send(self, url, body, *, ollama=False, **kwargs):
+        """One dispatch per HTTP call, including unsupported-parameter fallbacks."""
+        ledger = current.get()
+        if ledger is None:
+            raise RuntimeError("Generation outside accounting scope")
+        while True:
+            payload = {k: v for k, v in body.items() if k not in ledger.unsupported}
+            options = payload
+            if ollama:
+                options = payload["options"] = dict(body["options"])
+            options.pop("seed", None)
+            params = {k: v for k, v in payload.items() if k not in ("messages", "model", "options")}
+            if ollama:
+                params.update(options)
+            with ledger.dispatch(body["messages"], params, self.timeout_s) as attempt:
+                if attempt["seed"] is not None:
+                    options["seed"] = attempt["seed"]
+                resp = httpx.post(url, json=payload, timeout=self.timeout_s, **kwargs)
+                attempt["status"] = resp.status_code
+                if resp.status_code in (400, 422):
+                    rejected = next((name for name in ("think", "reasoning", "seed")
+                                     if (name in payload or name in options)
+                                     and name in resp.text.lower()), None)
+                    if rejected:
+                        ledger.unsupported.add(rejected)
+                        attempt["unsupported"] = rejected
+                        ledger.reason = "without_" + rejected
+                        continue
+                if resp.status_code != 200:
+                    raise GenerationError(f"{self.backend} HTTP {resp.status_code}: {resp.text[:200]}")
+                data = resp.json()
+                usage = data.get("usage") or {}
+                cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                choice = (data.get("choices") or [{}])[0]
+                attempt.update(
+                    response_model=data.get("model"), fingerprint=data.get("system_fingerprint"),
+                    finish_reason=data.get("done_reason") or choice.get("finish_reason"),
+                    prompt_tokens=data.get("prompt_eval_count", usage.get("prompt_tokens")),
+                    completion_tokens=data.get("eval_count", usage.get("completion_tokens")),
+                    cached_tokens=cached, total_tokens=usage.get("total_tokens"),
+                    cache_hit=data.get("cache_hit", cached > 0 if cached is not None else None))
+                return data
 
 
 class TransformersGenerator(_RetryingGenerator):
@@ -327,8 +389,14 @@ class TransformersGenerator(_RetryingGenerator):
         inputs = tok(
             prompt, return_tensors="pt", truncation=True, max_length=max_len,
         ).to(model.device)
-        with torch.no_grad():
-            out = model.generate(**inputs, **self._gen_kwargs(decoding))
+        params = self._gen_kwargs(decoding)
+        with torch.no_grad(), current.get().dispatch(
+            messages, dict(params, input_limit=max_len, revision=self.revision),
+            self.timeout_s, supports_seed=False
+        ) as attempt:
+            attempt["prompt_tokens"] = int(inputs["input_ids"].shape[1])
+            out = model.generate(**inputs, **params)
+            attempt["completion_tokens"] = len(out[0]) - attempt["prompt_tokens"]
         new_tokens = out[0][inputs["input_ids"].shape[1]:]
         # Снимаем инлайн-<think> (локальные reasoning-модели могут его оставить).
         return _strip_think(tok.decode(new_tokens, skip_special_tokens=True))
@@ -378,8 +446,17 @@ class OllamaGenerator(_RetryingGenerator):
 
     def _model_max_ctx(self) -> int:
         """Максимум окна модели (кэш); при недоступности /api/show — fallback."""
+        ledger = current.get()
+        if self._max_ctx is not None and ledger is not None:
+            ledger.context_cache_hits += 1
         if self._max_ctx is None:
-            self._max_ctx = self._fetch_max_ctx() or self.num_ctx_fallback
+            if ledger is None:
+                self._max_ctx = self._fetch_max_ctx() or self.num_ctx_fallback
+            else:
+                with ledger.service("ollama/show") as event:
+                    value = self._fetch_max_ctx()
+                    event["fallback"] = value is None
+                    self._max_ctx = value or self.num_ctx_fallback
         return self._max_ctx
 
     def _resolve_num_ctx(self, decoding: dict) -> int:
@@ -400,23 +477,13 @@ class OllamaGenerator(_RetryingGenerator):
             "num_predict": int(num_predict) if num_predict else max_new,
             "num_ctx": self._resolve_num_ctx(decoding),   # окно вход+выход
         }
-        if self.seed is not None:
-            opts["seed"] = int(self.seed)
+        seed = decoding.get("seed", self.seed)
+        if seed is not None:
+            opts["seed"] = int(seed)
         return opts
 
     def _post_chat(self, payload: dict) -> dict:
-        """POST /api/chat с фолбэком: модель без поддержки размышления может
-        ответить 400 на флаг `think` — тогда повторяем запрос без него."""
-        resp = httpx.post(f"{self.url}/api/chat", json=payload, timeout=self.timeout_s)
-        if (resp.status_code == 400 and "think" in payload
-                and "think" in resp.text.lower()):
-            payload = {k: v for k, v in payload.items() if k != "think"}
-            resp = httpx.post(f"{self.url}/api/chat", json=payload, timeout=self.timeout_s)
-        if resp.status_code != 200:
-            raise GenerationError(
-                f"Ollama /api/chat вернул {resp.status_code}: {resp.text[:200]}"
-            )
-        return resp.json()
+        return self._send(f"{self.url}/api/chat", payload, ollama=True)
 
     @staticmethod
     def _extract(data: dict) -> str:
@@ -454,6 +521,8 @@ class OllamaGenerator(_RetryingGenerator):
         # Пустой ответ из-за обрыва по длине → повышаем num_predict и повторяем
         # (обычный повтор с тем же бюджетом бесполезен: анализ снова его съест).
         for limit in self._escalated_limits(base_limit):
+            if current.get() is not None:
+                current.get().check()
             payload = {
                 "model": self.id,
                 "messages": messages,
@@ -465,6 +534,8 @@ class OllamaGenerator(_RetryingGenerator):
             data = self._post_chat(payload)
             if not self._truncated_empty(data):
                 break
+            if current.get() is not None:
+                current.get().reason = "length_escalation"
         return self._extract(data)
 
 
@@ -567,20 +638,7 @@ class OpenAICompatGenerator(_RetryingGenerator):
         return not content and choice.get("finish_reason") == "length"
 
     def _post(self, body: dict) -> dict:
-        resp = httpx.post(
-            f"{self.url}/chat/completions", json=body,
-            headers=self._headers(), timeout=self.timeout_s)
-        # Провайдер без reasoning-контроля может ответить 400 — снимаем поле.
-        if (resp.status_code == 400 and "reasoning" in body
-                and "reasoning" in resp.text.lower()):
-            body = {k: v for k, v in body.items() if k != "reasoning"}
-            resp = httpx.post(
-                f"{self.url}/chat/completions", json=body,
-                headers=self._headers(), timeout=self.timeout_s)
-        if resp.status_code != 200:
-            raise GenerationError(
-                f"OpenAI-совместимый API вернул {resp.status_code}: {resp.text[:200]}")
-        return resp.json()
+        return self._send(f"{self.url}/chat/completions", body, headers=self._headers())
 
     def _raw_generate(self, messages: List[Dict[str, str]], decoding: dict) -> str:
         base_limit, _ = self._resolve_length(decoding)
@@ -590,6 +648,8 @@ class OpenAICompatGenerator(_RetryingGenerator):
             data = self._post(self._body(messages, decoding, max_tokens=limit))
             if not self._truncated_empty(data):
                 break
+            if current.get() is not None:
+                current.get().reason = "length_escalation"
         return self._extract(data)
 
 

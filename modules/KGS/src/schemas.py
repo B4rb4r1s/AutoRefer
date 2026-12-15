@@ -47,7 +47,7 @@ class RunPrompts(BaseModel):
 
 class ErrorResponse(BaseModel):
     """Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."""
-    detail: str = Field(
+    detail: str | dict = Field(
         description="Человекочитаемая причина отказа (русский язык)",
         examples=["Генератор: модель вернула пустой ответ"])
 
@@ -126,6 +126,9 @@ class SummarizeRequest(BaseModel):
     """Вход /summarize (бриф §6): d, K, θ, profile_id."""
     model_config = ConfigDict(protected_namespaces=())
 
+    max_generation_requests: Optional[int] = Field(default=None, ge=0)
+    seed: Optional[int] = None
+    repeat: int = Field(default=0, ge=0)
     selection_strategy: Strategy = Field(default="R0", description="R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0")
     original_text: str = Field(min_length=1, description="d — текст статьи")
     aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
@@ -173,6 +176,7 @@ class SummarizeResponse(BaseModel):
     encoder: Optional[str] = None
     profile_revision: Optional[str] = None
     metrics: Optional[RawMetrics] = None
+    accounting: dict = Field(default_factory=dict, description="generation_requests и service_requests — счётчики, attempts и services — журналы")
     resolved: dict = Field(default_factory=dict)
     summary: str = Field(description="Текст реферата")
     diag_class: Optional[DiagClass] = Field(
@@ -196,6 +200,9 @@ class IterateRequest(BaseModel):
     """
     model_config = ConfigDict(protected_namespaces=())
 
+    max_generation_requests: Optional[int] = Field(default=None, ge=0)
+    seed: Optional[int] = None
+    repeat: int = Field(default=0, ge=0)
     selection_strategy: Strategy = Field(default="R0", description="R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0")
     original_text: str = Field(min_length=1, description="d — текст статьи")
     aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
@@ -291,6 +298,7 @@ class IterateResponse(BaseModel):
     selected_class: Optional[DiagClass] = None
     last_class: Optional[DiagClass] = None
     ever_reached_target: Optional[bool] = None
+    accounting: dict = Field(default_factory=dict, description="generation_requests и service_requests — счётчики, attempts и services — журналы")
     best_summary: str = Field(description="r* — лучший реферат траектории (по максимуму Q)")
     best_q: Optional[float] = Field(default=None,
                                     description="Q* — его метрика (пусто при `lang=en`)")
@@ -301,7 +309,7 @@ class IterateResponse(BaseModel):
         description="Попала ли последняя итерация в целевую зону c1 (пусто при `lang=en`)")
     stop_reason: str = Field(
         description="Причина останова: `reached_target`, `q_early_stop`, "
-                    "`t_max_reached`, `stagnation`, `stuck_theta`, `unchanged_request`, `single_pass`")
+                    "`t_max_reached`, `stagnation`, `stuck_theta`, `unchanged_request`, `single_pass`, `request_budget`, `generation_failed`")
     trajectory: List[IterationRecord] = Field(description="Траектория H — все итерации")
     resolved: dict = Field(
         description="Фактически применённая конфигурация: флаги после разбора "

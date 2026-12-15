@@ -131,3 +131,26 @@ def test_priority(cls, threshold, limit, expected):
     r = run_loop(DummyGenerator(), diagnoses("c5 " + cls, [.499, .5]),
                  config(t_max=limit, theta0=Theta(target_words=90)), cfg)
     assert r.stop_reason == expected
+
+
+def test_revision_and_invalid_q():
+    tsm = diagnoses("c5 c1")
+    rows = list(tsm.diagnose.side_effect)
+    rows[1].profile_revision = "v2"
+    tsm.diagnose.side_effect = rows
+    with pytest.raises(TSMError) as err:
+        run_loop(DummyGenerator(), tsm, config())
+    assert len(err.value.trajectory) == 1
+    assert tsm.diagnose.call_args.kwargs["expected_revision"] == "v1"
+    for q in (None, float("nan"), 1.1):
+        with pytest.raises(TSMError):
+            run_loop(DummyGenerator(), diagnoses("c1", [q]), config())
+
+
+def test_settings_and_custom_safe_profile():
+    from src.config import Settings
+    with pytest.raises(ValueError):
+        Settings(k_min=20, k0=10)
+    cfg = Settings(k0=20, tau0=.4, fmt0="FMT_GLOSSARY", instruction0="INSTR_TERMS")
+    path = run_loop(DummyGenerator(), diagnoses("c7 c1"), config(theta0=Theta(k=5)), cfg).trajectory
+    assert path[1].theta == Theta(k=20, temperature=.4, fmt="FMT_GLOSSARY", instruction="INSTR_TERMS")
