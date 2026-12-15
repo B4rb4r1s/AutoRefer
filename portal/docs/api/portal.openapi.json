@@ -1511,6 +1511,18 @@
         "summary": "Счётчики по таблицам общей БД",
         "description": "Сводка по наполнению базы: публикации по источникам, термины по методам, рефераты по типам, метрики и прогоны по видам и статусам. Дешёвый способ понять, что вообще есть в системе.",
         "operationId": "data_overview_api_data_overview_get",
+        "parameters": [
+          {
+            "name": "include_coverage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Coverage"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Счётчики по каждой таблице и её разрезам",
@@ -1538,6 +1550,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1747,6 +1769,196 @@
         }
       }
     },
+    "/api/data/publication-filters": {
+      "get": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Корпуса и теги для фильтров каталога",
+        "operationId": "publication_catalog_filters_api_data_publication_filters_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogFilters"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/publications": {
+      "get": {
+        "tags": [
+          "data"
+        ],
+        "summary": "Каталог документов с поиском по заголовку или ID",
+        "operationId": "publication_catalog_api_data_publications_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 300,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "has_abstracts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Abstracts"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "newest",
+                "title"
+              ],
+              "type": "string",
+              "default": "newest",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationCatalog"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/data/publications/{publication_id}/text": {
       "get": {
         "tags": [
@@ -1864,6 +2076,27 @@
               "title": "Keywords Per Method"
             },
             "description": "сколько извлечённых терминов на метод (топ по весу)"
+          },
+          {
+            "name": "abstracts_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Abstracts Offset"
+            }
+          },
+          {
+            "name": "include_runs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Runs"
+            }
           }
         ],
         "responses": {
@@ -4205,6 +4438,50 @@
               }
             ],
             "title": "Created At"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
+          "diagnostic_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostic Class"
           }
         },
         "type": "object",
@@ -4244,6 +4521,104 @@
         "type": "object",
         "title": "CalibrationRequest",
         "description": "Параметры калибровки — передаются в TSM /calibrate КАК ЕСТЬ.\n\nВладелец контракта — TSM (см. его swagger: source, tag, h_sem, h_comp,\nbeta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует поля."
+      },
+      "CatalogFilters": {
+        "properties": {
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sources",
+          "tags"
+        ],
+        "title": "CatalogFilters"
+      },
+      "CatalogPublication": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "machine_abstracts_count": {
+            "type": "integer",
+            "title": "Machine Abstracts Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "machine_abstracts_count"
+        ],
+        "title": "CatalogPublication"
+      },
+      "CorpusCoverage": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "with_abstracts": {
+            "type": "integer",
+            "title": "With Abstracts"
+          },
+          "without_abstracts": {
+            "type": "integer",
+            "title": "Without Abstracts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "with_abstracts",
+          "without_abstracts"
+        ],
+        "title": "CorpusCoverage"
       },
       "CorpusSelection": {
         "properties": {
@@ -4349,6 +4724,13 @@
             "type": "object",
             "title": "Keywords",
             "description": "author/extracted → число"
+          },
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/CorpusCoverage"
+            },
+            "type": "array",
+            "title": "Coverage"
           }
         },
         "type": "object",
@@ -4935,6 +5317,38 @@
             "title": "Terms Method",
             "description": "методы извлечения терминов KWE (GET /api/kwe/methods)"
           },
+          "repeat": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat"
+          },
+          "selection_strategy": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "R0",
+                    "R1"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Strategy"
+          },
           "t_max": {
             "anyOf": [
               {
@@ -5304,6 +5718,27 @@
           "metric_value"
         ],
         "title": "MetricInfo"
+      },
+      "PublicationCatalog": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogPublication"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "PublicationCatalog"
       },
       "PublicationDetail": {
         "properties": {
@@ -5724,6 +6159,44 @@
             "description": "язык реферата: ru | en",
             "default": "ru"
           },
+          "selection_strategy": {
+            "type": "string",
+            "enum": [
+              "R0",
+              "R1"
+            ],
+            "title": "Selection Strategy",
+            "default": "R0"
+          },
+          "max_generation_requests": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Generation Requests"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Repeat",
+            "default": 0
+          },
           "model": {
             "anyOf": [
               {
@@ -5812,6 +6285,17 @@
             "$ref": "#/components/schemas/TermsSource",
             "description": "источник ключевых терминов (метод KWE и параметры); используется при use_keywords=true"
           },
+          "expected_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Encoder"
+          },
           "profile_id": {
             "anyOf": [
               {
@@ -5829,17 +6313,6 @@
             "title": "Clean",
             "description": "применить очистку к переданному тексту",
             "default": false
-          },
-          "expected_encoder": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Encoder"
           }
         },
         "type": "object",
@@ -6440,7 +6913,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1.0
+                "maximum": 30.0,
+                "minimum": 5.0
               },
               {
                 "type": "null"
@@ -6453,7 +6927,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0.0
+                "maximum": 0.9,
+                "minimum": 0.1
               },
               {
                 "type": "null"
@@ -6462,11 +6937,22 @@
             "title": "Temperature",
             "description": "τ — температура генерации"
           },
+          "user_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Template"
+          },
           "target_words": {
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1.0
+                "minimum": 50.0
               },
               {
                 "type": "null"

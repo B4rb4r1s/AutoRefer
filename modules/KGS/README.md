@@ -12,7 +12,7 @@ z-отклонения как сигнал для корректирующей �
 
 > **Статус: готово (Ф0–Ф7 + Ф8-доработки).** API + web + Docker-стенд
 > (`kgs` + `ollama`, TSM снаружи, GPU) + demo-скрипт. Единый цикл зовёт TSM
-> `/diagnose` на каждой итерации, ведёт траекторию H, возвращает best-so-far и
+> `/diagnose` на каждой итерации, ведёт траекторию H, возвращает рекорд Q, выдачу R0/R1 и
 > причину останова; E1–E5 — только конфигурация; математики метрики в KGS нет.
 > Ф8 (по замечаниям): в UI — ручные θ0 и флаги, z/время/тексты итераций,
 > переключение бэкенда, гейтинг по доступности TSM/KWE (`/deps`). Сверх брифа:
@@ -47,7 +47,7 @@ Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM —
 | Метод | Путь | Вход | Выход |
 |------|------|------|-------|
 | POST | `/summarize` | `original_text, keywords, profile_id, [theta, model, backend, publication_id, aspect]` | `summary, class, q, z, model, [abstract_id]` |
-| POST | `/iterate` | `original_text, keywords, profile_id, [mode E1–E5 \| use_keywords/use_feedback/revise, theta0, t_max, model, backend, publication_id, aspect]` | `best_summary (r*), best_q (Q*), stop_reason, trajectory (H; class, q, z, seconds, theta), resolved, model, [abstract_id, trajectory_file]` |
+| POST | `/iterate` | `original_text, keywords, profile_id, [mode E1–E5 \| use_keywords/use_feedback/revise, theta0, t_max, selection_strategy, max_generation_requests, seed, repeat, model, backend, publication_id, aspect]` | `selected_summary, selected_q, best_summary, best_q, accounting, stop_reason, trajectory (H; class, q, z, seconds, theta), resolved, model, [abstract_id, trajectory_file]` |
 | GET  | `/models?backend=` · POST `/load_model` | — / `model, [backend]` | перечень / загрузка модели (по бэкенду) |
 | GET  | `/registries` | — | id инструкций (6) и форматов (6) |
 | GET  | `/deps` | — | доступность TSM/KWE + список бэкендов (для UI) |
@@ -61,8 +61,16 @@ Dockerfile, docker-compose.yaml   # автономный стенд KGS; TSM —
 **θ = (k, f, ι, τ, s)** (бриф §2): `k∈[5,30]` (15), `f`/`ι` из реестров (6/6),
 `τ∈[0.1,0.9]` (0.3), `s` — коридор `[0.5·s₀, 2·s₀]≥50`, `s₀=150`. Границы держит
 `policy.clamp_theta`. Для θ0 доступны override `instruction_text` (свой текст ι) и
-`format_template` (свой шаблон f с `{keywords}`); при коррекции политика
-использует штатные реестры.
+`format_template` (свой шаблон f с `{keywords}`). При коррекции они сохраняются.
+Шаблон `user_template` используется в запросах без черновика.
+
+**Политика kgs-v2.** Для выдачи читайте `selected_*`. Поля `best_*`
+всегда отражают рекорд Q. Отбор `selection_strategy` по умолчанию R0.
+При R1 приоритет имеют кандидаты c1. Оба режима выбирают первый максимум.
+`max_generation_requests` действует на весь прогон, включая вложенные
+повторы. Сервисное ограничение `KGS_MAX_GENERATION_REQUESTS` нельзя повысить
+из запроса. Для независимого повтора измените `repeat`. Подробности и команда
+архивной проверки приведены в [техническом отчёте](../../docs/kgs-audit.md).
 
 Swagger — `/docs`; экспорт схемы — `python scripts/export_openapi.py` →
 `docs/api/kgs.openapi.json`.

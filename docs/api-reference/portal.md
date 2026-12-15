@@ -2,7 +2,7 @@
 
 > Сгенерировано скриптом `docs/tools/build_api_reference.py` из `portal/docs/api/portal.openapi.json`. Не редактируйте вручную: измените описания в коде сервиса, перевыгрузите спецификацию (`scripts/export_openapi.py`) и запустите скрипт заново.
 
-**AutoRefer Portal — оркестратор автоматического реферирования** · версия `0.9.0-ingest` · порт `8080` · операций: 54 · схем данных: 49
+**AutoRefer Portal — оркестратор автоматического реферирования** · версия `0.9.0-ingest` · порт `8080` · операций: 58 · схем данных: 53
 
 Единая точка входа: текст статьи → ключевые термины → реферат → диагностическая оценка качества
 
@@ -78,6 +78,8 @@
   - [`POST /api/data/runs/export.csv`](#post-apidatarunsexportcsv) — Выгрузка выделенных прогонов в CSV
   - [`POST /api/data/runs/delete`](#post-apidatarunsdelete) — Удалить выделенные прогоны (по умолчанию — предпросмотр)
   - [`POST /api/data/publications/delete`](#post-apidatapublicationsdelete) — Удалить публикации портала (корпус защищён)
+  - [`GET /api/data/publication-filters`](#get-apidatapublication-filters) — Корпуса и теги для фильтров каталога
+  - [`GET /api/data/publications`](#get-apidatapublications) — Каталог документов с поиском по заголовку или ID
   - [`GET /api/data/publications/{publication_id}/text`](#get-apidatapublicationspublication_idtext) — Исходный текст публикации для просмотра прогона
   - [`GET /api/data/publications/{publication_id}`](#get-apidatapublicationspublication_id) — Карточка документа: тексты, термины, рефераты, метрики
 - **ingest**
@@ -109,6 +111,8 @@
   - [`GET /api/kgs/registries`](#get-apikgsregistries) — Реестры инструкций ι и форматов f KGS
   - [`POST /api/kgs/load_model`](#post-apikgsload_model) — Загрузка модели в KGS (portal сам модели не грузит)
   - [`GET /api/profiles`](#get-apiprofiles) — Калибровочные профили TSM (прокси GET /profiles)
+  - [`GET /api/profile-settings`](#get-apiprofile-settings) — Profile Settings
+  - [`POST /api/profile-settings`](#post-apiprofile-settings) — Edit Profile Settings
   - [`GET /api/profiles/{profile_id}`](#get-apiprofilesprofile_id) — Полный профиль TSM
 
 ## Группа «health»
@@ -642,6 +646,12 @@ z-отклонения, классы и Q. Пока в системе нет н�
 
 Сводка по наполнению базы: публикации по источникам, термины по методам, рефераты по типам, метрики и прогоны по видам и статусам. Дешёвый способ понять, что вообще есть в системе.
 
+**Параметры**
+
+| Имя | Где | Тип | Обязательный | По умолчанию | Описание |
+|---|---|---|---|---|---|
+| `include_coverage` | запрос | логическое | нет | `false` | — |
+
 **Ответы**
 
 | Код | Описание | Тело |
@@ -649,6 +659,7 @@ z-отклонения, классы и Q. Пока в системе нет н�
 | 200 | Счётчики по каждой таблице и её разрезам | [DataOverview](#dataoverview) |
 | 502 | Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`. | [ErrorResponse](#errorresponse) |
 | 503 | База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно). | [ErrorResponse](#errorresponse) |
+| 422 | Запрос не прошёл валидацию: тело ошибки перечисляет поля и причины | [HTTPValidationError](#httpvalidationerror) |
 
 ### `POST /api/data/runs/export.csv`
 
@@ -724,6 +735,43 @@ z-отклонения, классы и Q. Пока в системе нет н�
 | 503 | База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно). | [ErrorResponse](#errorresponse) |
 | 422 | Запрос не прошёл валидацию: тело ошибки перечисляет поля и причины | [HTTPValidationError](#httpvalidationerror) |
 
+### `GET /api/data/publication-filters`
+
+**Корпуса и теги для фильтров каталога**
+
+**Ответы**
+
+| Код | Описание | Тело |
+|---|---|---|
+| 200 | Успешный ответ | [CatalogFilters](#catalogfilters) |
+| 502 | Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`. | [ErrorResponse](#errorresponse) |
+| 503 | База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно). | [ErrorResponse](#errorresponse) |
+
+### `GET /api/data/publications`
+
+**Каталог документов с поиском по заголовку или ID**
+
+**Параметры**
+
+| Имя | Где | Тип | Обязательный | По умолчанию | Описание |
+|---|---|---|---|---|---|
+| `q` | запрос | строка | нет | `""` | Ограничения: длина ≤ 300 |
+| `source` | запрос | строка или null | нет | — | — |
+| `tag` | запрос | строка или null | нет | — | — |
+| `has_abstracts` | запрос | логическое или null | нет | — | — |
+| `sort` | запрос | строка | нет | `"newest"` | Ограничения: значения `"newest"`, `"title"` |
+| `limit` | запрос | целое | нет | `25` | Ограничения: ≥ 1; ≤ 100 |
+| `offset` | запрос | целое | нет | `0` | Ограничения: ≥ 0 |
+
+**Ответы**
+
+| Код | Описание | Тело |
+|---|---|---|
+| 200 | Успешный ответ | [PublicationCatalog](#publicationcatalog) |
+| 502 | Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`. | [ErrorResponse](#errorresponse) |
+| 503 | База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно). | [ErrorResponse](#errorresponse) |
+| 422 | Запрос не прошёл валидацию: тело ошибки перечисляет поля и причины | [HTTPValidationError](#httpvalidationerror) |
+
 ### `GET /api/data/publications/{publication_id}/text`
 
 **Исходный текст публикации для просмотра прогона**
@@ -760,6 +808,8 @@ z-отклонения, классы и Q. Пока в системе нет н�
 | `publication_id` | путь | целое | да | — | — |
 | `abstracts_limit` | запрос | целое | нет | `20` | сколько рефератов показать (свежие сверху). Ограничения: ≥ 1; ≤ 200 |
 | `keywords_per_method` | запрос | целое | нет | `50` | сколько извлечённых терминов на метод (топ по весу). Ограничения: ≥ 1; ≤ 500 |
+| `abstracts_offset` | запрос | целое | нет | `0` | Ограничения: ≥ 0 |
+| `include_runs` | запрос | логическое | нет | `false` | — |
 
 **Ответы**
 
@@ -1429,6 +1479,34 @@ Portal статистику не считает: коэффициенты сог
 | 502 | Сосед недоступен или ответил ошибкой (KWE, KGS или TSM). Портал не подменяет их ответы — причина в `detail`. | [ErrorResponse](#errorresponse) |
 | 503 | База данных недоступна либо не задан `DB_DSN` (строгий режим: портал не уходит в удалённую БД самостоятельно). | [ErrorResponse](#errorresponse) |
 
+### `GET /api/profile-settings`
+
+**Profile Settings**
+
+**Ответы**
+
+| Код | Описание | Тело |
+|---|---|---|
+| 200 | Успешный ответ | `application/json` |
+
+### `POST /api/profile-settings`
+
+**Edit Profile Settings**
+
+**Параметры**
+
+| Имя | Где | Тип | Обязательный | По умолчанию | Описание |
+|---|---|---|---|---|---|
+| `action` | запрос | строка | да | — | Ограничения: значения `"default"`, `"delete_profile"`, `"add_encoder"`, `"remove_encoder"` |
+| `value` | запрос | строка | да | — | — |
+
+**Ответы**
+
+| Код | Описание | Тело |
+|---|---|---|
+| 200 | Успешный ответ | `application/json` |
+| 422 | Запрос не прошёл валидацию: тело ошибки перечисляет поля и причины | [HTTPValidationError](#httpvalidationerror) |
+
 ### `GET /api/profiles/{profile_id}`
 
 **Полный профиль TSM**
@@ -1464,6 +1542,10 @@ Portal статистику не считает: коэффициенты сог
 | `model_version` | строка или null | нет | — | — |
 | `keywords_config` | объект или null | нет | — | — |
 | `created_at` | строка или null | нет | — | — |
+| `aspect` | строка или null | нет | — | — |
+| `run_id` | целое или null | нет | — | — |
+| `q` | число или null | нет | — | — |
+| `diagnostic_class` | строка или null | нет | — | — |
 
 ### Body_ingest_preview_upload_api_data_ingest_preview_upload_post
 
@@ -1480,6 +1562,31 @@ Portal статистику не считает: коэффициенты сог
 beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует поля.
 
 Тип: объект
+
+### CatalogFilters
+
+| Поле | Тип | Обязательное | По умолчанию | Описание |
+|---|---|---|---|---|
+| `sources` | массив (строка) | да | — | — |
+| `tags` | массив (строка) | да | — | — |
+
+### CatalogPublication
+
+| Поле | Тип | Обязательное | По умолчанию | Описание |
+|---|---|---|---|---|
+| `id` | целое | да | — | — |
+| `title` | строка | да | — | — |
+| `source` | строка или null | нет | — | — |
+| `tag` | строка или null | нет | — | — |
+| `machine_abstracts_count` | целое | да | — | — |
+
+### CorpusCoverage
+
+| Поле | Тип | Обязательное | По умолчанию | Описание |
+|---|---|---|---|---|
+| `source` | строка или null | нет | — | — |
+| `with_abstracts` | целое | да | — | — |
+| `without_abstracts` | целое | да | — | — |
 
 ### CorpusSelection
 
@@ -1503,6 +1610,7 @@ beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует �
 | `abstracts` | объект (значения: целое) | да | — | тип реферата → число |
 | `metrics` | объект (значения: целое) | да | — | тип сравнения → число |
 | `keywords` | объект (значения: целое) | да | — | author/extracted → число |
+| `coverage` | массив ([CorpusCoverage](#corpuscoverage)) | нет | — | — |
 
 ### DeletePreview
 
@@ -1635,6 +1743,8 @@ beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует �
 | `num_ctx` | массив (целое или null) или null | нет | — | уровни контекстного окна: null — максимум модели, иначе токены |
 | `profile_id` | массив (строка) или null | нет | — | калибровочные профили TSM |
 | `terms_method` | массив (строка) или null | нет | — | методы извлечения терминов KWE (GET /api/kwe/methods) |
+| `repeat` | массив (целое) или null | нет | — | — |
+| `selection_strategy` | массив (строка) или null | нет | — | — |
 | `t_max` | массив (целое) или null | нет | — | бюджеты итераций |
 | `instruction` | массив (строка) или null | нет | — | инструкции ι (id реестра KGS) |
 | `fmt` | массив (строка) или null | нет | — | форматы подачи терминов f |
@@ -1724,6 +1834,13 @@ beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует �
 | `metric_value` | число | да | — | — |
 | `abstract_id` | целое или null | нет | — | — |
 | `compared_with_abstract_id` | целое или null | нет | — | — |
+
+### PublicationCatalog
+
+| Поле | Тип | Обязательное | По умолчанию | Описание |
+|---|---|---|---|---|
+| `total` | целое | да | — | — |
+| `items` | массив ([CatalogPublication](#catalogpublication)) | да | — | — |
 
 ### PublicationDetail
 
@@ -1840,6 +1957,10 @@ beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует �
 | `revise` | логическое | нет | `false` | ревизия: передавать предыдущий реферат |
 | `preset` | строка или null | нет | — | метка пресета для провенанса; флаги НЕ меняет (их выставляет UI). Ограничения: значения `"E1"`, `"E2"`, `"E3"`, `"E4"`, `"E5"` |
 | `lang` | строка | нет | `"ru"` | язык реферата: ru / en. Ограничения: значения `"ru"`, `"en"` |
+| `selection_strategy` | строка | нет | `"R0"` | Ограничения: значения `"R0"`, `"R1"` |
+| `max_generation_requests` | целое или null | нет | — | Ограничения: ≥ 0 |
+| `seed` | целое или null | нет | — | — |
+| `repeat` | целое | нет | `0` | Ограничения: ≥ 0 |
 | `model` | строка или null | нет | — | модель генерации (GET /api/kgs/models) |
 | `backend` | строка или null | нет | — | бэкенд KGS: transformers / ollama / openrouter (облако) / dummy |
 | `theta0` | [Theta0](#theta0) или null | нет | — | стартовые параметры генерации θ₀; незаданные поля — значения по умолчанию KGS |
@@ -1848,6 +1969,7 @@ beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует �
 | `think` | логическое или null | нет | — | размышление reasoning-модели: null — по умолчанию KGS, false/true — задать |
 | `num_ctx` | целое или null | нет | — | контекстное окно: null — максимум модели, иначе токены. Ограничения: ≥ 512 |
 | `terms` | [TermsSource](#termssource) | нет | — | источник ключевых терминов (метод KWE и параметры); используется при use_keywords=true |
+| `expected_encoder` | строка или null | нет | — | — |
 | `profile_id` | строка или null | нет | — | калибровочный профиль TSM (обязателен для lang=ru) |
 | `clean` | логическое | нет | `false` | применить очистку к переданному тексту |
 
@@ -2006,9 +2128,10 @@ beta, alpha, kfold, bootstrap, encoder, label). Portal не дублирует �
 |---|---|---|---|---|
 | `instruction` | строка или null | нет | — | ι — id инструкции из реестра KGS |
 | `fmt` | строка или null | нет | — | f — id формата подачи терминов |
-| `k` | целое или null | нет | — | число терминов в промпте. Ограничения: ≥ 1 |
-| `temperature` | число или null | нет | — | τ — температура генерации. Ограничения: > 0 |
-| `target_words` | целое или null | нет | — | s — целевая длина, слов. Ограничения: ≥ 1 |
+| `k` | целое или null | нет | — | число терминов в промпте. Ограничения: ≥ 5; ≤ 30 |
+| `temperature` | число или null | нет | — | τ — температура генерации. Ограничения: ≥ 0.1; ≤ 0.9 |
+| `user_template` | строка или null | нет | — | — |
+| `target_words` | целое или null | нет | — | s — целевая длина, слов. Ограничения: ≥ 50 |
 | `instruction_text` | строка или null | нет | — | свой текст инструкции (override ι) |
 | `format_template` | строка или null | нет | — | свой шаблон формата c {keywords} (override f) |
 

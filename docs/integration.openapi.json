@@ -118,7 +118,7 @@
         },
         "responses": {
           "200": {
-            "description": "Лучший реферат r*, его Q*, причина останова, полная траектория итераций (класс, Q, z, θ, время, текст) и разрешённая конфигурация",
+            "description": "Выбранный реферат, рекорд Q, причина останова, полная траектория итераций (класс, Q, z, θ, время, текст) и разрешённая конфигурация",
             "content": {
               "application/json": {
                 "schema": {
@@ -257,13 +257,13 @@
                     "loc": {
                       "type": "array",
                       "items": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "integer"
-                        }
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "integer"
+                          }
                         ]
                       }
                     },
@@ -283,7 +283,15 @@
       "KGSErrorResponse": {
         "properties": {
           "detail": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            ],
             "title": "Detail",
             "description": "Человекочитаемая причина отказа (русский язык)",
             "examples": [
@@ -453,6 +461,45 @@
             ],
             "title": "Backend",
             "description": "Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса"
+          },
+          "selection_strategy": {
+            "type": "string",
+            "enum": [
+              "R0",
+              "R1"
+            ],
+            "title": "Selection Strategy",
+            "description": "R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0",
+            "default": "R0"
+          },
+          "max_generation_requests": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Generation Requests"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Repeat",
+            "default": 0
           }
         },
         "type": "object",
@@ -506,7 +553,7 @@
           "stop_reason": {
             "type": "string",
             "title": "Stop Reason",
-            "description": "Причина останова: `reached_target`, `q_early_stop`, `t_max_reached`, `stagnation`, `stuck_theta`, `single_pass`"
+            "description": "Причина останова: `reached_target`, `q_early_stop`, `t_max_reached`, `stagnation`, `stuck_theta`, `unchanged_request`, `single_pass`, `request_budget`, `generation_failed`"
           },
           "trajectory": {
             "items": {
@@ -537,7 +584,7 @@
               }
             ],
             "title": "Abstract Id",
-            "description": "Номер лучшего реферата в БД, если он был записан"
+            "description": "Номер выбранного реферата в БД, если он был записан"
           },
           "trajectory_file": {
             "anyOf": [
@@ -550,6 +597,111 @@
             ],
             "title": "Trajectory File",
             "description": "Путь к JSON-файлу траектории на сервере (`runs/`)"
+          },
+          "selected_iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Iteration"
+          },
+          "selected_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Summary"
+          },
+          "selected_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "c1",
+                  "c2",
+                  "c3",
+                  "c4",
+                  "c5",
+                  "c6",
+                  "c7"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Class"
+          },
+          "selected_q": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Q"
+          },
+          "ever_reached_target": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ever Reached Target"
+          },
+          "last_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "c1",
+                  "c2",
+                  "c3",
+                  "c4",
+                  "c5",
+                  "c6",
+                  "c7"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Class"
+          },
+          "policy_version": {
+            "type": "string",
+            "title": "Policy Version",
+            "default": "legacy"
+          },
+          "selection_strategy": {
+            "type": "string",
+            "enum": [
+              "R0",
+              "R1"
+            ],
+            "title": "Selection Strategy",
+            "description": "R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0",
+            "default": "R0"
+          },
+          "accounting": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Accounting",
+            "description": "generation_requests и service_requests — счётчики, attempts и services — журналы"
           }
         },
         "type": "object",
@@ -563,7 +715,7 @@
           "model"
         ],
         "title": "IterateResponse",
-        "description": "Выход /iterate: best-so-far r*, причина останова, полная траектория H."
+        "description": "Выход /iterate. Поля best_* содержат рекорд Q, selected_* — выдачу."
       },
       "KGSIterationRecord": {
         "properties": {
@@ -648,6 +800,28 @@
             "title": "Diag Seconds",
             "description": "Из них — вызов TSM `/diagnose`, с",
             "default": 0.0
+          },
+          "theta_changed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theta Changed"
+          },
+          "request_changed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Changed"
           }
         },
         "type": "object",
@@ -743,6 +917,45 @@
             ],
             "title": "Backend",
             "description": "Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса"
+          },
+          "selection_strategy": {
+            "type": "string",
+            "enum": [
+              "R0",
+              "R1"
+            ],
+            "title": "Selection Strategy",
+            "description": "R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0",
+            "default": "R0"
+          },
+          "max_generation_requests": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Generation Requests"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Repeat",
+            "default": 0
           }
         },
         "type": "object",
@@ -819,6 +1032,17 @@
             ],
             "title": "Abstract Id",
             "description": "Номер реферата в БД, если он был записан"
+          },
+          "accounting": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Accounting",
+            "description": "generation_requests и service_requests — счётчики, attempts и services — журналы"
+          },
+          "resolved": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Resolved"
           }
         },
         "type": "object",
@@ -882,7 +1106,7 @@
               }
             ],
             "title": "Instruction Text",
-            "description": "Свой текст системной инструкции вместо ключа `instruction` (только для стартового θ₀)"
+            "description": "Свой текст системной инструкции вместо ключа `instruction` (на весь прогон)"
           },
           "format_template": {
             "anyOf": [
@@ -894,7 +1118,7 @@
               }
             ],
             "title": "Format Template",
-            "description": "Свой шаблон блока терминов с плейсхолдером `{keywords}` вместо формата `fmt` (только для стартового θ₀)"
+            "description": "Свой шаблон блока терминов с плейсхолдером `{keywords}` вместо формата `fmt` (на весь прогон)"
           },
           "user_template": {
             "anyOf": [
