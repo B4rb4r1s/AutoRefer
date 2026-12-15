@@ -25,6 +25,8 @@
   </ul>
   <h3>Диагностика и API</h3>
   <ul class="tool-list">
+    <li><a id="kwe-service" href="http://localhost:8008/"><strong>Сервис KWE</strong>
+      <span>Извлечение ключевых терминов и сравнение методов</span></a></li>
     <li><a id="tsm-dashboard" href="http://localhost:8050/"><strong>Дашборд TSM</strong>
       <span>Посмотреть метрики и результаты диагностики рефератов</span></a></li>
     <li><a href="/calibration"><strong>Калибровка</strong>
@@ -34,11 +36,12 @@
   </ul>
 </main>
 <script>
-  const dashboard = document.getElementById("tsm-dashboard");
-  const url = new URL(dashboard.href);
-  url.hostname = location.hostname;
-  url.protocol = location.protocol;
-  dashboard.href = url.href;
+  for (const link of document.querySelectorAll("#kwe-service, #tsm-dashboard")) {
+    const url = new URL(link.href);
+    url.hostname = location.hostname;
+    url.protocol = location.protocol;
+    link.href = url.href;
+  }
 </script>
 </body>
 </html>

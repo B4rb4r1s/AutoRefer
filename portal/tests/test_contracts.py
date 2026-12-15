@@ -340,6 +340,11 @@ def test_user_pages_expose_only_user_navigation():
     assert 'id="ing-parse"' in client.get("/user/data/tools/upload").text
 
 
+def test_kwe_tool_before_tsm():
+    page = client.get("/tools").text
+    assert page.index('id="kwe-service" href="http://localhost:8008/"') < page.index('id="tsm-dashboard"')
+
+
 def test_history_pages_use_shared_inline_details():
     for path in ("/history", "/user/history"):
         page = client.get(path).text
