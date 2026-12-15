@@ -89,16 +89,15 @@ class Theta(BaseModel):
         default=None, ge=50,
         description="s — целевая длина реферата в словах. Пусто — длина по "
                     "умолчанию для инструкции (150; сжатая — 100, детализирующая — 200)")
-    # Пользовательские переопределения действуют только для стартового θ0: при
-    # коррекции политика использует штатные реестры.
+    # Пользовательские переопределения сохраняются при коррекции.
     instruction_text: Optional[str] = Field(
         default=None,
         description="Свой текст системной инструкции вместо ключа `instruction` "
-                    "(только для стартового θ₀)")
+                    "(на весь прогон)")
     format_template: Optional[str] = Field(
         default=None,
         description="Свой шаблон блока терминов с плейсхолдером `{keywords}` "
-                    "вместо формата `fmt` (только для стартового θ₀)")
+                    "вместо формата `fmt` (на весь прогон)")
     user_template: Optional[str] = Field(
         default=None,
         description="Свой текст пользовательского сообщения вместо штатной шапки "
@@ -147,7 +146,7 @@ class SummarizeRequest(BaseModel):
     model: Optional[str] = Field(
         default=None,
         description="Модель генерации (`GET /models`). Пусто — модель по "
-                    "умолчанию выбранного бэкенда")
+                    "умолчанию лучшего бэкенда")
     backend: Optional[Backend] = Field(
         default=None, description="Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса")
     think: Optional[bool] = Field(
@@ -172,6 +171,7 @@ class SummarizeResponse(BaseModel):
     encoder: Optional[str] = None
     profile_revision: Optional[str] = None
     metrics: Optional[RawMetrics] = None
+    resolved: dict = Field(default_factory=dict)
     summary: str = Field(description="Текст реферата")
     diag_class: Optional[DiagClass] = Field(
         default=None, alias="class",
@@ -232,7 +232,7 @@ class IterateRequest(BaseModel):
     model: Optional[str] = Field(
         default=None,
         description="Модель генерации (`GET /models`). Пусто — модель по "
-                    "умолчанию выбранного бэкенда")
+                    "умолчанию лучшего бэкенда")
     backend: Optional[Backend] = Field(
         default=None, description="Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса")
     think: Optional[bool] = Field(
@@ -245,7 +245,7 @@ class IterateRequest(BaseModel):
                     "Пусто — максимум модели")
     publication_id: Optional[int] = Field(
         default=None,
-        description="Публикация в БД. Если задана, лучший реферат сохраняется в "
+        description="Публикация в БД. Если задана, выбранный реферат сохраняется в "
                     "`abstracts`, а TSM записывает его метрики")
 
 
@@ -265,6 +265,8 @@ class IterationRecord(BaseModel):
     diag_class: Optional[DiagClass] = Field(
         default=None, alias="class", description="Диагноз c1…c7 (пусто при `lang=en`)")
     q: Optional[float] = Field(default=None, description="Метрика Q (пусто при `lang=en`)")
+    theta_changed: Optional[bool] = None
+    request_changed: Optional[bool] = None
     action: str = Field(
         default="",
         description="Что политика изменила в θ после диагноза; пусто, если на "
@@ -277,7 +279,8 @@ class IterationRecord(BaseModel):
 
 
 class IterateResponse(BaseModel):
-    """Выход /iterate: best-so-far r*, причина останова, полная траектория H."""
+    """Выход /iterate. Поля best_* содержат рекорд Q, selected_* — выдачу."""
+    policy_version: str = "legacy"
     best_summary: str = Field(description="r* — лучший реферат траектории (по максимуму Q)")
     best_q: Optional[float] = Field(default=None,
                                     description="Q* — его метрика (пусто при `lang=en`)")
@@ -288,7 +291,7 @@ class IterateResponse(BaseModel):
         description="Попала ли последняя итерация в целевую зону c1 (пусто при `lang=en`)")
     stop_reason: str = Field(
         description="Причина останова: `reached_target`, `q_early_stop`, "
-                    "`t_max_reached`, `stagnation`, `stuck_theta`, `single_pass`")
+                    "`t_max_reached`, `stagnation`, `stuck_theta`, `unchanged_request`, `single_pass`")
     trajectory: List[IterationRecord] = Field(description="Траектория H — все итерации")
     resolved: dict = Field(
         description="Фактически применённая конфигурация: флаги после разбора "

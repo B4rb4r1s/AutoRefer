@@ -314,6 +314,7 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
             _tsm_client.diagnose(
                 run.original_text, resp.best_summary, run.profile_id,
                 publication_id=run.publication_id, abstract_id=abstract_id,
+                target_words=resp.resolved["operator_target_words"],
                 expected_encoder=run.expected_encoder,
                 expected_revision=resp.trajectory[resp.best_iteration].profile_revision,
             )
@@ -356,6 +357,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
     run = ResolvedRun(
         original_text=req.original_text,
         profile_id=req.profile_id, expected_encoder=req.expected_encoder,
+        operator_target_words=req.theta.target_words if req.theta else None,
         theta0=clamp_theta(req.theta) if req.theta else default_theta(settings),
         t_max=1,
         use_keywords=bool(req.keywords) and req.lang == "ru",

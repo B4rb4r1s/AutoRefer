@@ -7,7 +7,7 @@
   3. запись (r_t, θ_t, z, c_t, Q_t, действие) в траекторию H;
   4. проверка условий завершения;
   5. если не завершено — политика θ_{t+1} = ψ(θ_t, π(c_t)), уже с clamp в Θ.
-Финал — best-so-far: r* = argmax_t Q_t (гарантия не-ухудшения).
+Возвращается первый максимум Q.
 
 KGS не считает метрики: z/class/Q берутся из TSM. Флаги ResolvedRun:
 - use_keywords=False → в запрос не подаются термины (K пустой, формат не важен);
@@ -17,14 +17,18 @@ KGS не считает метрики: z/class/Q берутся из TSM. Фл�
 
 from __future__ import annotations
 
+import math
 from time import perf_counter
 
+from .generator import _RetryingGenerator
 from .tsm_client import TSMError
 from .config import settings
 from .policy import apply_policy
 from .prompt import build_prompt, build_revise_prompt
 from .registries import default_length_for
 from .schemas import IterateResponse, IterationRecord, Theta
+
+POLICY_VERSION = "kgs-v2"
 
 # Канонические причины останова (бриф §4).
 STOP_TARGET = "reached_target"      # (i)   c_t = c1
@@ -52,7 +56,7 @@ def _describe_action(old: Theta, new: Theta, diag_class: str) -> str:
 
 
 def _decoding_for(theta: Theta, think: bool | None = None,
-                  num_ctx: int | None = None, lang: str = "ru") -> dict:
+                  num_ctx: int | None = None, lang: str = "ru", settings=settings) -> dict:
     """Параметры декодирования: базовые из конфига + τ и целевая длина из θ.
 
     ``think`` (reasoning вкл/выкл) и ``num_ctx`` (контекстное окно Ollama) —
@@ -88,26 +92,29 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
     # класс всегда меряются относительно того, что запросил оператор, иначе
     # реферат нужной (исходной) длины на поздней итерации оценивался бы
     # относительно раздутой политикой цели.
-    eval_target_words = run.theta0.target_words
+    eval_target_words = run.operator_target_words or run.theta0.target_words
+    trajectory = []
+    stop_reason = STOP_T_MAX
 
-    trajectory: list[IterationRecord] = []
-    class_history: list[str] = []
-    best_q, best_idx = -1.0, 0
-    stop_reason: str | None = None
-    prev_summary: str | None = None
-
-    for t in range(t_max):
-        # 1. Запрос и генерация (ревизия E5 передаёт предыдущий реферат).
-        if run.revise and prev_summary is not None:
-            messages = build_revise_prompt(theta, run.original_text, keywords,
-                                           prev_summary, lang, aspect=run.aspect,
-                                           prompts=run.prompts)
+    def request(state, draft=None):
+        opts = dict(lang=lang, aspect=run.aspect, prompts=run.prompts)
+        if run.revise and draft is not None:
+            messages = build_revise_prompt(state, run.original_text, keywords, draft, **opts)
         else:
-            messages = build_prompt(theta, run.original_text, keywords, lang,
-                                    aspect=run.aspect, prompts=run.prompts)
+            messages = build_prompt(state, run.original_text, keywords, **opts)
+        return messages, _decoding_for(state, run.think, run.num_ctx, lang, settings)
+
+    def effective(dec):
+        # target_words itself is not sent by real backends, only token limits.
+        if isinstance(generator, _RetryingGenerator):
+            limits = generator._resolve_length(dec)
+            return dec["temperature"], limits if generator.backend == "transformers" else limits[0]
+        return dec
+
+    messages, decoding = request(theta)
+    for t in range(t_max):
         _t = perf_counter()
-        summary = generator.generate(
-            messages, _decoding_for(theta, run.think, run.num_ctx, lang))
+        summary = generator.generate(messages, decoding)
         gen_s = perf_counter() - _t
 
         # 2. Диагностика в TSM (единственный источник метрики). Для lang=en
@@ -119,7 +126,6 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
                 seconds=gen_s, gen_seconds=gen_s, diag_seconds=0.0,
                 action="single_pass",
             ))
-            best_idx = t
             stop_reason = STOP_SINGLE_PASS
             break
 
@@ -147,10 +153,6 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             seconds=gen_s + diag_s, gen_seconds=gen_s, diag_seconds=diag_s,
         )
         trajectory.append(record)
-        class_history.append(diag.diag_class)
-        if diag.q > best_q:
-            best_q, best_idx = diag.q, t
-
         # 4. Условия завершения (любое).
         if diag.diag_class == "c1":
             stop_reason = STOP_TARGET
@@ -162,43 +164,45 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             stop_reason = STOP_T_MAX
             break
         if t >= settings.stagnation_window:
-            recent = max(r.q for r in trajectory[-settings.stagnation_window:])
+            recent = max(r.q for r in trajectory)
             older = max(r.q for r in trajectory[:-settings.stagnation_window])
             if recent - older < settings.stagnation_eps:
                 stop_reason = STOP_STAGNATION
                 break
 
         # 5. Политика: θ_{t+1} = ψ(θ_t, π(c_t)) (уже с clamp в Θ).
-        new_theta = apply_policy(theta, diag.diag_class, diag.z, class_history)
+        class_history = [r.diag_class for r in trajectory[:-1]]
+        new_theta = apply_policy(theta, diag.diag_class, diag.z, class_history, settings=settings)
         record.action = _describe_action(theta, new_theta, diag.diag_class)
 
-        # (v) Вырожденный шаг: политика не изменила θ и правки не будет.
-        # В режиме ревизии даже при том же θ запрос иной (модель видит черновик),
-        # поэтому stuck не срабатывает.
-        if new_theta.model_dump() == theta.model_dump() and not run.revise:
-            stop_reason = STOP_STUCK_THETA
-            record.action += " [θ не изменилась → останов]"
+        next_messages, next_decoding = request(new_theta, summary)
+        record.theta_changed = new_theta != theta
+        record.request_changed = (next_messages != messages
+                                  or effective(next_decoding) != effective(decoding))
+        if not record.request_changed:
+            stop_reason = "unchanged_request" if record.theta_changed else STOP_STUCK_THETA
+            record.action += " [запрос не изменился]"
             break
+        messages, decoding, theta = next_messages, next_decoding, new_theta
 
-        theta = new_theta
-        prev_summary = summary if run.revise else None
-
-    if stop_reason is None:
-        stop_reason = STOP_T_MAX
-    best = trajectory[best_idx]
+    best = max(trajectory, key=lambda r: r.q) if diagnose else trajectory[0]
     # Без диагноза (lang=en) Q* и «достигнута цель» не определены.
     reached = (trajectory[-1].diag_class == "c1") if diagnose else None
 
     return IterateResponse(
         best_summary=best.summary_text,
-        best_q=best_q if diagnose else None,
-        best_iteration=best_idx,
+        best_q=best.q, best_iteration=best.iteration,
+        policy_version=POLICY_VERSION,
         total_iterations=len(trajectory),
         reached_target=reached,
         stop_reason=stop_reason,
         trajectory=trajectory,
         resolved={
             "mode": run.mode,
+            "policy_version": POLICY_VERSION,
+            "operator_target_words": eval_target_words,
+            "stagnation_window": settings.stagnation_window,
+            "stagnation_eps": settings.stagnation_eps,
             "lang": lang,
             "diagnose": diagnose,
             "profile_id": best.profile_id,

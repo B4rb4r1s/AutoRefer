@@ -48,6 +48,7 @@ class ResolvedRun:
     aspect: Optional[str] = None    # предметная область для генерации и ревизии
     prompts: Optional[RunPrompts] = None
     expected_encoder: Optional[str] = None
+    operator_target_words: Optional[int] = None
 
 
 # Таблица бриф §5: режим → (use_keywords, use_feedback, revise).
@@ -123,7 +124,7 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         revise = False
 
     if request.theta0 is not None:
-        theta0 = clamp_theta(request.theta0)        # явный θ0 уважаем
+        theta0 = clamp_theta(request.theta0, settings)        # явный θ0 уважаем
     else:
         theta0 = default_theta(settings)
         # Формат согласуем с наличием терминов: без КС — FMT_NONE.
@@ -133,6 +134,7 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
 
     return ResolvedRun(
         original_text=request.original_text,
+        operator_target_words=request.theta0.target_words if request.theta0 else None,
         profile_id=request.profile_id, expected_encoder=request.expected_encoder,
         theta0=theta0,
         t_max=request.t_max or settings.t_max,

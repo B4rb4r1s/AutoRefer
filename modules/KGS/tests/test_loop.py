@@ -130,7 +130,7 @@ def test_target_words_forwarded_to_tsm():
 def test_eval_target_is_original_not_drifted():
     # Политика раздувает target_words для ГЕНЕРАЦИИ, но ОЦЕНКА (Q/класс) всегда
     # идёт от ИСХОДНОЙ цели оператора (θ₀), а не от уплывшего theta.target_words.
-    def _inflating(theta, cls, z, hist):
+    def _inflating(theta, cls, z, hist, **kwargs):
         return theta.model_copy(update={"target_words": (theta.target_words or 0) + 100})
     orig = loopmod.apply_policy
     loopmod.apply_policy = _inflating

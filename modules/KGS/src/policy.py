@@ -42,7 +42,7 @@ _OSC_PAIRS = {("c2", "c3"), ("c3", "c2"), ("c2", "c4"), ("c4", "c2"),
 _C7_CHAIN = ["FMT_LIST", "FMT_INSTRUCTION", "FMT_WEIGHTED", "FMT_GLOSSARY", "FMT_VERBATIM"]
 
 
-def safe_theta() -> Theta:
+def safe_theta(settings=settings) -> Theta:
     """θ_safe — безопасный профиль для сброса при c7 (бриф §4)."""
     return Theta(
         instruction=settings.instruction0,
@@ -53,7 +53,7 @@ def safe_theta() -> Theta:
     )
 
 
-def _target_corridor() -> tuple[int, int]:
+def _target_corridor(settings=settings) -> tuple[int, int]:
     """Границы коридора s вокруг стартовой цели s0 (бриф §2)."""
     lo = max(int(settings.s0 * settings.target_words_min_factor),
              settings.target_words_floor)
@@ -61,22 +61,22 @@ def _target_corridor() -> tuple[int, int]:
     return lo, max(lo, hi)
 
 
-def _clamp_k(k: float) -> int:
+def _clamp_k(k: float, settings=settings) -> int:
     return min(settings.k_max, max(settings.k_min, int(round(k))))
 
 
-def _clamp_tau(tau: float) -> float:
+def _clamp_tau(tau: float, settings=settings) -> float:
     return min(settings.tau_max, max(settings.tau_min, float(tau)))
 
 
-def _clamp_target(s: Optional[int]) -> Optional[int]:
+def _clamp_target(s: Optional[int], settings=settings) -> Optional[int]:
     if s is None:
         return None
-    lo, hi = _target_corridor()
+    lo, hi = _target_corridor(settings)
     return min(hi, max(lo, int(s)))
 
 
-def clamp_theta(theta: Theta) -> Theta:
+def clamp_theta(theta: Theta, settings=settings) -> Theta:
     """Ограничение θ допустимыми границами Θ (clamping, бриф §2).
 
     k ∈ [k_min, k_max], τ ∈ [tau_min, tau_max], s (если задана) — в коридоре
@@ -87,11 +87,12 @@ def clamp_theta(theta: Theta) -> Theta:
     return Theta(
         instruction=theta.instruction,
         fmt=theta.fmt,
-        k=_clamp_k(theta.k),
-        temperature=_clamp_tau(theta.temperature),
-        target_words=_clamp_target(theta.target_words),
+        k=_clamp_k(theta.k, settings),
+        temperature=_clamp_tau(theta.temperature, settings),
+        target_words=_clamp_target(theta.target_words, settings),
         instruction_text=theta.instruction_text,
         format_template=theta.format_template,
+        user_template=theta.user_template,
     )
 
 
@@ -105,7 +106,7 @@ def _delta_tau(z: float) -> float:
     return max(_DELTA_TAU_MIN, min(_DELTA_TAU_BASE * min(abs(z), 2.0), _DELTA_TAU_MAX))
 
 
-def _delta_w(z: float) -> int:
+def _delta_w(z: float, settings=settings) -> int:
     """Адаптивный Δw ∝ стартовой цели s0 и |z|."""
     dw_base = max(_DW_MIN, int(settings.s0 * _DW_BASE_FRACTION))
     return round(dw_base * min(abs(z), 2.0))
@@ -116,6 +117,7 @@ def apply_policy(
     diag_class: DiagClass,
     z: ZScores,
     class_history: Optional[List[str]] = None,
+    *, settings=settings,
 ) -> Theta:
     """ψ(θ, π(c)) — новая θ по классу c с механизмами устойчивости (бриф §4).
 
@@ -163,7 +165,7 @@ def apply_policy(
 
     elif diag_class == "c5":  # информационная избыточность (слишком длинный)
         instr = "INSTR_CONCISE"
-        dw, dk = _delta_w(z.comp), _delta_k(z.comp)
+        dw, dk = _delta_w(z.comp, settings), _delta_k(z.comp)
         if oscillating:
             dw, dk = dw // 2, dk // 2
         tw = cur_tw - dw
@@ -171,22 +173,22 @@ def apply_policy(
 
     elif diag_class == "c6":  # информационная недостаточность (слишком короткий)
         instr = "INSTR_EXPAND"
-        dw, dk = _delta_w(z.comp), _delta_k(z.comp)
+        dw, dk = _delta_w(z.comp, settings), _delta_k(z.comp)
         if oscillating:
             dw, dk = dw // 2, dk // 2
         tw = cur_tw + dw
         k = theta.k + dk
 
     elif diag_class == "c7":  # семантический выброс / комбинированная аномалия
-        instr = "INSTR_NEUTRAL"
+        instr = settings.instruction0
         n_c7 = sum(1 for c in (class_history or []) if c == "c7")
         safe_same = (
-            theta.instruction == "INSTR_NEUTRAL" and theta.fmt == "FMT_LIST"
+            theta.instruction == settings.instruction0 and theta.fmt == settings.fmt0
             and theta.k == settings.k0 and abs(theta.temperature - settings.tau0) < 1e-4
             and theta.target_words is None
         )
         if n_c7 == 0 and not safe_same:
-            fmt, k, tau, tw = "FMT_LIST", settings.k0, settings.tau0, None  # сброс в θ_safe
+            fmt, k, tau, tw = settings.fmt0, settings.k0, settings.tau0, None  # сброс в θ_safe
         else:
             idx = (n_c7 + (0 if safe_same else 1)) % len(_C7_CHAIN)
             fmt = _C7_CHAIN[idx]
@@ -198,7 +200,10 @@ def apply_policy(
     return Theta(
         instruction=instr,
         fmt=fmt,
-        k=_clamp_k(k),
-        temperature=_clamp_tau(tau),
-        target_words=_clamp_target(tw),
+        k=_clamp_k(k, settings),
+        temperature=_clamp_tau(tau, settings),
+        target_words=_clamp_target(tw, settings),
+        instruction_text=theta.instruction_text,
+        format_template=theta.format_template,
+        user_template=theta.user_template,
     )
