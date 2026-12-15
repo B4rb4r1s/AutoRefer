@@ -52,3 +52,17 @@ def score(results, references):
     return dict(tasks=len(references), missing_runs=len(references) - len(by_id),
                 structurally_valid=valid, exact=correct, accuracy=correct / len(references),
                 attempts=attempts, exact_attempts=exact_draws, diagnoses=dict(diagnoses))
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results", type=Path)
+    parser.add_argument("references", type=Path)
+    args = parser.parse_args()
+    references = parse(args.references.read_text(encoding="utf-8"))
+    results = [parse(line) for line in args.results.read_text(encoding="utf-8").splitlines()]
+    print(json.dumps(score(results, references), indent=2))
