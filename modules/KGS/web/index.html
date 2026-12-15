@@ -73,6 +73,8 @@
             <input id="profile" value="default">
           </div>
           <div>
+            <label for="strategy">Отбор</label>
+            <select id="strategy"><option>R0</option><option>R1</option></select>
             <label for="tmax">T_max</label>
             <input id="tmax" type="number" min="1" placeholder="5">
           </div>
@@ -262,6 +264,7 @@
         model: $("#model").value || undefined,
       };
       if ($("#mode").value !== "manual") p.mode = $("#mode").value;
+      p.selection_strategy = $("#strategy").value;
       if ($("#tmax").value) p.t_max = parseInt($("#tmax").value, 10);
       try {
         render(await api("/iterate", {
@@ -276,24 +279,24 @@
     }
 
     function render(r) {
-      $("#summary").textContent = r.best_summary;
+      $("#summary").textContent = r.selected_summary ?? r.best_summary;
       const total = r.trajectory.reduce((a, it) => a + (it.seconds || 0), 0);
       $("#meta").textContent =
-        `бэкенд: ${r.resolved.backend} · Q* = ${r.best_q.toFixed(3)}` +
-        ` · лучшая итерация ${r.best_iteration + 1}/${r.total_iterations}` +
+        `бэкенд: ${r.resolved.backend} · Q* = ${r.best_q?.toFixed(3) ?? "—"}` +
+        ` · ${r.selection_strategy} · Q выдачи ${r.selected_q?.toFixed(3) ?? "—"} · итерация ${r.selected_iteration + 1}/${r.total_iterations}` +
         ` · останов: ${r.stop_reason} · Σt = ${total.toFixed(2)} с · модель: ${r.model}`;
       const tb = $("#traj tbody"); tb.innerHTML = "";
       r.trajectory.forEach((it, i) => {
         const tr = document.createElement("tr");
-        if (i === r.best_iteration) tr.className = "best";
+        if (i === (r.selected_iteration ?? r.best_iteration)) tr.className = "best";
         const th = it.theta, z = it.z, s = th.target_words == null ? "—" : th.target_words;
         const iota = th.instruction_text ? "своя" : th.instruction;
         const f = th.format_template ? "свой" : th.fmt;
         const cells = [
           it.iteration + 1,
           `<span class="pill">${it["class"]}</span>`,
-          it.q.toFixed(3),
-          `${z.lex.toFixed(2)} / ${z.sem.toFixed(2)} / ${z.comp.toFixed(2)}`,
+          it.q?.toFixed(3) ?? "—",
+          z && `${z.lex.toFixed(2)} / ${z.sem.toFixed(2)} / ${z.comp.toFixed(2)}`,
           (it.seconds || 0).toFixed(2),
           `${iota} / ${f} / k=${th.k} / τ=${th.temperature} / s=${s}`,
           it.action || "",

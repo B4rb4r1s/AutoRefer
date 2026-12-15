@@ -96,10 +96,16 @@
     <div class="grid run-field">
       <label><span>Целевая длина, слов<span class="hint" tabindex="0"
         data-tip="Желаемая длина реферата. Пустое поле оставляет значение по умолчанию.">?</span></span>
-        <input type="number" id="target_words" min="1" placeholder="~150"></label>
+        <input type="number" id="target_words" min="50" placeholder="~150"></label>
       <label id="tmax-wrap"><span>Макс. число итераций<span class="hint" tabindex="0"
         data-tip="Бюджет коррекции в итерационном режиме. Цикл может остановиться раньше при достижении класса c1.">?</span></span>
         <input type="number" id="t_max" min="1" placeholder="из конфига KGS"></label>
+      <label>Отбор
+        <select id="selection_strategy"><option value="R0">R0 · максимум Q</option>
+          <option value="R1">R1 · приоритет c1</option></select></label>
+      <label>Лимит запросов генерации<input id="max_generation_requests" type="number" min="0"></label>
+      <label>Базовый seed<input id="seed" type="number"></label>
+      <label>Номер повтора<input id="repeat" type="number" min="0" value="0"></label>
     </div>
   </div>
 
@@ -124,10 +130,10 @@
         data-tip="Как ключевые термины подаются в промпт: списком, через запятую, глоссарием или без них.">?</span></span><select id="fmt"></select></label>
       <label><span>k — число терминов<span class="hint" tabindex="0"
         data-tip="Сколько первых (самых весомых) ключевых терминов подать в промпт. Диапазон KGS: 5…30, по умолчанию 15.">?</span></span>
-        <input type="number" id="k" min="1" placeholder="15"></label>
+        <input type="number" id="k" min="5" max="30" placeholder="15"></label>
       <label><span>τ — температура<span class="hint" tabindex="0"
         data-tip="Разнообразие генерации: ниже (0.1–0.3) — точнее и стабильнее, выше (до 0.9) — свободнее. Для реферирования обычно 0.3.">?</span></span>
-        <input type="number" id="temperature" step="0.1" min="0" placeholder="0.3"></label>
+        <input type="number" id="temperature" step="0.1" min="0.1" max="0.9" placeholder="0.3"></label>
     </div>
     <div class="row" style="margin-top:.6rem; gap:.5rem; flex-wrap:wrap; align-items:center">
       <button type="button" id="reload-models">Обновить список моделей</button>
@@ -138,7 +144,9 @@
     </div>
     <details class="run-field"><summary>Переопределить инструкцию и формат терминов</summary>
       <label style="margin-top:.5rem"><span>Свой текст инструкции</span>
-        <textarea id="instruction_text" rows="2" placeholder="перекрывает выбранную ι в первой итерации"></textarea></label>
+        <textarea id="instruction_text" rows="2" placeholder="перекрывает выбранную ι на всех итерациях"></textarea></label>
+      <label style="margin-top:.5rem"><span>Шаблон запроса без ревизии</span>
+        <textarea id="user_template" rows="2" placeholder="Подстановки {document} и {target_words}"></textarea></label>
       <label style="margin-top:.5rem"><span>Свой шаблон формата (с {keywords})</span>
         <textarea id="format_template" rows="2" placeholder="перекрывает выбранный f"></textarea></label>
     </details>

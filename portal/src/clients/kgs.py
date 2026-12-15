@@ -60,9 +60,15 @@ class HttpKGSClient(BaseHttpClient):
         aspect: Optional[str] = None,
         prompts: Optional[dict] = None,
         expected_encoder: Optional[str] = None,
+        selection_strategy: Optional[str] = None,
+        max_generation_requests: Optional[int] = None,
+        seed: Optional[int] = None, repeat: Optional[int] = None,
     ) -> dict:
         return self._post("/summarize", _drop_none({
             "original_text": original_text,
+            "selection_strategy": selection_strategy,
+            "max_generation_requests": max_generation_requests,
+            "seed": seed, "repeat": repeat,
             "keywords": keywords,
             "profile_id": profile_id, "expected_encoder": expected_encoder,
             "theta": theta,
@@ -95,9 +101,15 @@ class HttpKGSClient(BaseHttpClient):
         aspect: Optional[str] = None,
         prompts: Optional[dict] = None,
         expected_encoder: Optional[str] = None,
+        selection_strategy: Optional[str] = None,
+        max_generation_requests: Optional[int] = None,
+        seed: Optional[int] = None, repeat: Optional[int] = None,
     ) -> dict:
         return self._post("/iterate", _drop_none({
             "original_text": original_text,
+            "selection_strategy": selection_strategy,
+            "max_generation_requests": max_generation_requests,
+            "seed": seed, "repeat": repeat,
             "keywords": keywords,
             "profile_id": profile_id, "expected_encoder": expected_encoder,
             "use_keywords": use_keywords,
@@ -156,7 +168,7 @@ class DummyKGSClient:
 
     def summarize(self, original_text, keywords, profile_id=None, theta=None,
                     model=None, backend=None, think=None, num_ctx=None,
-                    lang="ru", publication_id=None, aspect=None, prompts=None, expected_encoder=None) -> dict:
+                    lang="ru", publication_id=None, aspect=None, prompts=None, expected_encoder=None, **options) -> dict:
         diag = (None, None, None) if lang == "en" else ("c1", 0.9, dict(_DUMMY_Z))
         return {
             "summary": _dummy_summary(original_text),
@@ -168,19 +180,23 @@ class DummyKGSClient:
     def iterate(self, original_text, keywords, profile_id=None, use_keywords=None,
                 use_feedback=None, revise=None, theta0=None, t_max=None,
                 model=None, backend=None, think=None, num_ctx=None,
-                lang="ru", publication_id=None, aspect=None, prompts=None, expected_encoder=None) -> dict:
+                lang="ru", publication_id=None, aspect=None, prompts=None, expected_encoder=None, **options) -> dict:
         theta = {"instruction": "INSTR_NEUTRAL", "fmt": "FMT_LIST",
                  "k": 15, "temperature": 0.3, "target_words": None}
         record = {
-            "iteration": 1, "theta": theta,
+            "iteration": 0, "theta": theta,
             "summary_text": _dummy_summary(original_text),
             "z": dict(_DUMMY_Z), "class": "c1", "q": 0.9,
             "action": "stop", "seconds": 0.01,
             "gen_seconds": 0.005, "diag_seconds": 0.005,
         }
         return {
+            "selection_strategy": options.get("selection_strategy", "R0"),
+            "policy_version": "dummy", "selected_iteration": 0,
+            "selected_summary": record["summary_text"], "selected_q": 0.9,
+            "selected_class": "c1", "last_class": "c1", "ever_reached_target": True,
             "best_summary": record["summary_text"],
-            "best_q": 0.9, "best_iteration": 1, "total_iterations": 1,
+            "best_q": 0.9, "best_iteration": 0, "total_iterations": 1,
             "reached_target": True, "stop_reason": "class_c1",
             "trajectory": [record],
             "resolved": {

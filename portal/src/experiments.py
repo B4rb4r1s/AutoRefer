@@ -154,7 +154,8 @@ def aggregate_items(db, parent_id: int) -> dict:
     iters: list[int] = []
     z_values = {"lex": [], "sem": [], "comp": []}
     class_counts: dict[str, int] = {}
-    early = failed = succeeded = 0
+    early = []
+    failed = succeeded = 0
 
     for it in items:
         if it["status"] == "error":
@@ -175,18 +176,18 @@ def aggregate_items(db, parent_id: int) -> dict:
         for axis in z_values:
             if z.get(axis) is not None:
                 z_values[axis].append(z[axis])
-        if r.get("reached_target"):
-            early += 1
+        if r.get("reached_target") is not None:
+            early.append(r["reached_target"])
 
     return {
         "count": succeeded,
         "failed": failed,
         "mean_q": _mean(q_values),
-        "share_c1": (round(class_counts.get("c1", 0) / succeeded, 4)
-                     if succeeded else None),
+        "share_c1": (round(class_counts.get("c1", 0) / sum(class_counts.values()), 4)
+                     if class_counts else None),
         "mean_iterations": _mean(iters),
         "mean_z": {axis: _mean(vals) for axis, vals in z_values.items()},
-        "share_early_stop": round(early / succeeded, 4) if succeeded else None,
+        "share_early_stop": _mean(early),
         "by_class": class_counts,
     }
 

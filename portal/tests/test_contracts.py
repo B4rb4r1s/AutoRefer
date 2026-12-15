@@ -255,7 +255,8 @@ def test_pages_and_assets_served():
 
     data = client.get("/data")
     assert data.status_code == 200
-    assert "Обзор базы данных" in data.text
+    assert 'href="/data/tools/statistics"' in data.text
+    assert "Обзор базы данных" in client.get("/data/tools/statistics").text
 
     expert_studies = client.get("/expert-studies")
     assert expert_studies.status_code == 200
@@ -332,9 +333,11 @@ def test_user_pages_expose_only_user_navigation():
         nav = re.search(r"<nav[^>]*>(.*?)</nav>", page.text, re.S).group(1)
         assert re.findall(r'href="([^"]+)"', nav) == paths
         assert f'href="{path}" class="active" aria-current="page"' in nav
-    assert 'href="/experiments"' in client.get("/").text
+    assert 'href="/tools"' in client.get("/").text
+    assert 'href="/experiments"' in client.get("/tools").text
     assert 'id="user-budget"' in client.get("/user").text
-    assert 'id="ing-parse"' in client.get("/user/data").text
+    assert 'href="/user/data/tools/upload"' in client.get("/user/data").text
+    assert 'id="ing-parse"' in client.get("/user/data/tools/upload").text
 
 
 def test_history_pages_use_shared_inline_details():

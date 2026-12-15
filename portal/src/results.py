@@ -57,10 +57,25 @@ def study_experiments_dir(results_dir: Path, study_id: int) -> Path:
     """Эксперименты исследования лежат внутри его каталога, а не вперемешку."""
     return study_dir(results_dir, study_id) / "experiments"
 
+RESULT_FIELDS = [
+    "policy_version", "selection_strategy", "best_q", "best_iteration",
+    "selected_q", "selected_iteration", "selected_class", "last_class",
+    "ever_reached_target", "reached_target", "profile_revision",
+]
+COST_FIELDS = ["generation_requests", "service_requests", "request_limit", "seed_base", "repeat"]
+
+
+def _result_columns(result):
+    accounting = result.get("accounting") or {}
+    return {**{k: result.get(k) for k in RESULT_FIELDS},
+            **{k: accounting.get(k) for k in COST_FIELDS}}
+
+
 CSV_COLUMNS = [
     "run_id", "publication_id", "status", "class", "q",
     "z_lex", "z_sem", "z_comp", "model", "iterations", "stop_reason",
     "abstract_id", "n_keywords", "extract_s", "generate_s", "total_s", "error",
+    *RESULT_FIELDS, *COST_FIELDS,
 ]
 
 
@@ -77,6 +92,7 @@ def build_rows(db, experiment_id: int) -> list[dict]:
             "run_id": item["id"],
             "publication_id": item["publication_id"],
             "status": item["status"],
+            **_result_columns(r),
             "class": r.get("class"),
             "q": r.get("q"),
             "z_lex": z.get("lex"),
@@ -130,7 +146,7 @@ def write_experiment_csv(db, experiment_id: int, out_dir: Path) -> Path:
 STUDY_COLUMNS = [
     "backend", "model", "think", "num_ctx", "mode", "n", "mean_q", "share_c1",
     "mean_z_lex", "mean_z_sem", "mean_z_comp",
-    "mean_iterations", "share_early_stop",
+    "mean_iterations", "share_early_stop", "policy_version", "selection_strategy",
 ]
 _STUDY_HEADERS = {
     "backend": "Бэкенд",
@@ -138,7 +154,8 @@ _STUDY_HEADERS = {
     "n": "N", "mean_q": "Q̄",
     "share_c1": "доля c1", "mean_z_lex": "z̄ lex", "mean_z_sem": "z̄ sem",
     "mean_z_comp": "z̄ comp", "mean_iterations": "итер.̄",
-    "share_early_stop": "ранний стоп",
+    "share_early_stop": "c1 на последнем шаге",
+    "policy_version": "Политика", "selection_strategy": "Отбор",
 }
 _STUDY_TEXT_COLS = 5   # backend·model·think·num_ctx·mode — влево; остальное вправо
 
@@ -238,7 +255,7 @@ def config_columns(cfg: dict) -> dict:
 ITEM_COLUMNS = (
     ["study_id", "experiment_id", "config_sig"] + CONFIG_COLUMNS +
     ["run_id", "publication_id", "status", "class", "q",
-     "z_lex", "z_sem", "z_comp", "iterations", "stop_reason", "reached_target",
+     "z_lex", "z_sem", "z_comp", "iterations", "stop_reason", *RESULT_FIELDS, *COST_FIELDS,
      "abstract_id", "n_keywords", "extract_s", "generate_s", "total_s", "error"]
 )
 
@@ -265,6 +282,7 @@ def study_item_rows(db, study_id: int) -> list[dict]:
             "run_id": item["id"],
             "publication_id": item["publication_id"],
             "status": item["status"],
+            **_result_columns(r),
             "class": r.get("class"),
             "q": r.get("q"),
             "z_lex": z.get("lex"),
@@ -272,7 +290,6 @@ def study_item_rows(db, study_id: int) -> list[dict]:
             "z_comp": z.get("comp"),
             "iterations": r.get("iterations"),
             "stop_reason": r.get("stop_reason"),
-            "reached_target": r.get("reached_target"),
             "abstract_id": r.get("abstract_id"),
             "n_keywords": len(r.get("keywords") or []),
             "extract_s": t.get("extract_s"),
@@ -335,7 +352,7 @@ RUNS_EXPORT_COLUMNS = (
     ["run_id", "kind", "parent_id", "status", "publication_id"] + CONFIG_COLUMNS +
     ["class", "q", "z_lex", "z_sem", "z_comp", "iterations", "stop_reason",
      "abstract_id", "mean_q", "share_c1", "items_done", "error",
-     "created_at", "started_at", "finished_at"]
+     "created_at", "started_at", "finished_at", *RESULT_FIELDS, *COST_FIELDS]
 )
 
 
@@ -360,6 +377,7 @@ def runs_export_csv(rows: list[dict]) -> str:
         out.append({
             "run_id": row["id"],
             "kind": row["kind"],
+            **_result_columns(r),
             "parent_id": row.get("parent_id"),
             "status": row["status"],
             "publication_id": row.get("publication_id"),

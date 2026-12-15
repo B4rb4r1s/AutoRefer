@@ -12,6 +12,7 @@ KGS не содержит математики метрики/калибровк
 
 from __future__ import annotations
 
+from time import perf_counter
 from pathlib import Path
 from typing import Optional
 
@@ -22,7 +23,7 @@ from fastapi.responses import FileResponse
 from . import db
 from .config import settings
 from .generator import GenerationError, GeneratorService
-from .loop import run_loop
+from .loop import POLICY_VERSION, run_loop
 from .modes import ResolvedRun, default_theta, resolve_run_config
 from .policy import clamp_theta
 from .registries import FORMAT_IDS, INSTRUCTION_IDS
@@ -51,7 +52,7 @@ TAGS_METADATA = [
                     "диагноз. Эквивалент первой итерации цикла."},
     {"name": "iterate",
      "description": "Итерационное реферирование: цикл «генерация → диагноз → "
-                    "коррекция θ» с возвратом лучшего реферата и полной "
+                    "коррекция θ» с возвратом выбранного реферата и полной "
                     "траектории. Основной сценарий работы сервиса."},
     {"name": "models",
      "description": "Перечень и загрузка моделей генерации. Бэкенд и модель "
@@ -90,7 +91,7 @@ app = FastAPI(
         "параметры `θ` (число терминов, формат их подачи, инструкцию, "
         "температуру, целевую длину). Цикл останавливается при попадании в "
         "целевую зону `c1`, исчерпании `T_max` или отсутствии прогресса; "
-        "возвращается лучший реферат за все итерации (best-so-far).\n\n"
+        "возвращаются рекорд Q и выбранный реферат (R0 или R1).\n\n"
         "**Что нужно знать интегратору.**\n"
         "- **Математики метрики здесь нет.** Класс, Q и z приходят от TSM; "
         "KGS передаёт два текста и `profile_id`, а обратно получает диагноз.\n"
@@ -105,7 +106,7 @@ app = FastAPI(
         "`lang=en` — однопроходная генерация БЕЗ диагноза (метрика "
         "калибрована под русский), поля класса/Q/z в ответе пусты, "
         "`profile_id` не требуется, термины не используются.\n"
-        "- **Побочные эффекты.** При переданном `publication_id` лучший "
+        "- **Побочные эффекты.** При переданном `publication_id` выбранный "
         "реферат пишется в таблицу `abstracts`, а полная траектория "
         "выгружается JSON-файлом в каталог `runs/`.\n"
         "- **Вызовы долгие:** одна итерация — это полная генерация языковой "
@@ -280,11 +281,14 @@ def _run(generator, run: ResolvedRun) -> IterateResponse:
 
 def _keywords_config(run: ResolvedRun, resp: IterateResponse, generator) -> dict:
     """Конфигурация реферата r* для abstracts.keywords_config (бриф §7)."""
-    best = resp.trajectory[resp.best_iteration]
+    best = resp.trajectory[resp.selected_iteration]
     return {
         "theta": best.theta.model_dump(),
         "keywords": run.keywords if run.use_keywords else [],
-        "q": resp.best_q,
+        "q": resp.selected_q,
+        **resp.model_dump(include={"best_q", "best_iteration", "selected_q", "selected_iteration",
+                                   "selected_class", "last_class", "ever_reached_target",
+                                   "reached_target", "selection_strategy", "policy_version"}),
         "class": best.diag_class,
         "stop_reason": resp.stop_reason,
         "profile_id": run.profile_id,
@@ -304,7 +308,7 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
         return None
     model_name = getattr(generator, "id", None) or _gen_service.default_model
     abstract_id = writer.write_best(
-        run.publication_id, model_name, resp.best_summary,
+        run.publication_id, model_name, resp.selected_summary,
         _keywords_config(run, resp, generator), aspect=run.aspect,
     )
     # Метрики r* пишет TSM — только для диагностируемых прогонов (lang=ru).
@@ -312,11 +316,11 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
     if getattr(run, "diagnose", True) and run.profile_id:
         try:  # метрики r* → TSM (пишет при обоих id); падение не критично
             _tsm_client.diagnose(
-                run.original_text, resp.best_summary, run.profile_id,
+                run.original_text, resp.selected_summary, run.profile_id,
                 publication_id=run.publication_id, abstract_id=abstract_id,
                 target_words=resp.resolved["operator_target_words"],
                 expected_encoder=run.expected_encoder,
-                expected_revision=resp.trajectory[resp.best_iteration].profile_revision,
+                expected_revision=resp.trajectory[resp.selected_iteration].profile_revision,
             )
         except TSMError:
             pass
@@ -358,6 +362,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
         original_text=req.original_text,
         profile_id=req.profile_id, expected_encoder=req.expected_encoder,
         operator_target_words=req.theta.target_words if req.theta else None,
+        selection_strategy=req.selection_strategy,
         theta0=clamp_theta(req.theta) if req.theta else default_theta(settings),
         t_max=1,
         use_keywords=bool(req.keywords) and req.lang == "ru",
@@ -379,7 +384,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
     rec = resp.trajectory[0]
     abstract_id = _persist_best(run, resp, generator)
     return SummarizeResponse(
-        summary=resp.best_summary,
+        summary=resp.selected_summary, resolved=resp.resolved,
         diag_class=rec.diag_class,
         q=rec.q,
         z=rec.z, profile_id=rec.profile_id, encoder=rec.encoder,
@@ -391,7 +396,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
 
 @app.post("/iterate", response_model=IterateResponse, tags=["iterate"],
           summary="Итерационное реферирование с коррекцией по диагнозу",
-          response_description="Лучший реферат r*, его Q*, причина останова, "
+          response_description="Выбранный реферат, рекорд Q, причина останова, "
                                "полная траектория итераций (класс, Q, z, θ, "
                                "время, текст) и разрешённая конфигурация",
           responses={**ERR_CONTRACT_422, **ERR_UPSTREAM_502})
@@ -400,8 +405,8 @@ def iterate(req: IterateRequest) -> IterateResponse:
 
     На каждой итерации TSM возвращает класс и Q, политика `π` правит параметры
     `θ`, и генерация повторяется. Останов — попадание в целевую зону `c1`,
-    исчерпание `t_max` либо отсутствие улучшения. Возвращается **лучший**
-    реферат за все итерации, а не последний.
+    исчерпание `t_max` либо отсутствие улучшения. Поля best_* фиксируют рекорд Q.
+    Выдачу определяет selection_strategy (R0 или R1), результат в selected_*.
 
     **Режимы E1–E5** — пресеты поверх трёх независимых флагов
     (`use_keywords`, `use_feedback`, `revise`). Пресет задаётся полем `mode`,

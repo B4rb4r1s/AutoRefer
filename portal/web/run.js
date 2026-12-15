@@ -382,6 +382,7 @@ function collectTheta0() {
     k: numOrNull("k"), temperature: numOrNull("temperature"),
     target_words: numOrNull("target_words"),
     instruction_text: strOrNull("instruction_text"),
+    user_template: strOrNull("user_template"),
     format_template: strOrNull("format_template"),
   };
   return Object.values(theta).some((v) => v != null) ? theta : null;
@@ -414,6 +415,9 @@ function collectConfig() {
     num_ctx: numOrNull("num_ctx"),    // "" → null (максимум модели), иначе токены
     theta0: collectTheta0(),
     prompts: null,
+    selection_strategy: $("selection_strategy").value,
+    max_generation_requests: numOrNull("max_generation_requests"),
+    seed: numOrNull("seed"), repeat: numOrNull("repeat") ?? 0,
     t_max: (!en && $("use_feedback").checked) ? numOrNull("t_max") : null,
     terms: { method: $("method").value || "dep_tree",
              top_k: numOrNull("top_k") || 15, params: collectMethodParams() },
@@ -477,6 +481,7 @@ function renderUserConfigPreview({ config, updated_at }, message = "") {
     ["Профиль TSM", english ? "Не используется" : config.profile_id],
     ["Энкодер TSM", english ? "Не используется" : config.expected_encoder || "Из профиля"],
     ["Целевая длина", theta.target_words == null ? serviceDefault : `${theta.target_words} слов`],
+    ["Отбор", config.selection_strategy ?? "R0"],
     ["Макс. итераций", iterative ? (config.t_max ?? "5 по умолчанию") : "Не применяется"],
     ["Начальная температура", theta.temperature?.toLocaleString("ru-RU", {
       maximumFractionDigits: 20,
@@ -559,13 +564,14 @@ async function restoreUserConfig(config) {
     if (![...$("profile_id").options].some(opt => opt.value === config.profile_id))
       throw new Error("Обновите список профилей TSM");
   }
-  for (const id of ["lang", "profile_id", "think", "num_ctx", "t_max"])
+  for (const id of ["lang", "profile_id", "think", "num_ctx", "t_max", "max_generation_requests", "seed", "repeat"])
     restoreField(id, config[id]);
   for (const id of ["use_keywords", "use_feedback", "revise", "clean"])
     $(id).checked = config[id];
+  $("selection_strategy").value = config.selection_strategy ?? "R0";
   markPreset(config.preset);
   for (const id of ["instruction", "fmt", "k", "temperature", "target_words",
-    "instruction_text", "format_template"])
+    "instruction_text", "format_template", "user_template"])
     restoreField(id, config.theta0?.[id]);
   restoreField("method", config.terms.method);
   restoreField("top_k", config.terms.top_k);

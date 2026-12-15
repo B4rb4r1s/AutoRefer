@@ -17,6 +17,7 @@ from typing import Annotated, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from .selection import Strategy
 from .registries import FORMAT_IDS, INSTRUCTION_IDS
 
 # Семь диагностических классов (владелец — TSM, бриф §1).
@@ -125,6 +126,7 @@ class SummarizeRequest(BaseModel):
     """Вход /summarize (бриф §6): d, K, θ, profile_id."""
     model_config = ConfigDict(protected_namespaces=())
 
+    selection_strategy: Strategy = Field(default="R0", description="R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0")
     original_text: str = Field(min_length=1, description="d — текст статьи")
     aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
     prompts: Optional[RunPrompts] = Field(default=None, description="Промпты на весь прогон")
@@ -146,7 +148,7 @@ class SummarizeRequest(BaseModel):
     model: Optional[str] = Field(
         default=None,
         description="Модель генерации (`GET /models`). Пусто — модель по "
-                    "умолчанию лучшего бэкенда")
+                    "умолчанию выбранного бэкенда")
     backend: Optional[Backend] = Field(
         default=None, description="Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса")
     think: Optional[bool] = Field(
@@ -194,6 +196,7 @@ class IterateRequest(BaseModel):
     """
     model_config = ConfigDict(protected_namespaces=())
 
+    selection_strategy: Strategy = Field(default="R0", description="R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0")
     original_text: str = Field(min_length=1, description="d — текст статьи")
     aspect: Optional[Aspect] = Field(default=None, description=_ASPECT_DESCRIPTION)
     prompts: Optional[RunPrompts] = Field(default=None, description="Промпты на весь прогон")
@@ -232,7 +235,7 @@ class IterateRequest(BaseModel):
     model: Optional[str] = Field(
         default=None,
         description="Модель генерации (`GET /models`). Пусто — модель по "
-                    "умолчанию лучшего бэкенда")
+                    "умолчанию выбранного бэкенда")
     backend: Optional[Backend] = Field(
         default=None, description="Бэкенд генерации. Пусто — бэкенд по умолчанию сервиса")
     think: Optional[bool] = Field(
@@ -281,6 +284,13 @@ class IterationRecord(BaseModel):
 class IterateResponse(BaseModel):
     """Выход /iterate. Поля best_* содержат рекорд Q, selected_* — выдачу."""
     policy_version: str = "legacy"
+    selection_strategy: Strategy = Field(default="R0", description="R0 — максимум Q, R1 — максимум Q среди c1, при отсутствии c1 — R0")
+    selected_iteration: Optional[int] = None
+    selected_summary: Optional[str] = None
+    selected_q: Optional[float] = None
+    selected_class: Optional[DiagClass] = None
+    last_class: Optional[DiagClass] = None
+    ever_reached_target: Optional[bool] = None
     best_summary: str = Field(description="r* — лучший реферат траектории (по максимуму Q)")
     best_q: Optional[float] = Field(default=None,
                                     description="Q* — его метрика (пусто при `lang=en`)")
@@ -298,7 +308,7 @@ class IterateResponse(BaseModel):
                     "пресета, θ₀, язык и аспект (если задан) — для воспроизводимости")
     model: str = Field(description="Модель, которая генерировала")
     abstract_id: Optional[int] = Field(
-        default=None, description="Номер лучшего реферата в БД, если он был записан")
+        default=None, description="Номер выбранного реферата в БД, если он был записан")
     trajectory_file: Optional[str] = Field(
         default=None, description="Путь к JSON-файлу траектории на сервере (`runs/`)")
 

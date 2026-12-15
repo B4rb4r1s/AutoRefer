@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 from .config import settings as _settings
+from .selection import Strategy
 from .policy import clamp_theta
 from .schemas import IterateRequest, RunPrompts, Theta
 
@@ -48,6 +49,7 @@ class ResolvedRun:
     aspect: Optional[str] = None    # предметная область для генерации и ревизии
     prompts: Optional[RunPrompts] = None
     expected_encoder: Optional[str] = None
+    selection_strategy: Strategy = "R0"
     operator_target_words: Optional[int] = None
 
 
@@ -135,6 +137,7 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
     return ResolvedRun(
         original_text=request.original_text,
         operator_target_words=request.theta0.target_words if request.theta0 else None,
+        selection_strategy=request.selection_strategy,
         profile_id=request.profile_id, expected_encoder=request.expected_encoder,
         theta0=theta0,
         t_max=request.t_max or settings.t_max,

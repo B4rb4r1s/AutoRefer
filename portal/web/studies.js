@@ -8,7 +8,7 @@ const SUMMARY_COLS = [
   ["model", "Модель"], ["think", "Размышл."], ["num_ctx", "Окно"], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
   ["share_c1", "доля c1"], ["mean_z_lex", "z̄ lex"], ["mean_z_sem", "z̄ sem"],
   ["mean_z_comp", "z̄ comp"], ["mean_iterations", "итер.̄"],
-  ["share_early_stop", "ранний стоп"],
+  ["share_early_stop", "c1 на последнем шаге"], ["policy_version", "Политика"], ["selection_strategy", "Отбор"],
 ];
 
 let openId = null;
@@ -33,7 +33,7 @@ async function init() {
   document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods, #ax-num_ctx").forEach(
     (b) => b.addEventListener("change", updateGridSize));
   for (const id of ["base-backend", "ax-use_keywords", "ax-use_feedback", "ax-revise",
-    "ax-think", "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
+    "base-selection", "base-limit", "ax-repeat", "ax-think", "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
     "ax-target_words"]) {
     $(id).addEventListener("input", updateGridSize);
     $(id).addEventListener("change", updateGridSize);
@@ -147,7 +147,8 @@ const MODE_SELECTS = [["ax-use_keywords", "use_keywords"],
   ["ax-use_feedback", "use_feedback"], ["ax-revise", "revise"]];
 
 function collectModeBase() {
-  const base = {};
+  const base = {selection_strategy: $("base-selection").value};
+  if ($("base-limit").value !== "") base.max_generation_requests = $("base-limit").valueAsNumber;
   for (const [id, axis] of MODE_SELECTS) base[axis] = ($(id).value === "on");
   // Базовый бэкенд: применяется, когда ось «бэкенд · модель» не задана
   // (иначе уровень оси перекрывает и бэкенд, и модель).
@@ -173,6 +174,8 @@ function collectDesign() {
   if (profiles.length) design.profile_id = profiles;
   const methods = checkedValues($("ax-methods"));
   if (methods.length) design.terms_method = methods;
+  const repeats = csvNums("ax-repeat", Number);
+  if (repeats.length) design.repeat = repeats;
   const tmax = csvNums("ax-t_max", (s) => parseInt(s, 10)).filter((n) => !isNaN(n));
   if (tmax.length) design.t_max = tmax;
   const instr = multiVals("ax-instruction"); if (instr.length) design.instruction = instr;

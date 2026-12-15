@@ -41,7 +41,7 @@ FLAG_AXES = ("use_keywords", "use_feedback", "revise")
 # think — размышление reasoning-модели (уровни false/true/None); num_ctx —
 # контекстное окно Ollama (уровни 4096/…/None=максимум модели). Обе — оси
 # генерации, отдельные от режима и не часть канонического θ; влияют на Q.
-FIELD_AXES = ("model", "backend", "t_max", "profile_id", "think", "num_ctx")
+FIELD_AXES = ("repeat", "selection_strategy", "model", "backend", "t_max", "profile_id", "think", "num_ctx")
 THETA_AXES = ("instruction", "fmt", "k", "temperature", "target_words")
 # Ось ПАР «бэкенд · модель» (уровень — строка "backend|model"). Нужна потому,
 # что независимые оси model × backend дают невалидные комбинации (локальный
@@ -306,17 +306,18 @@ def study_summary(db, study_id: int) -> dict:
         # вкл/выкл и размеры контекстного окна по их влиянию на Q.
         think = _think_label(cfg.get("think"))
         ctx = _ctx_label(cfg.get("num_ctx"))
-        key = (backend, model, think, ctx, mode_label(cfg))
+        key = (backend, model, think, ctx, mode_label(cfg),
+               r.get("policy_version") or "legacy", r.get("selection_strategy") or "R0")
         g = groups.setdefault(key, {
-            "q": [], "iters": [], "early": 0, "n": 0,
+            "q": [], "iters": [], "early": [], "n": 0,
             "classes": {}, "z": {"lex": [], "sem": [], "comp": []}})
         g["n"] += 1
         if r.get("q") is not None:
             g["q"].append(r["q"])
         if r.get("iterations") is not None:
             g["iters"].append(r["iterations"])
-        if r.get("reached_target"):
-            g["early"] += 1
+        if r.get("reached_target") is not None:
+            g["early"].append(r["reached_target"])
         cls = r.get("class")
         if cls:
             g["classes"][cls] = g["classes"].get(cls, 0) + 1
@@ -326,18 +327,19 @@ def study_summary(db, study_id: int) -> dict:
                 g["z"][axis].append(z[axis])
 
     rows = []
-    for (backend, model, think, ctx, mode), g in sorted(groups.items()):
+    for (backend, model, think, ctx, mode, version, strategy), g in sorted(groups.items()):
         n = g["n"]
+        diagnosed = sum(g["classes"].values())
         rows.append({
             "backend": backend, "model": model, "think": think, "num_ctx": ctx,
-            "mode": mode, "n": n,
+            "mode": mode, "n": n, "policy_version": version, "selection_strategy": strategy,
             "mean_q": _mean(g["q"]),
-            "share_c1": round(g["classes"].get("c1", 0) / n, 4) if n else None,
+            "share_c1": round(g["classes"].get("c1", 0) / diagnosed, 4) if diagnosed else None,
             "mean_z_lex": _mean(g["z"]["lex"]),
             "mean_z_sem": _mean(g["z"]["sem"]),
             "mean_z_comp": _mean(g["z"]["comp"]),
             "mean_iterations": _mean(g["iters"]),
-            "share_early_stop": round(g["early"] / n, 4) if n else None,
+            "share_early_stop": _mean(g["early"]),
         })
 
     _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)

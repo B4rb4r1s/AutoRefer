@@ -7,7 +7,7 @@
   3. запись (r_t, θ_t, z, c_t, Q_t, действие) в траекторию H;
   4. проверка условий завершения;
   5. если не завершено — политика θ_{t+1} = ψ(θ_t, π(c_t)), уже с clamp в Θ.
-Возвращается первый максимум Q.
+Финальный отбор R0/R1 выполняется после останова.
 
 KGS не считает метрики: z/class/Q берутся из TSM. Флаги ResolvedRun:
 - use_keywords=False → в запрос не подаются термины (K пустой, формат не важен);
@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 from time import perf_counter
 
+from .selection import select_candidate
 from .generator import _RetryingGenerator
 from .tsm_client import TSMError
 from .config import settings
@@ -185,14 +186,19 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
             break
         messages, decoding, theta = next_messages, next_decoding, new_theta
 
-    best = max(trajectory, key=lambda r: r.q) if diagnose else trajectory[0]
+    best = select_candidate(trajectory) if diagnose else trajectory[0]
+    selected = select_candidate(trajectory, run.selection_strategy) if diagnose else best
     # Без диагноза (lang=en) Q* и «достигнута цель» не определены.
     reached = (trajectory[-1].diag_class == "c1") if diagnose else None
 
     return IterateResponse(
         best_summary=best.summary_text,
         best_q=best.q, best_iteration=best.iteration,
-        policy_version=POLICY_VERSION,
+        selected_summary=selected.summary_text, selected_iteration=selected.iteration,
+        selected_q=selected.q, selected_class=selected.diag_class,
+        last_class=trajectory[-1].diag_class,
+        ever_reached_target=any(r.diag_class == "c1" for r in trajectory) if diagnose else None,
+        policy_version=POLICY_VERSION, selection_strategy=run.selection_strategy,
         total_iterations=len(trajectory),
         reached_target=reached,
         stop_reason=stop_reason,
@@ -200,6 +206,7 @@ def run_loop(generator, tsm_client, run, settings=settings) -> IterateResponse:
         resolved={
             "mode": run.mode,
             "policy_version": POLICY_VERSION,
+            "selection_strategy": run.selection_strategy,
             "operator_target_words": eval_target_words,
             "stagnation_window": settings.stagnation_window,
             "stagnation_eps": settings.stagnation_eps,

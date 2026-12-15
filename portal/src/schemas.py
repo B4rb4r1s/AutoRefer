@@ -44,9 +44,10 @@ class Theta0(BaseModel):
     """
     instruction: Optional[str] = Field(default=None, description="ι — id инструкции из реестра KGS")
     fmt: Optional[str] = Field(default=None, description="f — id формата подачи терминов")
-    k: Optional[int] = Field(default=None, ge=1, description="число терминов в промпте")
-    temperature: Optional[float] = Field(default=None, gt=0, description="τ — температура генерации")
-    target_words: Optional[int] = Field(default=None, ge=1, description="s — целевая длина, слов")
+    k: Optional[int] = Field(default=None, ge=5, le=30, description="число терминов в промпте")
+    temperature: Optional[float] = Field(default=None, ge=0.1, le=0.9, description="τ — температура генерации")
+    user_template: Optional[str] = None
+    target_words: Optional[int] = Field(default=None, ge=50, description="s — целевая длина, слов")
     instruction_text: Optional[str] = Field(default=None, description="свой текст инструкции (override ι)")
     format_template: Optional[str] = Field(default=None, description="свой шаблон формата c {keywords} (override f)")
 
@@ -78,6 +79,11 @@ class RunConfig(BaseModel):
     # Язык реферирования: ru (диагноз TSM, итерации) | en (однопроходно, без
     # диагноза и без ключевых слов — KWE только русский). По умолчанию ru.
     lang: Literal["ru", "en"] = Field(default="ru", description="язык реферата: ru | en")
+
+    selection_strategy: Literal["R0", "R1"] = "R0"
+    max_generation_requests: Optional[int] = Field(default=None, ge=0)
+    seed: Optional[int] = None
+    repeat: int = Field(default=0, ge=0)
 
     # Генерация (KGS).
     model: Optional[str] = Field(default=None, description="модель генерации (GET /api/kgs/models)")
@@ -240,6 +246,8 @@ class FactorialDesign(BaseModel):
     profile_id: Optional[List[str]] = Field(default=None, description="калибровочные профили TSM")
     terms_method: Optional[List[str]] = Field(
         default=None, description="методы извлечения терминов KWE (GET /api/kwe/methods)")
+    repeat: Optional[List[int]] = None
+    selection_strategy: Optional[List[Literal["R0", "R1"]]] = None
     t_max: Optional[List[int]] = Field(default=None, description="бюджеты итераций")
     instruction: Optional[List[str]] = Field(default=None, description="инструкции ι (id реестра KGS)")
     fmt: Optional[List[str]] = Field(default=None, description="форматы подачи терминов f")

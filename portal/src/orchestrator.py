@@ -50,7 +50,7 @@ def execute_run(db: PortalDB, kwe, kgs, run_id: int, request: RunRequest) -> Non
         return
     except UpstreamError as exc:
         logger.warning("Прогон %d: сервис недоступен: %s", run_id, exc)
-        db.fail_run(run_id, str(exc), result={"timings": timings})
+        db.fail_run(run_id, str(exc), result={**exc.result, "timings": timings})
         return
     except Exception as exc:                           # noqa: BLE001
         logger.exception("Прогон %d: ошибка", run_id)
@@ -184,6 +184,8 @@ def _generate(kgs, publication_id: Optional[int], text: str,
     """KGS-генерация; итог приводится к единой форме для history-UI."""
     theta_payload = cfg.theta0.to_payload() if cfg.theta0 else None
     prompt_options = {"prompts": cfg.prompts.model_dump(exclude_none=True)} if cfg.prompts else {}
+    prompt_options.update(selection_strategy=cfg.selection_strategy, seed=cfg.seed,
+                          repeat=cfg.repeat, max_generation_requests=cfg.max_generation_requests)
     if cfg.expected_encoder:
         prompt_options["expected_encoder"] = cfg.expected_encoder
     started = perf_counter()
@@ -210,11 +212,16 @@ def _generate(kgs, publication_id: Optional[int], text: str,
             **prompt_options,
         )
         timings["generate_s"] = round(perf_counter() - started, 3)
-        best = _best_record(data)
+        if cfg.selection_strategy == "R1" and data.get("selection_strategy") != "R1":
+            raise UpstreamError("KGS", "Сервис не подтвердил R1")
+        best = _selected_record(data)
         return {
-            "summary": data.get("best_summary"),
+            **{key: data.get(key) for key in ("best_q", "selected_iteration", "selected_q",
+                "selected_class", "last_class", "ever_reached_target", "selection_strategy",
+                "policy_version", "accounting")},
+            "summary": data.get("selected_summary", data.get("best_summary")),
             "class": best.get("class"),
-            "q": data.get("best_q"),
+            "q": data.get("selected_q", data.get("best_q")),
             "z": best.get("z"),
             **{key: best.get(key) for key in ("profile_id", "encoder", "profile_revision", "metrics")},
             "model": data.get("model"),
@@ -256,18 +263,27 @@ def _generate(kgs, publication_id: Optional[int], text: str,
         "reached_target": None,
         "trajectory": None,
         "trajectory_file": None,
-        "resolved": None,
+        "resolved": data.get("resolved"),
+        "accounting": data.get("accounting"),
+        "policy_version": (data.get("resolved") or {}).get("policy_version"),
+        "selection_strategy": (data.get("resolved") or {}).get("selection_strategy"),
+        "best_q": data.get("q"), "best_iteration": 0,
+        "selected_q": data.get("q"), "selected_iteration": 0,
+        "selected_class": data.get("class"), "last_class": data.get("class"),
+        "ever_reached_target": data["class"] == "c1" if data.get("class") else None,
     }
 
 
-def _best_record(data: dict) -> dict:
+def _selected_record(data: dict) -> dict:
     """Запись траектории лучшей итерации (class/z берутся из неё)."""
     trajectory = data.get("trajectory") or []
-    best_iteration = data.get("best_iteration")
+    best_iteration = data.get("selected_iteration", data.get("best_iteration"))
     for record in trajectory:
         if record.get("iteration") == best_iteration:
             return record
-    return trajectory[-1] if trajectory else {}
+    if trajectory:
+        raise UpstreamError("KGS", "Индекс выдачи отсутствует в траектории")
+    return {}
 
 
 # ────────────────────────────────────────────────────────────────────────

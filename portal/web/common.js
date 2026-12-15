@@ -157,6 +157,8 @@ function renderAspectResults(container, result) {
 
     const metaInfo = el("div", { class: "muted", style: "margin-top:.6rem; font-size:.85rem" });
     const metaParts = [];
+    if (aspectResult.selection_strategy) metaParts.push(aspectResult.selection_strategy);
+    if (aspectResult.best_q != null) metaParts.push(`рекорд Q ${fmtNum(aspectResult.best_q)}`);
     if (aspectResult.iterations != null) metaParts.push(`итераций: ${aspectResult.iterations}`);
     if (aspectResult.stop_reason) metaParts.push(`причина остановки: ${aspectResult.stop_reason}`);
     if (aspectResult.abstract_id) metaParts.push(`ID реферата: #${aspectResult.abstract_id}`);
@@ -216,7 +218,13 @@ function renderResult(container, info) {
 
   const kv = el("div", { class: "kv" }, [
     kvItem("Класс", classPill(r.class)),
-    kvItem("Q", fmtNum(r.q)),
+    kvItem("Q выдачи", fmtNum(r.q)),
+    r.best_q != null && kvItem("Рекорд Q", fmtNum(r.best_q)),
+    r.selection_strategy && kvItem("Отбор", r.selection_strategy),
+    r.policy_version && kvItem("Политика", r.policy_version),
+    r.last_class && kvItem("Последний класс", classPill(r.last_class)),
+    r.ever_reached_target != null && kvItem("Был c1", r.ever_reached_target ? "да" : "нет"),
+    r.accounting && kvItem("Запросов генерации", String(r.accounting.generation_requests)),
     r.z && kvItem("z (лекс/сем/сжат)",
       `${fmtNum(r.z.lex, 2)} / ${fmtNum(r.z.sem, 2)} / ${fmtNum(r.z.comp, 2)}`),
     r.model && kvItem("Модель", r.model),
@@ -246,7 +254,7 @@ function renderResult(container, info) {
     container.append(el("h3", { text: "Траектория итераций" }),
       el("p", { class: "muted", text: "Кликните строку, чтобы прочитать "
         + "сгенерированный на итерации текст (в т.ч. неудачных)." }),
-      trajectoryTable(r.trajectory, r.trajectory_file, r.best_iteration));
+      trajectoryTable(r.trajectory, r.trajectory_file, r.selected_iteration ?? r.best_iteration));
   }
 }
 
@@ -335,7 +343,7 @@ function trajectoryTable(traj, file, bestIteration) {
       el("td", { text: rec.action || "—" }),
       el("td", { text: fmtNum(rec.seconds, 2) }),
       el("td", {}, isBest
-        ? el("span", { class: "pill", title: "лучшая итерация (реферат r*)",
+        ? el("span", { class: "pill", title: "выданный реферат",
             style: "color: var(--ok); font-weight:600", text: "r*" })
         : null),
     ]);
