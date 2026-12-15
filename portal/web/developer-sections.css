@@ -2,7 +2,7 @@
 .developer-section h2 { font-size: 1.6rem; margin: 0 0 1.2rem; }
 .tool-list + h3 { margin-top: 1.5rem; }
 .tool-list {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
   gap: .75rem; margin: 0; padding: 0; list-style: none;
 }
 .tool-list a {

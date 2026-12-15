@@ -83,12 +83,13 @@
     <div class="row run-field">
       <span class="muted">Пресеты генерации</span>
       <div class="presets" id="presets"></div>
+      <a href="/isolated">Сравнение E3*, BON и RAND · Пилот JSON</a>
     </div>
     <div class="flags run-field">
       <label><input type="checkbox" id="use_keywords" checked><span>ключевые слова<span
         class="hint" tabindex="0" data-tip="Подавать ли модели извлечённые ключевые термины (K). Включено — термины добавляются в промпт (режимы E2/E4/E5); выключено — реферат строится только по тексту (E1/E3).">?</span></span></label>
       <label><input type="checkbox" id="use_feedback" checked><span>итерационная генерация<span
-        class="hint" tabindex="0" data-tip="Включено — цикл с обратной связью: после каждого реферата TSM ставит диагноз, а политика правит параметры θ (до T_max итераций, берётся лучший). Выключено — один проход.">?</span></span></label>
+        class="hint" tabindex="0" data-tip="Включено — цикл с обратной связью: после каждого реферата TSM ставит диагноз, а политика правит параметры θ (до T_max итераций, выдача по правилу R0 или R1). Выключено — один проход.">?</span></span></label>
       <label><input type="checkbox" id="revise"><span>ревизия (передавать предыдущий реферат)<span
         class="hint" tabindex="0" data-tip="Только для итерационного режима (E5): на шаге коррекции модель видит свой предыдущий реферат и правит его, а не пишет с нуля.">?</span></span></label>
     </div>

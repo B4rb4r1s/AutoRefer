@@ -317,24 +317,6 @@ def test_export_trajectory():
     assert data["trajectory"][0]["class"] == "c1"
 
 
-def main() -> int:
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    failed = 0
-    for t in tests:
-        try:
-            t()
-            print(f"PASS  {t.__name__}")
-        except Exception as exc:  # noqa: BLE001
-            failed += 1
-            print(f"FAIL  {t.__name__}: {exc!r}")
-    print(f"\n{len(tests) - failed}/{len(tests)} passed")
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 def test_isolated_compare_physical_cost_and_isolation():
     payload = dict(original_text="Модель решает поставленную задачу.", model="dummy",
                    backend="dummy", profile_id="dummy", selection_strategy="R1", budget=5,
@@ -368,3 +350,21 @@ def test_isolated_api_validation_and_generation():
     data = response.json()
     assert data["accounting"]["generation_requests"] == 3
     assert data["selected_iteration"] == 1 and data["backend"] == "scripted"
+
+
+def main() -> int:
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"PASS  {t.__name__}")
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"FAIL  {t.__name__}: {exc!r}")
+    print(f"\n{len(tests) - failed}/{len(tests)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

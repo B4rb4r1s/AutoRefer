@@ -103,7 +103,8 @@ def run_comparison(generator, tsm, run, budget=5, cfg=settings):
     common = _arm_cycle("E3*", generator, tsm, run, cfg, shared, plan, reference)
     common.run(initial, 1, first)
     branches = {}
-    slices = {b: {} for b in BUDGETS if b <= budget}
+    selections = {rule: {b: {} for b in BUDGETS if b <= budget} for rule in ("R0", "R1")}
+    slices = selections[run.selection_strategy]
     for arm_index, name in enumerate(ARMS):
         ledger = deepcopy(shared)
         ledger.seed_offset = arm_index * max(BUDGETS)
@@ -114,14 +115,15 @@ def run_comparison(generator, tsm, run, budget=5, cfg=settings):
         branches[name] = dict(trajectory=[r.model_dump(by_alias=True) for r in records],
                               accounting=ledger.report(), stop=end.reason,
                               frozen_at=end.iteration if end.reason != "budget" else None)
-        for b, results in slices.items():
+        for b in slices:
             prefix = records[:b]
-            selected = (cycle.select(prefix, run.selection_strategy)
-                        if any(r.q is not None for r in prefix) else None)
-            results[name] = dict(iteration=selected.iteration if selected else None,
-                                 q=selected.q if selected else None,
-                                 hit=bool(selected and cycle.admissible(selected)),
-                                 invalid=sum(r.q is None for r in prefix))
+            invalid = sum(r.q is None for r in prefix)
+            for rule, results in selections.items():
+                selected = cycle.select(prefix, rule) if invalid < b else None
+                results[b][name] = dict(iteration=selected.iteration if selected else None,
+                                        q=selected.q if selected else None,
+                                        hit=bool(selected and cycle.admissible(selected)),
+                                        invalid=invalid)
     charged = sum(v["accounting"]["generation_requests"] for v in branches.values())
     saved = (len(ARMS) - 1) * len(shared.attempts)
     services = sum(v["accounting"]["service_requests"] for v in branches.values())
@@ -133,4 +135,4 @@ def run_comparison(generator, tsm, run, budget=5, cfg=settings):
                 physical=charged - saved, services=services - (len(ARMS) - 1) * len(shared.services),
                 slice_costs={b: dict(charged=b * len(ARMS), physical=b * len(ARMS) - saved,
                                      saved=saved) for b in slices},
-                branches=branches, slices=slices)
+                branches=branches, slices=slices, selections=selections)

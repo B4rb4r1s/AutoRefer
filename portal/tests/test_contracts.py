@@ -237,6 +237,11 @@ def test_index_served():
 
 def test_pages_and_assets_served():
     # Обе страницы операторского интерфейса и их статические ассеты.
+    isolated = client.get("/isolated")
+    assert isolated.status_code == 200 and "Пилот JSON" in isolated.text
+    for name in ("isolated.js", "isolated.css"):
+        file = client.get("/static/" + name)
+        assert file.status_code == 200 and "no-cache" in file.headers["cache-control"]
     history = client.get("/history")
     assert history.status_code == 200
     assert "История прогонов" in history.text
@@ -371,6 +376,20 @@ def test_publication_text_returns_original_without_result_data():
     db.publication_card.assert_not_called()
 
 
+def test_isolated_proxy_only_for_public_input():
+    task = dict(id="one", description="Parse", instruction="Two", parameters={})
+    payload = dict(backend="dummy", model="dummy", task=task)
+    with patch.object(portal_api, "kgs_client") as kgs, patch.object(portal_api.settings, "kgs_dummy", False):
+        kgs.isolated.return_value = {"id": "one"}
+        for path, data in [("json", {**payload, "expected": "private"}),
+                           ("validate", {"tasks": [{**task, "expected": "private"}]}),
+                           ("other", payload)]:
+            assert client.post("/api/isolated/" + path, json=data).status_code == 422
+        kgs.isolated.assert_not_called()
+        assert client.post("/api/isolated/json", json=payload).json() == {"id": "one"}
+        kgs.isolated.assert_called_once_with("json", payload)
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
@@ -387,17 +406,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-def test_isolated_proxy_only_for_public_input():
-    task = dict(id="one", description="Parse", instruction="Two", parameters={})
-    payload = dict(backend="dummy", model="dummy", task=task)
-    with patch.object(portal_api, "kgs_client") as kgs, patch.object(portal_api.settings, "kgs_dummy", False):
-        kgs.isolated.return_value = {"id": "one"}
-        for path, data in [("json", {**payload, "expected": "private"}),
-                           ("validate", {"tasks": [{**task, "expected": "private"}]}),
-                           ("other", payload)]:
-            assert client.post("/api/isolated/" + path, json=data).status_code == 422
-        kgs.isolated.assert_not_called()
-        assert client.post("/api/isolated/json", json=payload).json() == {"id": "one"}
-        kgs.isolated.assert_called_once_with("json", payload)

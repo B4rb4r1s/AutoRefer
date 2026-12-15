@@ -1,0 +1,31 @@
+fieldset { padding: 0; border: 0; min-width: 0; margin: 0; }
+[hidden] { display: none !important; }
+.tabs { gap: .5rem; flex-wrap: wrap; }
+.tabs button { padding: .5rem 1rem; }
+.card h3 { color: CanvasText; }
+.card p, .card details, .retention, #progress { font-size: .9rem; }
+.card p:first-of-type { margin-top: .3rem; }
+.card p:empty, #progress:has(#status:empty) { display: none; }
+.card details, .card textarea, #json .row { margin-bottom: .9rem; }
+.card details, #json details { margin-top: .7rem; }
+#json textarea { font: .86rem/1.5 monospace; }
+.grid > label, .row > label { min-width: 0; }
+label > span, .retention, .kv b, th, .muted { color: color-mix(in srgb, CanvasText 72%, Canvas); }
+textarea, input, select { max-width: 100%; }
+summary { cursor: pointer; font-weight: 500; }
+.launch { border-top: 1px solid var(--border); padding-top: 1rem; font-size: .9rem; }
+button.primary, button.chip.on { background: #235db2; border-color: #235db2; }
+#results, #status, #load-status { overflow-wrap: anywhere; }
+#results .row { margin: 1rem 0; }
+#results .card { overflow-x: auto; }
+#results pre { white-space: pre-wrap; }
+#results th { white-space: nowrap; }
+#results .summary-text { max-height: 20rem; overflow: auto; }
+#load-status, .failed { color: light-dark(#a32c21, #ff9a93); }
+@media (max-width: 42rem) {
+  .card { padding: .8rem; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 57rem) {
+  #setup > section:last-child .grid { grid-template-columns: 1.15fr 1.5fr 1.65fr 1fr 1fr; }
+}

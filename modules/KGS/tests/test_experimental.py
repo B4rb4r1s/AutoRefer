@@ -50,6 +50,9 @@ def test_common_draw_freeze_and_selection(monkeypatch):
     assert result["slices"][2]["E3*"]["iteration"] == 0
     assert result["slices"][3]["E3*"]["iteration"] == 2
     assert result["slices"][5]["E3*"]["hit"]
+    assert result["selections"]["R1"] == result["slices"]
+    assert result["selections"]["R0"][5]["E3*"]["iteration"] == 0
+    assert not result["selections"]["R0"][5]["E3*"]["hit"]
     assert all(len(arm["trajectory"]) == 5 for arm in (e, bon, rand))
 
 

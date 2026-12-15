@@ -2072,7 +2072,7 @@ _DEVELOPER_LINKS = (
     ("/", "Новый прогон"), ("/history", "История"), ("/data", "Данные"),
     ("/tools", "Инструменты"), ("/settings", "Настройки"),
 )
-_DEVELOPER_TOOL_ROUTES = {"/experiments", "/studies", "/expert-studies", "/calibration"}
+_DEVELOPER_TOOL_ROUTES = {"/isolated", "/experiments", "/studies", "/expert-studies", "/calibration"}
 _USER_LINKS = (
     ("/user", "Создать реферат"), ("/user/history", "История"), ("/user/data", "Данные"),
 )
@@ -2159,6 +2159,11 @@ def history_page() -> HTMLResponse:
 @app.get("/tools", include_in_schema=False)
 def tools_page() -> HTMLResponse:
     return _developer_page("tools.html", "/tools")
+
+
+@app.get("/isolated", include_in_schema=False)
+def isolated_page():
+    return _developer_page("isolated.html", "/isolated")
 
 
 @app.get("/settings", include_in_schema=False)

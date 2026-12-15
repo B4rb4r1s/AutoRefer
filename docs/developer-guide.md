@@ -228,7 +228,8 @@ AutoRefer/
 | `db.py` | `PortalDB` поверх `data/db.py`: прогоны, экспертиза, данные, миграции (`ensure_schema`), повтор при обрыве соединения (`_resilient`) |
 | `clients/` | `base.py` (`BaseHttpClient`, `UpstreamError`), `kwe.py`, `kgs.py`, `tsm.py` — по паре Http/Dummy и фабрике `build_*_client` |
 
-Оба корневых файла Compose подключают интерфейсы с хоста. При первом переходе на новую конфигурацию пересоздайте затронутые контейнеры командой
+Оба корневых файла Compose подключают интерфейсы с хоста. Для установки версии с новыми серверными маршрутами и зависимостью jsonschema один раз обновите образы командой
+`docker compose build portal kgs`. На уже работающем стенде примените конфигурацию командой
 `docker compose up -d --no-deps --no-build portal kgs tsm-dashboard`.
 Для полного стенда добавьте `-f docker-compose-full.yaml` сразу после `docker compose`.
 Изменения HTML, CSS и JS в `portal/web`, `modules/KGS/web` и `modules/KWE/web` видны после обновления страницы. KWE в основном стенде запускается отдельно. Для правок Python в `modules/TSM/dashboard` выполните `docker compose restart tsm-dashboard`. При изменении зависимостей или серверного кода, скопированного в образ, потребуется обновить образ.
@@ -238,6 +239,7 @@ AutoRefer/
 | Страница | Файлы |
 |---|---|
 | Новый прогон (`/`) | `index.html`, `run.js` |
+| [Изолированные опыты](isolated-experiments.md) (`/isolated`) | `isolated.html`, `isolated.js`, `isolated.css` |
 | Эксперименты | `experiments.html`, `experiments.js` |
 | Исследования | `studies.html`, `studies.js` |
 | Экспертиза (оператор) | `expert-studies.html`, `expert-studies.js` |

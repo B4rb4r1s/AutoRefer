@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Изолированные опыты · AutoRefer</title>
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/developer-sections.css">
+<link rel="stylesheet" href="/static/isolated.css">
+</head>
+<body>
+<header><h1>AutoRefer Portal</h1><nav></nav></header>
+<main class="developer-section">
+  <h2>Изолированные опыты</h2>
+  <form id="protocol">
+    <fieldset id="setup">
+      <div class="tabs">
+        <button type="button" class="chip on" id="compare-tab" aria-pressed="true" aria-controls="compare">Реферирование</button>
+        <button type="button" class="chip" id="json-tab" aria-pressed="false" aria-controls="json">Пилот JSON</button>
+      </div>
+      <section class="card">
+        <fieldset id="compare">
+          <h3>E3* · BON · RAND</h3>
+          <p>Один документ, общий первый ответ и отбор по одному правилу. Все три ветви работают без ключевых терминов и ревизии.</p>
+          <details>
+            <summary>Как меняется запрос</summary>
+            <p><b>E3*</b> применяет политику KGS до штатного сигнала остановки. Дальше параметры зафиксированы.
+            <b>BON</b> повторяет исходный запрос с разными seed.
+            <b>RAND</b> заранее равновероятно выбирает одно из различных допустимых изменений запроса, без доступа к диагнозу и Q.</p>
+            <p>Для RAND величины отклонений равны единице. При s₀ = 150 шаг длины составляет 22 слова для сжатия и расширения, 15 для сохранения терминологии. Изменение температуры составляет +0,2 или −0,1. Также возможен сброс к безопасному профилю. Заморозка сохраняет запрос до исчерпания бюджета.</p>
+          </details>
+          <label><span>Текст документа</span><textarea rows="6" required id="article" placeholder="Вставьте текст статьи на русском языке"></textarea></label>
+          <div class="grid">
+            <label><span>Целевая длина, слов</span><input id="words" type="number" min="50" placeholder="По умолчанию"></label>
+            <label><span>Запросов на ветвь</span><select id="branch-budget"><option>5</option><option>3</option><option>2</option></select></label>
+            <label><span>Профиль TSM</span><select id="profile" required></select></label>
+          </div>
+        </fieldset>
+        <fieldset id="json" hidden disabled>
+          <h3>Аргументы API</h3>
+          <p>Проверяется структура JSON. Первый ответ по схеме завершает задание. Значения сверяются отдельно после выгрузки.</p>
+          <div class="row">
+            <label><span>Открытые задания · public.jsonl</span><input type="file" id="upload" accept=".json,.jsonl"></label>
+            <button type="button" id="example">Вставить пример</button>
+          </div>
+          <label><span>До 50 заданий, каждое на отдельной строке. Эталоны сюда не добавляйте.</span>
+            <textarea id="tasks" rows="5" spellcheck="false" required></textarea></label>
+          <label><span>Запросов на задание, включая повторы</span><select id="task-budget"><option>3</option><option>2</option><option>1</option></select></label>
+          <details>
+            <summary>Подготовка 50 заданий и проверка значений</summary>
+            <p>В каталоге modules/KGS выполните команду в окружении проекта и загрузите только pilot/public.jsonl.</p>
+            <pre>python -m scripts.prepare_api_pilot pilot</pre>
+            <p>После запуска сохраните answers.jsonl и выполните локальную оценку. Эталоны остаются на вашем компьютере. Ошибки и пропуски входят в знаменатель.</p>
+            <pre>python -m src.api_score answers.jsonl pilot/private/references.json</pre>
+          </details>
+        </fieldset>
+      </section>
+      <section class="card">
+        <h3>Параметры запуска</h3>
+        <div class="grid">
+          <label><span>Генератор</span><select id="provider"><option value="dummy">Без модели</option><option value="ollama">Ollama</option><option value="openrouter">OpenRouter · облако</option></select></label>
+          <label><span>Модель</span><select id="model" required></select></label>
+          <label><span>Отбор</span><select id="strategy"><option value="R0">R0 · максимум Q</option><option value="R1">R1 · приоритет допустимых</option></select></label>
+          <label><span>Базовый seed</span><input type="number" id="base-seed" value="2026" required></label>
+          <label><span>Номер повтора</span><input type="number" id="repeat" value="0" min="0" required></label>
+        </div>
+        <p id="provider-note"></p>
+        <p id="load-status" role="status"></p>
+        <div class="row launch"><button class="primary" type="submit" id="start">Запустить сравнение</button><strong id="estimate"></strong></div>
+      </section>
+    </fieldset>
+  </form>
+  <div class="row" id="progress"><span id="status" role="status"></span>
+    <button id="stop" type="button" hidden>Остановить после задания</button>
+    <button id="download" type="button" hidden>Скачать результаты</button>
+  </div>
+  <p class="retention">Результаты хранятся на странице до следующего запуска или перезагрузки. В историю и корпус они не записываются.</p>
+  <section id="results" aria-label="Результаты"></section>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/isolated.js"></script>
+</body>
+</html>
