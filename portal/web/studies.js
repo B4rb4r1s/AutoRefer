@@ -33,7 +33,7 @@ async function init() {
   document.querySelectorAll("#ax-models, #ax-profiles, #ax-methods, #ax-num_ctx").forEach(
     (b) => b.addEventListener("change", updateGridSize));
   for (const id of ["base-backend", "ax-use_keywords", "ax-use_feedback", "ax-revise",
-    "base-selection", "base-limit", "ax-repeat", "ax-think", "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
+    "base-selection", "base-limit", "base-seed", "ax-repeat", "ax-think", "ax-t_max", "ax-instruction", "ax-fmt", "ax-k", "ax-temperature",
     "ax-target_words"]) {
     $(id).addEventListener("input", updateGridSize);
     $(id).addEventListener("change", updateGridSize);
@@ -148,6 +148,7 @@ const MODE_SELECTS = [["ax-use_keywords", "use_keywords"],
 
 function collectModeBase() {
   const base = {selection_strategy: $("base-selection").value};
+  if ($("base-seed").value !== "") base.seed = $("base-seed").valueAsNumber;
   if ($("base-limit").value !== "") base.max_generation_requests = $("base-limit").valueAsNumber;
   for (const [id, axis] of MODE_SELECTS) base[axis] = ($(id).value === "on");
   // Базовый бэкенд: применяется, когда ось «бэкенд · модель» не задана
@@ -214,6 +215,7 @@ function updateGridSize() {
 
 async function startStudy() {
   $("msg").textContent = "";
+  if (!$("base-seed").reportValidity()) return;
   const profile = $("base-profile").value;
   if (!profile) { $("msg").textContent = "нужен базовый профиль TSM"; return; }
   const body = {

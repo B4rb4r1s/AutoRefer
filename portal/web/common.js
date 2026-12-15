@@ -180,6 +180,7 @@ function renderAspectResults(container, result) {
       aspectCard.append(zDiv);
     }
 
+    if (aspectResult.accounting) aspectCard.append(requestLog(aspectResult.accounting));
     container.append(aspectCard);
   });
 
@@ -194,6 +195,34 @@ function renderAspectResults(container, result) {
   }
 }
 
+
+function requestLog(report) {
+  const box = el("details", {}, el("summary", {
+    text: `Журнал запросов · генерация ${report.generation_requests ?? "—"} · служебные ${report.service_requests ?? "—"}`,
+  }));
+  const items = [
+    kvItem("Базовый seed", report.seed_base), kvItem("Повтор", report.repeat),
+    kvItem("Лимит", report.request_limit),
+    kvItem("Обращения к кэшу контекста", report.context_cache_hits),
+  ];
+  if (report.unsupported_parameters?.length)
+    items.push(kvItem("Не поддерживаются", report.unsupported_parameters.join(", ")));
+  box.append(el("div", { class: "kv" }, items));
+  const headings = ["№", "Шаг", "Причина", "Seed", "Секунды", "Вход", "Выход", "Доступно", "Кэш", "Результат"];
+  const rows = (report.attempts || []).map(a => el("tr", {}, [
+    a.attempt, a.iteration, a.reason, a.seed, fmtNum(a.seconds, 2),
+    a.prompt_tokens, a.completion_tokens, a.available_tokens,
+    a.cache_hit == null ? null : a.cache_hit ? "да" : "нет",
+    a.rejected || a.error || a.finish_reason || a.status,
+  ].map(text => el("td", { text: text ?? "—" }))));
+  if (rows.length) box.append(el("div", {class: "history-table"}, el("table", {}, [
+    el("thead", {}, el("tr", {}, headings.map(text => el("th", {text})))),
+    el("tbody", {}, rows),
+  ])));
+  box.append(el("details", {}, [el("summary", {text: "Параметры, версии и служебные запросы"}),
+    el("pre", {text: JSON.stringify(report, null, 2)})]));
+  return box;
+}
 
 function renderResult(container, info) {
   container.replaceChildren();
@@ -219,7 +248,9 @@ function renderResult(container, info) {
   const kv = el("div", { class: "kv" }, [
     kvItem("Класс", classPill(r.class)),
     kvItem("Q выдачи", fmtNum(r.q)),
+    r.selected_iteration != null && kvItem("Шаг выдачи", r.selected_iteration),
     r.best_q != null && kvItem("Рекорд Q", fmtNum(r.best_q)),
+    r.best_iteration != null && r.best_q != null && kvItem("Шаг рекорда", r.best_iteration),
     r.selection_strategy && kvItem("Отбор", r.selection_strategy),
     r.policy_version && kvItem("Политика", r.policy_version),
     r.last_class && kvItem("Последний класс", classPill(r.last_class)),
@@ -237,6 +268,7 @@ function renderResult(container, info) {
   ].filter(Boolean));
   container.append(kv);
 
+  if (r.accounting) container.append(requestLog(r.accounting));
   if (r.timings) {
     const t = r.timings;
     const parts = Object.entries(t).map(([k, v]) => `${k}=${fmtNum(v)}`).join("  ");
@@ -308,7 +340,10 @@ function iterationMeta(rec) {
   const timings = (rec.gen_seconds != null || rec.diag_seconds != null)
     ? `ген ${fmtNum(rec.gen_seconds, 2)}с / диаг ${fmtNum(rec.diag_seconds, 2)}с`
     : "";
-  const parts = [zLine, theta && "θ: " + theta, timings].filter(Boolean);
+  const parts = [zLine, theta && "θ: " + theta, timings,
+    rec.theta_changed != null && (rec.theta_changed ? "θ изменена" : "θ прежняя"),
+    rec.request_changed != null && (rec.request_changed ? "запрос изменён" : "запрос прежний"),
+  ].filter(Boolean);
   return el("div", { class: "muted",
     style: "font-size:.82rem; margin-bottom:.3rem" }, parts.join("   ·   "));
 }
