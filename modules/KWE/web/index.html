@@ -4,8 +4,59 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KWE — извлечение ключевых терминов</title>
+  <script>
+    (() => {
+      const key = "autorefer-theme";
+      const media = matchMedia("(prefers-color-scheme: dark)");
+      function read() {
+        try {
+          const saved = localStorage.getItem(key);
+          if (saved === "light" || saved === "dark") return saved;
+        } catch { /* Настройка доступна и без хранилища. */ }
+        return "system";
+      }
+      let theme = read();
+      function apply() {
+        document.documentElement.dataset.theme = theme === "system"
+          ? (media.matches ? "dark" : "light") : theme;
+      }
+      apply();
+      media.addEventListener("change", apply);
+      document.addEventListener("DOMContentLoaded", () => {
+        const field = document.getElementById("theme-choice");
+        field.value = theme;
+        field.addEventListener("change", () => {
+          theme = field.value;
+          apply();
+          try { localStorage.setItem(key, theme); }
+          catch { document.getElementById("theme-status").textContent = "Тема действует до перезагрузки страницы."; }
+        });
+        window.addEventListener("storage", event => {
+          if (event.key !== key && event.key !== null) return;
+          field.value = theme = read();
+          apply();
+        });
+      });
+    })();
+  </script>
   <style>
-    :root { --bg:#0f1216; --card:#191d24; --line:#2a2f3a; --fg:#e6e9ef; --mut:#9aa4b2; --acc:#4c8bf5; --best:#1e2d1e; --warn:#e0a94c; --err:#ff8080; --ok:#6fd18b; }
+    :root {
+      color-scheme: light;
+      --bg:#f4f6fa; --card:#fff; --field:#fafbfe; --active:#e6efff; --line:#c8d1df;
+      --fg:#172335; --mut:#50607a; --acc:#2058b4; --button:#2058b4;
+      --best:#e0f6e5; --warn:#885300; --err:#b32731; --ok:#13743c;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg:#0f1216; --card:#191d24; --field:#0d1015; --active:#263349; --line:#384354;
+      --fg:#e6e9ef; --mut:#a8b2c2; --acc:#84b5ff; --button:#285fb7;
+      --best:#1e2d1e; --warn:#e0a94c; --err:#ff8080; --ok:#6fd18b;
+    }
+    .heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+    .theme { display:flex; align-items:center; gap:8px; margin:0; }
+    #theme-choice { width:auto; padding:6px 9px; }
+    :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+    a { color:var(--acc); }
     * { box-sizing: border-box; }
     body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
     .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
@@ -16,12 +67,12 @@
     .tabs { display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap; }
     .tabs button { background:var(--card); color:var(--mut); border:1px solid var(--line); border-radius:8px 8px 0 0;
       padding:9px 16px; font:inherit; cursor:pointer; margin:0; }
-    .tabs button.active { color:var(--fg); border-bottom-color:var(--card); background:#1f242d; font-weight:600; }
+    .tabs button.active { color:var(--fg); border-bottom-color:var(--card); background:var(--active); font-weight:600; }
     .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
     fieldset { border:1px solid var(--line); border-radius:8px; margin:14px 0 0; padding:10px 12px 14px; }
     legend { color:var(--mut); font-size:12px; padding:0 6px; }
     label { display:block; font-size:13px; color:var(--mut); margin:8px 0 4px; }
-    textarea, input, select { width:100%; background:#0d1015; color:var(--fg); border:1px solid var(--line);
+    textarea, input, select { width:100%; background:var(--field); color:var(--fg); border:1px solid var(--line);
       border-radius:8px; padding:9px 10px; font: inherit; }
     textarea { min-height:140px; resize:vertical; }
     .row { display:flex; gap:12px; flex-wrap:wrap; }
@@ -30,7 +81,7 @@
     .flags label { display:flex; align-items:center; gap:7px; color:var(--fg); margin:0; }
     .flags input { width:auto; }
     .note { color:var(--warn); font-size:12px; margin-top:6px; }
-    button.act { margin-top:14px; background:var(--acc); color:#fff; border:0; border-radius:8px; padding:10px 20px;
+    button.act { margin-top:14px; background:var(--button); color:#fff; border:0; border-radius:8px; padding:10px 20px;
       font:inherit; font-weight:600; cursor:pointer; }
     button.act:disabled { opacity:.55; cursor:default; }
     button.mini { background:transparent; color:var(--acc); border:1px solid var(--line); border-radius:6px;
@@ -44,7 +95,7 @@
     .pill { display:inline-block; padding:1px 8px; border:1px solid var(--line); border-radius:20px; font-size:12px; }
     .grid { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start; }
     .grid .card { flex:1; min-width:260px; margin:0; }
-    .bar { height:6px; background:#0d1015; border:1px solid var(--line); border-radius:4px; overflow:hidden; min-width:120px; }
+    .bar { height:6px; background:var(--field); border:1px solid var(--line); border-radius:4px; overflow:hidden; min-width:120px; }
     .bar > div { height:100%; background:var(--acc); }
     .hint { color:var(--mut); font-size:12px; }
     [hidden] { display:none; }
@@ -53,7 +104,17 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>KWE — извлечение ключевых терминов</h1>
+  <div class="heading">
+    <h1>KWE — извлечение ключевых терминов</h1>
+    <label class="theme">Тема
+      <select id="theme-choice">
+        <option value="system">Как в системе</option>
+        <option value="light">Светлая</option>
+        <option value="dark">Тёмная</option>
+      </select>
+    </label>
+  </div>
+  <div class="hint" id="theme-status" role="status"></div>
   <div class="sub">
     <span id="health">проверка сервиса…</span> ·
     <span id="version"></span> ·
