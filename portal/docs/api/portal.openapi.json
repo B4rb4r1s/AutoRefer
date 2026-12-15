@@ -3986,6 +3986,63 @@
         }
       }
     },
+    "/api/isolated/{operation}": {
+      "post": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Изолированные опыты KGS без записи в базу прогонов",
+        "operationId": "isolated_api_isolated__operation__post",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "compare",
+                "json",
+                "validate"
+              ],
+              "type": "string",
+              "title": "Operation"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/kgs/models": {
       "get": {
         "tags": [

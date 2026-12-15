@@ -21,6 +21,123 @@
     }
   ],
   "paths": {
+    "/isolated/compare": {
+      "post": {
+        "tags": [
+          "isolated"
+        ],
+        "summary": "Сравнить E3*, BON и RAND на одном документе",
+        "operationId": "compare_isolated_compare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Compare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/isolated/validate": {
+      "post": {
+        "tags": [
+          "isolated"
+        ],
+        "summary": "Проверить открытые задания без генерации",
+        "operationId": "validate_isolated_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckTasks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/isolated/json": {
+      "post": {
+        "tags": [
+          "isolated"
+        ],
+        "summary": "Сформировать JSON по открытому заданию API",
+        "operationId": "generate_isolated_json_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -321,6 +438,151 @@
   },
   "components": {
     "schemas": {
+      "ApiTask": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Description"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Instruction"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "instruction",
+          "parameters"
+        ],
+        "title": "ApiTask"
+      },
+      "CheckTasks": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ApiTask"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "title": "CheckTasks"
+      },
+      "Compare": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "dummy",
+              "ollama",
+              "openrouter"
+            ],
+            "title": "Backend"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Model"
+          },
+          "selection_strategy": {
+            "type": "string",
+            "enum": [
+              "R0",
+              "R1"
+            ],
+            "title": "Selection Strategy",
+            "default": "R0"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "default": 2026
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Repeat",
+            "default": 0
+          },
+          "original_text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Original Text"
+          },
+          "profile_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Profile Id"
+          },
+          "expected_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Encoder"
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 50.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words"
+          },
+          "budget": {
+            "type": "integer",
+            "enum": [
+              2,
+              3,
+              5
+            ],
+            "title": "Budget",
+            "default": 5
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "backend",
+          "model",
+          "original_text",
+          "profile_id"
+        ],
+        "title": "Compare"
+      },
       "DepsResponse": {
         "properties": {
           "tsm_url": {
@@ -418,6 +680,63 @@
         ],
         "title": "ErrorResponse",
         "description": "Тело любой ошибки сервиса: FastAPI отдаёт единственное поле `detail`."
+      },
+      "GenerateJson": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "dummy",
+              "ollama",
+              "openrouter"
+            ],
+            "title": "Backend"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Model"
+          },
+          "selection_strategy": {
+            "type": "string",
+            "enum": [
+              "R0",
+              "R1"
+            ],
+            "title": "Selection Strategy",
+            "default": "R0"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "default": 2026
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Repeat",
+            "default": 0
+          },
+          "task": {
+            "$ref": "#/components/schemas/ApiTask"
+          },
+          "budget": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Budget",
+            "default": 3
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "backend",
+          "model",
+          "task"
+        ],
+        "title": "GenerateJson"
       },
       "HTTPValidationError": {
         "properties": {

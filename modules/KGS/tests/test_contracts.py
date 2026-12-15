@@ -333,3 +333,38 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_isolated_compare_physical_cost_and_isolation():
+    payload = dict(original_text="Модель решает поставленную задачу.", model="dummy",
+                   backend="dummy", profile_id="dummy", selection_strategy="R1", budget=5,
+                   target_words=150, seed=7, repeat=2)
+    with patch.object(kgs_api.db, "export_trajectory") as export:
+        response = client.post("/isolated/compare", json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["diagnostic_backend"] == "dummy"
+    assert data["selection_strategy"] == "R1" and data["physical"] == 13
+    assert data["slice_costs"]["3"]["physical"] == 7
+    assert data["branches"]["BON"]["accounting"]["repeat"] == 2
+    assert set(data["branches"]) == {"E3*", "RAND", "BON"}
+    export.assert_not_called()
+    for change in ({"budget": 4}, {"original_text": " "}, {"keywords": ["термин"]}):
+        assert client.post("/isolated/compare", json={**payload, **change}).status_code == 422
+
+
+def test_isolated_api_validation_and_generation():
+    task = dict(id="item", description="Count", instruction="Two",
+                parameters=dict(type="object", required=["n"], additionalProperties=False,
+                                properties={"n": {"type": "integer"}}))
+    payload = dict(task=task, backend="dummy", model="dummy", budget=3)
+    assert client.post("/isolated/validate", json={"tasks": [task]}).json() == {"tasks": 1}
+    for tasks in ([], [task, task], [{**task, "expected": {"n": 2}}]):
+        assert client.post("/isolated/validate", json={"tasks": tasks}).status_code == 422
+    for change in ({"budget": 4}, {"expected": 2}, {"task": {**task, "expected": 2}}):
+        assert client.post("/isolated/json", json={**payload, **change}).status_code == 422
+    response = client.post("/isolated/json", json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["accounting"]["generation_requests"] == 3
+    assert data["selected_iteration"] == 1 and data["backend"] == "scripted"

@@ -387,3 +387,17 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_isolated_proxy_only_for_public_input():
+    task = dict(id="one", description="Parse", instruction="Two", parameters={})
+    payload = dict(backend="dummy", model="dummy", task=task)
+    with patch.object(portal_api, "kgs_client") as kgs, patch.object(portal_api.settings, "kgs_dummy", False):
+        kgs.isolated.return_value = {"id": "one"}
+        for path, data in [("json", {**payload, "expected": "private"}),
+                           ("validate", {"tasks": [{**task, "expected": "private"}]}),
+                           ("other", payload)]:
+            assert client.post("/api/isolated/" + path, json=data).status_code == 422
+        kgs.isolated.assert_not_called()
+        assert client.post("/api/isolated/json", json=payload).json() == {"id": "one"}
+        kgs.isolated.assert_called_once_with("json", payload)

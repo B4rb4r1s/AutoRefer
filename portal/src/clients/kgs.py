@@ -30,6 +30,9 @@ def _drop_none(payload: dict) -> dict:
 class HttpKGSClient(BaseHttpClient):
     service = "KGS"
 
+    def isolated(self, operation: str, payload: dict) -> dict:
+        return self._post("/isolated/" + operation, payload)
+
     def health(self) -> dict:
         return self._get("/health")
 

@@ -1933,6 +1933,29 @@ def kwe_methods():
     return kwe_client.methods()
 
 
+@app.post("/api/isolated/{operation}", tags=["reference"],
+          summary="Изолированные опыты KGS без записи в базу прогонов")
+def isolated(operation: Literal["compare", "json", "validate"], payload: dict):
+    if settings.kgs_dummy:
+        raise HTTPException(503, "Требуется сервис KGS. Отключите PORTAL_KGS_DUMMY для этих опытов.")
+    # Only public task data can cross the boundary to KGS.
+    allowed = {"backend", "model", "budget", "selection_strategy", "seed", "repeat"}
+    tasks = []
+    if operation == "compare":
+        allowed.update(("original_text", "profile_id", "expected_encoder", "target_words"))
+    elif operation == "json":
+        allowed.add("task")
+        tasks = [payload.get("task")]
+    else:
+        allowed = {"tasks"}
+        tasks = payload.get("tasks")
+    public = {"id", "description", "instruction", "parameters"}
+    if (payload.keys() - allowed or not isinstance(tasks, list) or len(tasks) > 50
+            or any(not isinstance(t, dict) or t.keys() != public for t in tasks)):
+        raise HTTPException(422, "Проверьте поля запроса. Для JSON разрешены только открытые задания.")
+    return kgs_client.isolated(operation, payload)
+
+
 @app.get("/api/kgs/models", tags=["reference"],
          summary="Модели генерации KGS (прокси GET /models)",
          description="Справочник допустимых значений `config.model`. Список "

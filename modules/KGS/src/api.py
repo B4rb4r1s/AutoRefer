@@ -24,6 +24,7 @@ from . import db
 from .config import settings
 from .generator import GenerationError, GeneratorService
 from .accounting import BudgetExceeded
+from .isolated import isolated_router
 from .loop import POLICY_VERSION, run_loop
 from .modes import ResolvedRun, default_theta, resolve_run_config
 from .policy import clamp_theta
@@ -128,6 +129,7 @@ app = FastAPI(
 # Сервис моделей (ленивая загрузка) и клиент TSM — единые на процесс.
 _gen_service = GeneratorService(settings)
 _tsm_client = build_tsm_client(settings)
+app.include_router(isolated_router(_gen_service, _tsm_client))
 
 _WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
