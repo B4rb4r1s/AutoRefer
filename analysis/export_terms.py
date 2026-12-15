@@ -12,7 +12,7 @@
        помечаем source_of_terms='pubkw'.
 
 Строго локальный DSN, только SELECT. Результат:
-    analysis/results/snapshot/terms_fed.parquet
+    analysis/results/snapshot/terms_fed_v2.parquet (или --legacy для исторического отбора)
     (terms_method, publication_id, rank, term, score, n_words, in_text,
      source_of_terms)
 """
@@ -43,21 +43,24 @@ def _words(term: str) -> int:
     return len(_WORD.findall(term.strip()))
 
 
-def fetch_result_keywords(cur) -> pd.DataFrame:
-    """Один набор result.keywords на (метод, документ) — по минимальному run_id."""
+def fetch_result_keywords(cur, legacy=False) -> pd.DataFrame:
+    """В новом срезе dep_tree берётся только из перепрогона 26226."""
     cur.execute("""
         SELECT DISTINCT ON (tm, publication_id)
-               tm, publication_id, kw FROM (
+               tm, publication_id, kw, id AS run_id FROM (
           SELECT config#>>'{terms,method}' tm, publication_id, id,
-                 result->'keywords' kw
+                 result->'keywords' kw, parent_id
           FROM portal_runs
           WHERE kind='experiment_item' AND status='done'
             AND config->>'profile_id'=%s
             AND config->>'use_keywords'='true'
             AND config->>'model' = ANY(%s)
             AND jsonb_array_length(result->'keywords') > 0
-        ) t ORDER BY tm, publication_id, id
-    """, [CANON_PROFILE, MODELS])
+        ) t
+        WHERE %s OR tm <> 'dep_tree' OR EXISTS (
+            SELECT 1 FROM portal_runs exp WHERE exp.id = t.parent_id AND exp.parent_id = 26226)
+        ORDER BY tm, publication_id, id
+    """, [CANON_PROFILE, MODELS, legacy])
     rows = []
     for r in cur.fetchall():
         for rank, kw in enumerate(r["kw"], 1):
@@ -67,7 +70,7 @@ def fetch_result_keywords(cur) -> pd.DataFrame:
                              "publication_id": r["publication_id"],
                              "rank": rank, "term": term,
                              "score": kw.get("score"),
-                             "source_of_terms": "result"})
+                             "source_of_terms": "result", "run_id": r["run_id"]})
     return pd.DataFrame(rows)
 
 
@@ -94,11 +97,15 @@ def fetch_pubkw_topk(cur, method: str, pub_ids: list[int]) -> pd.DataFrame:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dsn", default=DEFAULT_DSN)
+    ap.add_argument("--legacy", action="store_true", help="Минимальный run_id без фильтра эпохи")
     args = ap.parse_args()
+    output = OUT.with_name("terms_fed_legacy.parquet" if args.legacy else "terms_fed_v2.parquet")
 
     with psycopg.connect(args.dsn, row_factory=dict_row) as conn:
         cur = conn.cursor()
-        df = fetch_result_keywords(cur)
+        df = fetch_result_keywords(cur, args.legacy)
+        if df.empty or not df["terms_method"].eq("dep_tree").any():
+            raise ValueError("Нет dep_tree для выбранной эпохи")
         have = set(df["terms_method"].unique())
         print(f"result.keywords: {len(df)} терминов, источники {sorted(have)}")
 
@@ -125,11 +132,11 @@ def main() -> None:
         for t, p in zip(df["term"], df["publication_id"])]
     df = df[df["terms_method"].isin(SOURCES)].reset_index(drop=True)
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(OUT, index=False)
-    print(f"\nterms_fed.parquet: {len(df)} строк, "
+    output.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(output, index=False)
+    print(f"\n{output.name}: {len(df)} строк, "
           f"{df['publication_id'].nunique()} докум., "
-          f"{df['terms_method'].nunique()} источников → {OUT}")
+          f"{df['terms_method'].nunique()} источников → {output}")
     print(df.groupby("terms_method").agg(
         наборов=("publication_id", "nunique"),
         терминов=("term", "size"),

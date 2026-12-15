@@ -315,8 +315,11 @@ def dedup_latest(df: pd.DataFrame,
     Возвращает (дедуплицированный df, сколько строк отброшено).
     """
     before = len(df)
+    if keys is None:
+        keys = DEDUP_KEYS + [k for k in ("policy_version", "selection_strategy",
+                                         "profile_revision", "repeat_index", "seed_base") if k in df]
     out = (df.sort_values("run_id")
-             .groupby(keys or DEDUP_KEYS, dropna=False, sort=False)
+             .groupby(keys, dropna=False, sort=False)
              .tail(1))
     return out, before - len(out)
 

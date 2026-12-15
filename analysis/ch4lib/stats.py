@@ -20,8 +20,10 @@ def paired_frame(df: pd.DataFrame, cond_col: str, a: str, b: str,
                  unit: str = "publication_id") -> pd.DataFrame:
     """Широкая таблица unit × {a, b} по пересечению документов условий."""
     pv = (df[df[cond_col].isin([a, b])]
-          .pivot_table(index=unit, columns=cond_col, values=value,
-                       aggfunc="first"))
+          .dropna(subset=[unit])
+          .pivot(index=unit, columns=cond_col, values=value)
+          .reindex(columns=[a, b])
+          .replace([np.inf, -np.inf], np.nan))
     return pv.dropna(subset=[a, b])
 
 
@@ -41,6 +43,12 @@ def wilcoxon_paired(base: np.ndarray, treat: np.ndarray) -> dict:
     """Парный Wilcoxon: treat против base. Возвращает показатели строкой таблицы."""
     base = np.asarray(base, dtype=float)
     treat = np.asarray(treat, dtype=float)
+    if base.ndim != 1 or base.shape != treat.shape:
+        raise ValueError("Нужны два парных одномерных массива одной длины")
+    valid = np.isfinite(base) & np.isfinite(treat)
+    if not valid.any():
+        raise ValueError("Нет полных пар")
+    base, treat = base[valid], treat[valid]
     diff = treat - base
     n = len(diff)
     n_nonzero = int((diff != 0).sum())
@@ -66,6 +74,8 @@ def wilcoxon_paired(base: np.ndarray, treat: np.ndarray) -> dict:
 
 def holm(pvals: list[float]) -> list[float]:
     """Поправка Холма (step-down); монотонность обеспечивается."""
+    if any(not np.isfinite(p) or not 0 <= p <= 1 for p in pvals):
+        raise ValueError("Для поправки Холма нужны конечные p в [0, 1]")
     m = len(pvals)
     order = np.argsort(pvals)
     adj = np.empty(m)

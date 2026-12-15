@@ -72,6 +72,8 @@ SELECT
     (i.config->>'revise')::boolean          AS revise,
     (i.config->>'t_max')::int               AS t_max,
     i.config->>'profile_id'                 AS profile_id,
+    (i.config->>'repeat')::int AS repeat_index,
+    (i.result#>>'{accounting,seed_base}')::bigint AS seed_base,
     i.config#>>'{terms,method}'             AS terms_method,
     (i.config#>>'{terms,top_k}')::int       AS terms_top_k,
     -- result →
@@ -83,6 +85,19 @@ SELECT
     (i.result->>'iterations')::int          AS iterations,
     i.result->>'stop_reason'                AS stop_reason,
     (i.result->>'reached_target')::boolean  AS reached_target,
+    i.result->>'policy_version' AS policy_version,
+    i.result->>'selection_strategy' AS selection_strategy,
+    i.result->>'profile_revision' AS profile_revision,
+    (i.result->>'best_iteration')::int AS best_iteration,
+    (i.result->>'best_q')::float AS best_q,
+    (i.result->>'selected_iteration')::int AS selected_iteration,
+    (i.result->>'selected_q')::float AS selected_q,
+    i.result->>'selected_class' AS selected_class,
+    i.result->>'last_class' AS last_class,
+    (i.result->>'ever_reached_target')::boolean AS ever_reached_target,
+    (i.result#>>'{accounting,generation_requests}')::int AS generation_requests,
+    (i.result#>>'{accounting,service_requests}')::int AS service_requests,
+    (i.result->'accounting')::text AS accounting_json,
     (i.result->>'abstract_id')::int         AS abstract_id,
     i.result->>'model'                      AS model_resolved,
     CASE WHEN jsonb_typeof(i.result->'keywords')='array'
@@ -110,6 +125,8 @@ SELECT
     (rec->>'seconds')::float                AS seconds,
     (rec->>'gen_seconds')::float            AS gen_seconds,
     (rec->>'diag_seconds')::float           AS diag_seconds,
+    (rec->>'theta_changed')::boolean AS theta_changed,
+    (rec->>'request_changed')::boolean AS request_changed,
     rec->>'action'                          AS action,
     (rec#>>'{theta,k}')::int                AS theta_k,
     rec#>>'{theta,fmt}'                     AS theta_fmt,
@@ -149,10 +166,11 @@ ORDER BY s.id
 # Сырые базовые метрики рефератов прогонов (пишет TSM при /diagnose):
 # нужны для верификации, каким профилем считался арм (μ/σ-сверка, §3/блок 6).
 RAW_METRICS_SQL = """
-SELECT sm.abstract_id, sm.metric_name, sm.metric_value
+SELECT DISTINCT ON (sm.abstract_id, sm.metric_name) sm.abstract_id, sm.metric_name, sm.metric_value
 FROM similarity_metrics sm
 WHERE sm.comparison_type = 'text_vs_machine'
-  AND sm.metric_name IN ('BERTScore-F1', 'ROUGE-L-P', 'compression_ratio_chars')
+  AND sm.metric_name IN ('BERTScore-F1', 'ROUGE-L-P', 'compression_ratio_chars', 'compression_ratio_words')
+ORDER BY sm.abstract_id, sm.metric_name, sm.calculated_at DESC NULLS LAST, sm.id DESC
 """
 
 PUBLICATIONS_SQL = """
@@ -223,7 +241,7 @@ def main() -> None:
         raw = (raw.pivot_table(index="abstract_id", columns="metric_name",
                                values="metric_value", aggfunc="first")
                .rename(columns={"BERTScore-F1": "s_sem", "ROUGE-L-P": "s_lex",
-                                "compression_ratio_chars": "s_comp"})
+                                "compression_ratio_chars": "s_comp", "compression_ratio_words": "s_comp_words"})
                .reset_index())
         raw.to_parquet(SNAPSHOT_DIR / "raw_metrics.parquet", index=False)
         print(f"raw_metrics.parquet: {len(raw)} рефератов")
