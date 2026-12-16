@@ -1,6 +1,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+const revisions = new Map();
 let mode = "compare";
 let loading = 0;
 let stopping = false;
@@ -67,9 +68,12 @@ async function loadOptions() {
       if (models.some(m => m.id === preferred)) model.value = preferred;
       if (mode === "compare") {
         const available = profiles.filter(p => p.encoder_local !== false);
+        for (const p of available) {
+          if (!revisions.has(p.profile_id)) revisions.set(p.profile_id, p.profile_revision);
+        }
         profile.replaceChildren(...available.map(p => el("option", {
           text: [p.profile_id, profileEncoderLabel(p)].filter(Boolean).join(" · "), value: p.profile_id,
-          "data-encoder": p.encoder,
+          "data-encoder": p.encoder, "data-revision": revisions.get(p.profile_id),
         })));
         if (!available.length) throw Error("Нет профилей с локальным энкодером TSM.");
         const chosen = available.find(p => p.profile_id === oldProfile) || available.find(p => p.is_default);
@@ -225,10 +229,18 @@ $("protocol").onsubmit = async event => {
       $("status").textContent = "Сравнение выполняется. Дождитесь ответа KGS…";
       const data = await post("compare", {...opts, budget: Number($("branch-budget").value),
         original_text: $("article").value, target_words: $("words").valueAsNumber || null,
+        expected_revision: $("profile").selectedOptions[0].dataset.revision,
         profile_id: $("profile").value, expected_encoder: $("profile").selectedOptions[0].dataset.encoder});
       setDownload("comparison.json", JSON.stringify(data, null, 2));
+      if (data.status === "protocol_violation") {
+        $("results").replaceChildren(el("h2", {text: "Нарушение протокола"}),
+          el("p", {text: `Ветвь ${data.failed_arm} · отправок ${data.physical} · опыт исключён из сравнения`}),
+          ...Object.values(data.branches).map(b => requestLog(b.accounting)));
+        throw Error(data.error);
+      }
       renderComparison(data);
-      $("status").textContent = "Сравнение завершено.";
+      $("status").textContent = data.comparable ? "Сравнение завершено."
+        : "Нет оценки хотя бы для одной ветви. Сравнение недоступно.";
     }
   } catch (e) {
     $("status").classList.add("failed");

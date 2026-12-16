@@ -25,7 +25,7 @@ from .engine import Cycle, Decision
 from .selection import in_target
 from .generator import _RetryingGenerator
 
-from .tsm_client import TSMError
+from .tsm_client import ProfileConflict, TSMError
 from .config import settings
 from .policy import apply_policy
 from .prompt import build_prompt, build_revise_prompt
@@ -154,18 +154,26 @@ def summary_cycle(generator, tsm_client, run, settings, ledger):
         expected = {}
         if run.expected_encoder:
             expected["expected_encoder"] = run.expected_encoder
+        if run.expected_revision:
+            expected["expected_revision"] = run.expected_revision
         if trajectory and trajectory[0].profile_revision:
             expected["expected_revision"] = trajectory[0].profile_revision
         with ledger.service("tsm/diagnose"):
             diag = tsm_client.diagnose(run.original_text, summary, run.profile_id,
                                        target_words=eval_target_words, **expected)
+            if ((run.expected_revision and diag.profile_revision != run.expected_revision)
+                    or (run.expected_encoder and diag.encoder != run.expected_encoder)
+                    or (trajectory and (diag.profile_revision != trajectory[0].profile_revision
+                                        or diag.encoder != trajectory[0].encoder))):
+                raise ProfileConflict(
+                    f"Несовместимый профиль {run.profile_id}. Ожидались ревизия "
+                    f"{expected.get('expected_revision')} и энкодер "
+                    f"{run.expected_encoder or (trajectory[0].encoder if trajectory else None)}, "
+                    f"получены {diag.profile_revision} и {diag.encoder}")
             if (diag.q is None or not math.isfinite(diag.q) or not 0 <= diag.q <= 1
                     or diag.diag_class not in ("c1", "c2", "c3", "c4", "c5", "c6", "c7")
                     or diag.z is None or not all(map(math.isfinite, diag.z.model_dump().values()))):
                 raise TSMError("Некорректный диагноз TSM")
-            if trajectory and (diag.profile_revision != trajectory[0].profile_revision
-                               or diag.encoder != trajectory[0].encoder):
-                raise TSMError("Профиль изменился между итерациями. Запустите прогон повторно.")
         if not trajectory:
             ledger.revision = diag.profile_revision
             for row in ledger.attempts:

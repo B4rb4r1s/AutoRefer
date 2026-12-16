@@ -37,6 +37,10 @@ class TSMError(RuntimeError):
     """Ошибка обращения к TSM (сеть / не-200 / неожиданный ответ)."""
 
 
+class ProfileConflict(TSMError):
+    """The observation is incompatible with the frozen series."""
+
+
 class TSMClient(Protocol):
     """Единая сигнатура вызова диагностики (бриф §6)."""
 
@@ -115,6 +119,8 @@ class HttpTSMClient:
             ) from exc
         except httpx.HTTPError as exc:
             raise TSMError(f"TSM недоступен ({self.base_url}): {exc}") from exc
+        if resp.status_code == 409:
+            raise ProfileConflict(f"Конфликт профиля {profile_id} (409): {resp.text[:300]}")
         if resp.status_code != 200:
             raise TSMError(
                 f"TSM /diagnose вернул {resp.status_code}: {resp.text[:300]}"
@@ -124,9 +130,9 @@ class HttpTSMClient:
         except ValueError as exc:
             raise TSMError("Некорректный JSON ответа TSM") from exc
         if expected_encoder and result.encoder != expected_encoder:
-            raise TSMError("TSM не подтвердил запрошенный энкодер")
+            raise ProfileConflict("TSM не подтвердил запрошенный энкодер")
         if expected_revision and result.profile_revision != expected_revision:
-            raise TSMError("TSM не подтвердил версию профиля")
+            raise ProfileConflict("TSM не подтвердил версию профиля")
         return result
 
 
@@ -160,7 +166,7 @@ class DummyTSMClient:
         expected_revision: Optional[str] = None,
     ) -> DiagnoseResult:
         if expected_encoder and expected_encoder != "dummy":
-            raise TSMError("Включена заглушка TSM, запрошен рабочий энкодер")
+            raise ProfileConflict("Включена заглушка TSM, запрошен рабочий энкодер")
         orig = _tokens(original_text)
         summ = _tokens(summary_text)
         n_orig = max(len(orig), 1)

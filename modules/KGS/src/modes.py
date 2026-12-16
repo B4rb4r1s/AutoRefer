@@ -49,6 +49,7 @@ class ResolvedRun:
     aspect: Optional[str] = None    # предметная область для генерации и ревизии
     prompts: Optional[RunPrompts] = None
     expected_encoder: Optional[str] = None
+    expected_revision: Optional[str] = None
     selection_strategy: Strategy = "R0"
     max_generation_requests: Optional[int] = None
     seed: Optional[int] = None
@@ -144,6 +145,7 @@ def resolve_run_config(request: IterateRequest, settings=_settings) -> ResolvedR
         max_generation_requests=request.max_generation_requests,
         seed=request.seed, repeat=request.repeat,
         profile_id=request.profile_id, expected_encoder=request.expected_encoder,
+        expected_revision=request.expected_revision,
         theta0=theta0,
         t_max=request.t_max or settings.t_max,
         use_keywords=use_keywords,

@@ -28,6 +28,7 @@ class Compare(Options):
     original_text: str = Field(min_length=1, pattern=r"\S")
     profile_id: str = Field(min_length=1, pattern=r"\S")
     expected_encoder: str | None = None
+    expected_revision: str | None = None
     target_words: int | None = Field(default=None, ge=50)
     budget: Literal[2, 3, 5] = 5
 
@@ -52,10 +53,12 @@ def isolated_router(generators, tsm):
 
     @router.post("/compare", summary="Сравнить E3*, BON и RAND на одном документе")
     def compare(req: Compare):
+        if req.backend != "dummy" and not req.expected_revision:
+            raise HTTPException(422, "Зафиксируйте ревизию TSM для всей серии")
         theta = default_theta().model_copy(update={"fmt": "FMT_NONE", "target_words": req.target_words})
         run = resolve_run_config(IterateRequest(
             original_text=req.original_text, profile_id=req.profile_id, expected_encoder=req.expected_encoder,
-            mode="E3", theta0=theta, t_max=5, think=False, num_ctx=8192,
+            expected_revision=req.expected_revision, mode="E3", theta0=theta, t_max=5, think=False, num_ctx=8192,
             seed=req.seed, repeat=req.repeat, selection_strategy=req.selection_strategy))
         try:
             client = DummyTSMClient() if req.backend == "dummy" else tsm

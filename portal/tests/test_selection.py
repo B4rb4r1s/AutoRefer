@@ -69,3 +69,16 @@ def test_undiagnosed_share_is_unknown():
     db.runs[rid].update(kind="experiment_item", parent_id=exp)
     for result in (aggregate_items(db, exp), study_summary(db, 99)["rows"][0]):
         assert result["share_c1"] is result["share_early_stop"] is None
+
+
+def test_revision_for_series(monkeypatch):
+    from src import api
+    import pytest
+    monkeypatch.setattr(api.settings, "tsm_dummy", False)
+    monkeypatch.setattr(api.tsm_client, "profiles", lambda: [
+        dict(profile_id="p", profile_revision="v1", test_ids=[1, 2]),
+        dict(profile_id="q", profile_revision="v2")])
+    grid = [dict(profile_id=k) for k in ("p", "q")]
+    assert api._series_revisions(grid, [1]) == {"p": "v1", "q": "v2"}
+    with pytest.raises(api.HTTPException):
+        api._series_revisions(grid, [3])

@@ -146,6 +146,8 @@ def get_profiles() -> list[ProfileSummary]:
     default = state["default_profile"]
     for p in list_profiles(settings.profiles_dir):
         summaries.append(ProfileSummary(
+            test_ids=p.meta.parameters.get("split", {}).get("test_ids"),
+            profile_revision=profile_revision(p),
             profile_id=p.profile_id, is_default=p.profile_id == default, configured_encoder=state["configured_encoder"],
             label=p.label,
             created_at=p.created_at,

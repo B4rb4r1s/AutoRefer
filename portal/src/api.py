@@ -522,6 +522,27 @@ def cancel_run(run_id: RunIdPath) -> RunAccepted:
 # Эксперименты (§5 → Ф3) и калибровка (§6 → Ф4)
 # ────────────────────────────────────────────────────────────────────────
 
+def _series_revisions(configs, pub_ids):
+    """Pin each applicable profile once, before scheduling any document."""
+    wanted = {c["profile_id"] for c in configs if c.get("lang", "ru") == "ru"}
+    if not wanted or settings.tsm_dummy:
+        return {}
+    revisions = {}
+    for p in tsm_client.profiles():
+        pid = p["profile_id"]
+        if pid not in wanted or not p.get("profile_revision"):
+            continue
+        if p.get("test_ids") is not None and not set(pub_ids).issubset(p["test_ids"]):
+            raise HTTPException(422, f"{pid}: в серию входят документы вне зафиксированного теста")
+        revisions[pid] = p["profile_revision"]
+    if revisions.keys() != wanted:
+        raise HTTPException(422, "Не найдены все ревизии для серии")
+    if any(c.get("expected_revision") and revisions.get(c["profile_id"]) != c["expected_revision"]
+           for c in configs):
+        raise HTTPException(409, "Запрошенная ревизия не соответствует профилю")
+    return revisions
+
+
 @app.post("/api/experiments", response_model=RunAccepted, status_code=202,
           tags=["experiments"],
           summary="Пакетный запуск конфигурации над выборкой (в фоне)",
@@ -548,6 +569,10 @@ def create_experiment(request: ExperimentRequest,
             raise HTTPException(
                 status_code=400,
                 detail="Подвыборка корпуса пуста — уточните source/tag/limit/ids")
+        pins = _series_revisions([request.config.model_dump()], pub_ids)
+        if pins:
+            request.config.expected_revision = pins[request.config.profile_id]
+        request.selection.ids = pub_ids
         exp_id = db.create_run(
             "experiment",
             config=wrap_experiment_config(request.config, request.selection))
@@ -641,8 +666,11 @@ def create_study(request: StudyRequest,
             raise HTTPException(status_code=400, detail="Подвыборка корпуса пуста")
         if not grid:
             raise HTTPException(status_code=400, detail="Сетка конфигураций пуста")
+        base = request.base.model_dump(mode="json")
+        base["_profile_revisions"] = _series_revisions(grid, pub_ids)
+        request.selection.ids = pub_ids
         provenance = {
-            "base": request.base.model_dump(mode="json"),
+            "base": base,
             "design": factors,
             "selection": request.selection.model_dump(mode="json"),
             "grid_size": len(grid),
@@ -652,7 +680,7 @@ def create_study(request: StudyRequest,
         study_id = db.create_run("study", config=provenance)
     background_tasks.add_task(
         run_study_task, study_id,
-        request.base.model_dump(mode="json"), factors, pub_ids)
+        base, factors, pub_ids)
     return RunAccepted(run_id=study_id)
 
 
@@ -1946,7 +1974,7 @@ def isolated(operation: Literal["compare", "json", "validate"], payload: dict):
     allowed = {"backend", "model", "budget", "selection_strategy", "seed", "repeat"}
     tasks = []
     if operation == "compare":
-        allowed.update(("original_text", "profile_id", "expected_encoder", "target_words"))
+        allowed.update(("original_text", "profile_id", "expected_encoder", "expected_revision", "target_words"))
     elif operation == "json":
         allowed.add("task")
         tasks = [payload.get("task")]

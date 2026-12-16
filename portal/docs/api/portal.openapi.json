@@ -21,6 +21,102 @@
     }
   ],
   "paths": {
+    "/api/model-storage/{service}": {
+      "post": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Start",
+        "operationId": "start_api_model_storage__service__post",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "kgs",
+                "tsm"
+              ],
+              "type": "string",
+              "title": "Service"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_start_api_model_storage__service__post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Inventory",
+        "operationId": "inventory_api_model_storage__service__get",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "kgs",
+                "tsm"
+              ],
+              "type": "string",
+              "title": "Service"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -4323,6 +4419,7 @@
             "schema": {
               "enum": [
                 "default",
+                "default_encoder",
                 "delete_profile",
                 "add_encoder",
                 "remove_encoder"
@@ -4571,6 +4668,30 @@
           "files"
         ],
         "title": "Body_ingest_preview_upload_api_data_ingest_preview_upload_post"
+      },
+      "Body_start_api_model_storage__service__post": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "download",
+              "delete"
+            ],
+            "title": "Action"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "name"
+        ],
+        "title": "Body_start_api_model_storage__service__post"
       },
       "CalibrationRequest": {
         "properties": {},
@@ -6352,6 +6473,17 @@
               }
             ],
             "title": "Expected Encoder"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "profile_id": {
             "anyOf": [

@@ -158,6 +158,9 @@ def grid_size(base: RunConfig, factors: dict) -> int:
 
 def config_signature(cfg: dict) -> str:
     """Стабильная короткая сигнатура конфигурации (для идемпотентности)."""
+    # Preserve pre-pin signatures when resuming legacy studies.
+    if cfg.get("expected_revision") is None:
+        cfg = {k: v for k, v in cfg.items() if k != "expected_revision"}
     canon = json.dumps(cfg, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(canon.encode("utf-8")).hexdigest()[:16]
 
@@ -182,7 +185,12 @@ def run_study(db, kwe, kgs, study_id: int, base_dict: dict, factors: dict,
     failed_configs = 0
 
     try:
+        base_dict = dict(base_dict)
+        revisions = base_dict.pop("_profile_revisions", {})
         configs = build_grid(RunConfig(**base_dict), factors)
+        for cfg in configs:
+            if revisions:
+                cfg["expected_revision"] = revisions[cfg["profile_id"]]
         total = len(configs)
 
         # Существующие эксперименты под исследованием — для возобновления.

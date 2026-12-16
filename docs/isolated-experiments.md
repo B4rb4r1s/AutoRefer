@@ -84,5 +84,7 @@ export OLLAMA_URL=http://127.0.0.1:11434
 ```bash
 export TSM_URL=http://127.0.0.1:8020
 "$PYTHON" -m scripts.compare_summary "$ARTICLE" "$WORK/paired.json" \
-  --ollama-model qwen2.5:7b-instruct --profile "$PROFILE_ID" --budget 5 --strategy R0
+  --ollama-model qwen2.5:7b-instruct --profile "$PROFILE_ID" --revision "$PROFILE_REVISION" --budget 5 --strategy R0
 ```
+
+До серии один раз зафиксируйте `PROFILE_REVISION` из поля `profile_revision` выбранного профиля в `GET /profiles` TSM. Используйте её для всех документов. Это хеш сериализованной модели TSM, SHA-256 файла хранится отдельно. При конфликте журнал сохраняется со статусом `protocol_violation`, CLI завершается с кодом 2. Учитывайте `assigned` и `failures` по всем назначениям. Для обычного сравнения выбирайте только `comparable=true`. В браузере ревизия закрепляется при загрузке профилей на странице, для новой серии обновите страницу.

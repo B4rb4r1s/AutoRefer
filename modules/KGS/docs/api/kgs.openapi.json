@@ -434,6 +434,62 @@
           }
         }
       }
+    },
+    "/model-storage": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Ollama Storage",
+        "operationId": "ollama_storage_model_storage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Change Ollama",
+        "operationId": "change_ollama_model_storage_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_change_ollama_model_storage_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -470,6 +526,30 @@
           "parameters"
         ],
         "title": "ApiTask"
+      },
+      "Body_change_ollama_model_storage_post": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "download",
+              "delete"
+            ],
+            "title": "Action"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)?(:[a-zA-Z0-9_][a-zA-Z0-9_.-]*)?$",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "name"
+        ],
+        "title": "Body_change_ollama_model_storage_post"
       },
       "CheckTasks": {
         "properties": {
@@ -549,6 +629,17 @@
               }
             ],
             "title": "Expected Encoder"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "target_words": {
             "anyOf": [
@@ -886,6 +977,17 @@
               }
             ],
             "title": "Expected Encoder"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "profile_id": {
             "anyOf": [
@@ -1720,6 +1822,17 @@
               }
             ],
             "title": "Expected Encoder"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "profile_id": {
             "anyOf": [

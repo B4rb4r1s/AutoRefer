@@ -138,6 +138,7 @@ class SummarizeRequest(BaseModel):
         description="K — ключевые термины по убыванию веса. Пустой список — "
                     "генерация без терминов. KGS термины не извлекает")
     expected_encoder: Optional[str] = None
+    expected_revision: Optional[str] = None
     profile_id: Optional[str] = Field(
         default=None,
         description="Калибровочный профиль TSM. Обязателен при `lang=ru`, при "
@@ -211,6 +212,7 @@ class IterateRequest(BaseModel):
         default_factory=list,
         description="K — ключевые термины по убыванию веса. KGS термины не извлекает")
     expected_encoder: Optional[str] = None
+    expected_revision: Optional[str] = None
     profile_id: Optional[str] = Field(
         default=None,
         description="Калибровочный профиль TSM. Обязателен при `lang=ru`")

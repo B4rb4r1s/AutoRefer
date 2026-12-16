@@ -43,7 +43,7 @@ from .schemas import (
     SummarizeRequest,
     SummarizeResponse,
 )
-from .tsm_client import TSMError, build_tsm_client
+from .tsm_client import ProfileConflict, TSMError, build_tsm_client
 
 TAGS_METADATA = [
     {"name": "service",
@@ -281,7 +281,8 @@ def _run(generator, run: ResolvedRun) -> IterateResponse:
         raise HTTPException(502, detail={
             "message": f"{service}: {exc}", "accounting": exc.accounting,
             "trajectory": exc.trajectory, "total_iterations": len(exc.trajectory),
-            "stop_reason": ("diagnosis_failed" if isinstance(exc, TSMError) else
+            "stop_reason": ("protocol_violation" if isinstance(exc, ProfileConflict) else
+                            "diagnosis_failed" if isinstance(exc, TSMError) else
                             "request_budget" if isinstance(exc, BudgetExceeded) else "generation_failed"),
             "policy_version": POLICY_VERSION, "selection_strategy": run.selection_strategy,
         }) from exc
@@ -375,6 +376,7 @@ def summarize(req: SummarizeRequest) -> SummarizeResponse:
     run = ResolvedRun(
         original_text=req.original_text,
         profile_id=req.profile_id, expected_encoder=req.expected_encoder,
+        expected_revision=req.expected_revision,
         operator_target_words=req.theta.target_words if req.theta else None,
         selection_strategy=req.selection_strategy, seed=req.seed, repeat=req.repeat,
         max_generation_requests=req.max_generation_requests,

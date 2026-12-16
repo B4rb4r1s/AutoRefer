@@ -116,3 +116,43 @@ def test_freeze_at_ineffective_action_and_logical_cap(monkeypatch):
         branch = result["branches"][name]
         assert branch["frozen_at"] == 1
         assert all(row[:2] == inputs(branch)[1][:2] for row in inputs(branch)[1:])
+
+
+@pytest.mark.parametrize("at,arm", [(0, "shared"), (1, "E3*"), (5, "BON"), (9, "RAND")])
+@pytest.mark.parametrize("field", ["profile_revision", "encoder"])
+def test_profile_violation_aborts_all(monkeypatch, at, arm, field):
+    gen = OllamaGenerator(settings, "offline")
+    post = Mock(side_effect=[ollama() for _ in range(13)])
+    monkeypatch.setattr(httpx, "post", post)
+    tsm = diagnoses("c1 " * 13, [.8]*13)
+    rows = list(tsm.diagnose.side_effect)
+    for row in rows:
+        row.encoder = "enc"
+    setattr(rows[at], field, "v2")
+    tsm.diagnose.side_effect = rows
+    run = config(num_ctx=1024, expected_revision="v1", expected_encoder="enc")
+    result = run_comparison(gen, tsm, run)
+    assert result["status"] == "protocol_violation" and result["failed_arm"] == arm
+    assert result["physical"] == result["services"] == post.call_count == at + 1
+    assert result["failures"] == result["assigned"] == 1
+    assert not result["selections"] and not result["comparable"]
+    assert result["branches"][arm]["accounting"]["attempts"][-1]["rejected"] == "profile_conflict"
+    assert all(c.kwargs["expected_revision"] == "v1" for c in tsm.diagnose.call_args_list)
+
+
+def test_tsm_transport_and_409(monkeypatch):
+    from src.tsm_client import HttpTSMClient, ProfileConflict, TSMError
+    from src.generator import DummyGenerator
+    client = HttpTSMClient("http://mock")
+    post = Mock(return_value=httpx.Response(409, text="revision"))
+    monkeypatch.setattr(httpx, "post", post)
+    with pytest.raises(ProfileConflict):
+        client.diagnose("a", "b", "p")
+    assert run_comparison(DummyGenerator(), client, config())["physical"] == 1
+    post.side_effect = httpx.ReadTimeout("offline")
+    r = run_comparison(DummyGenerator(), client, config())
+    assert r["physical"] == 13 and r["status"] == "unscored" and r["failures"] == 1
+    tsm = diagnoses("c1 " * 12)
+    tsm.diagnose.side_effect = [TSMError("timeout"), *tsm.diagnose.side_effect]
+    r = run_comparison(DummyGenerator(), tsm, config(expected_revision="v1"))
+    assert r["status"] == "done" and r["slices"][5]["BON"]["invalid"] == 1

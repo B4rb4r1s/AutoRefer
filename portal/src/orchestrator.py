@@ -186,6 +186,8 @@ def _generate(kgs, publication_id: Optional[int], text: str,
     prompt_options = {"prompts": cfg.prompts.model_dump(exclude_none=True)} if cfg.prompts else {}
     prompt_options.update(selection_strategy=cfg.selection_strategy, seed=cfg.seed,
                           repeat=cfg.repeat, max_generation_requests=cfg.max_generation_requests)
+    if cfg.expected_revision:
+        prompt_options["expected_revision"] = cfg.expected_revision
     if cfg.expected_encoder:
         prompt_options["expected_encoder"] = cfg.expected_encoder
     started = perf_counter()

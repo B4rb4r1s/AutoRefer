@@ -11,7 +11,7 @@ from .loop import POLICY_VERSION, summary_cycle
 from .natural_text import rejection
 from .policy import apply_policy
 from .schemas import IterationRecord, ZScores
-from .tsm_client import TSMError
+from .tsm_client import ProfileConflict, TSMError
 
 BUDGETS = (2, 3, 5)
 ARMS = ("E3*", "BON", "RAND")
@@ -57,6 +57,9 @@ def _arm_cycle(name, generator, tsm, run, cfg, ledger, plan, reference):
                 ledger.revision = record.profile_revision
                 ledger.attempts[-1]["profile_revision"] = ledger.revision
                 return record
+            except ProfileConflict:
+                ledger.attempts[-1]["rejected"] = "profile_conflict"
+                raise
             except TSMError:
                 error = "diagnosis_failed"
         ledger.attempts[-1]["rejected"] = error
@@ -101,8 +104,29 @@ def run_comparison(generator, tsm, run, budget=5, cfg=settings):
     plan = random_plan(initial, summary_cycle(generator, tsm, run, cfg, shared), cfg, key)
     reference, first = [], []
     common = _arm_cycle("E3*", generator, tsm, run, cfg, shared, plan, reference)
-    common.run(initial, 1, first)
     branches = {}
+    shared.revision = run.expected_revision
+
+    def violation(exc, arm, ledger, records):
+        # Store the colliding dispatch even though no valid observation was added.
+        branches[arm] = dict(trajectory=[r.model_dump(by_alias=True) for r in records],
+                             accounting=ledger.report(), stop="profile_conflict")
+        copies = len(branches) - 1
+        charged = sum(v["accounting"]["generation_requests"] for v in branches.values())
+        services = sum(v["accounting"]["service_requests"] for v in branches.values())
+        return dict(version=VERSION, policy_version=POLICY_VERSION, budget=budget,
+                    status="protocol_violation", assigned=1, failures=1, comparable=False,
+                    error=str(exc), failed_arm=arm, profile_id=run.profile_id,
+                    expected_revision=run.expected_revision or shared.revision,
+                    expected_encoder=run.expected_encoder, selection_strategy=run.selection_strategy,
+                    physical=charged-copies, charged=charged, saved=copies,
+                    services=services-copies*len(shared.services), branches=branches,
+                    slices={}, selections={})
+
+    try:
+        common.run(initial, 1, first)
+    except ProfileConflict as exc:
+        return violation(exc, "shared", shared, first)
     selections = {rule: {b: {} for b in BUDGETS if b <= budget} for rule in ("R0", "R1")}
     slices = selections[run.selection_strategy]
     for arm_index, name in enumerate(ARMS):
@@ -111,7 +135,10 @@ def run_comparison(generator, tsm, run, budget=5, cfg=settings):
         ledger.revision = reference[0].profile_revision if reference else None
         cycle = _arm_cycle(name, generator, tsm, run, cfg, ledger, plan, reference)
         records = []
-        end = cycle.run(initial, budget, records, fixed=True, first=first[0])
+        try:
+            end = cycle.run(initial, budget, records, fixed=True, first=first[0])
+        except ProfileConflict as exc:
+            return violation(exc, name, ledger, records)
         branches[name] = dict(trajectory=[r.model_dump(by_alias=True) for r in records],
                               accounting=ledger.report(), stop=end.reason,
                               frozen_at=end.iteration if end.reason != "budget" else None)
@@ -127,7 +154,11 @@ def run_comparison(generator, tsm, run, budget=5, cfg=settings):
     charged = sum(v["accounting"]["generation_requests"] for v in branches.values())
     saved = (len(ARMS) - 1) * len(shared.attempts)
     services = sum(v["accounting"]["service_requests"] for v in branches.values())
+    comparable = all(v["iteration"] is not None for v in slices[budget].values())
     return dict(version=VERSION, policy_version=POLICY_VERSION, budget=budget,
+                assigned=1, failures=int(not comparable), comparable=comparable,
+                status="done" if comparable else "unscored", profile_id=run.profile_id,
+                expected_revision=run.expected_revision or (reference[0].profile_revision if reference else None),
                 selection_strategy=run.selection_strategy, t_max=run.t_max,
                 operator_target_words=run.operator_target_words or initial.target_words,
                 q_early_stop=cfg.q_early_stop, stagnation_window=cfg.stagnation_window,

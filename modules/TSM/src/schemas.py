@@ -174,6 +174,8 @@ class CalibrateResponse(BaseModel):
 # ── /profiles ───────────────────────────────────────────────────────────
 class ProfileSummary(BaseModel):
     """Краткие сведения о профиле для списков выбора."""
+    test_ids: list[int] | None = None
+    profile_revision: str | None = None
     encoder_local: bool = False
     is_default: bool = False
     configured_encoder: Optional[str] = None

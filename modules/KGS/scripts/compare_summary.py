@@ -17,17 +17,18 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--ollama-model", help="Enables live Ollama and TSM requests")
     parser.add_argument("--profile")
+    parser.add_argument("--revision", help="Frozen TSM profile revision for the entire series")
     parser.add_argument("--budget", type=int, choices=BUDGETS, default=5)
     parser.add_argument("--strategy", choices=("R0", "R1"), default="R0")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--repeat", type=int, default=0)
     args = parser.parse_args()
-    if args.ollama_model and not args.profile:
-        parser.error("--profile is required for live TSM")
+    if args.ollama_model and not (args.profile and args.revision):
+        parser.error("--profile and --revision are required for live TSM")
     run = resolve_run_config(IterateRequest(
         original_text=args.article.read_text(encoding="utf-8"), mode="E3", t_max=5,
         selection_strategy=args.strategy, seed=args.seed, repeat=args.repeat,
-        profile_id=args.profile or "dummy", think=False, num_ctx=8192))
+        expected_revision=args.revision, profile_id=args.profile or "dummy", think=False, num_ctx=8192))
     if args.ollama_model:
         generator = OllamaGenerator(settings, args.ollama_model)
         tsm = HttpTSMClient(settings.tsm_url)
@@ -36,7 +37,9 @@ def main():
     with args.output.open("x", encoding="utf-8") as file:
         result = run_comparison(generator, tsm, run, args.budget)
         json.dump(result, file, ensure_ascii=False, allow_nan=False, indent=2)
-    print(json.dumps(result["slice_costs"]))
+    print(json.dumps(result.get("slice_costs", result.get("error"))))
+    if not result["comparable"]:
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

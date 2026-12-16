@@ -1055,6 +1055,31 @@
       },
       "ProfileSummary": {
         "properties": {
+          "test_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Ids"
+          },
+          "profile_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Revision"
+          },
           "encoder_local": {
             "type": "boolean",
             "title": "Encoder Local",
