@@ -32,7 +32,7 @@
       <label><span>label (метка профиля)</span>
         <input type="text" id="label" placeholder="необязательно"></label>
       <label><span>encoder (энкодер BERTScore)</span>
-        <select id="encoder"></select></label>
+        <select id="encoder"></select><small id="encoder-warning" role="status"></small></label>
       <label><span>h_lex</span><input type="number" id="h_lex" step="0.1" placeholder="1.0"></label>
       <label><span>h_sem</span><input type="number" id="h_sem" step="0.1" placeholder="2.0"></label>
       <label><span>h_comp</span><input type="number" id="h_comp" step="0.1" placeholder="1.5"></label>
@@ -53,7 +53,13 @@
 
   <h2>Энкодеры BERTScore</h2>
   <div class="card">
+    <div class="row">
+      <label>Энкодер сервиса по умолчанию<select id="service-encoder"></select></label>
+      <button id="save-service-encoder" disabled>Сохранить</button>
+      <a href="/models">Скачать энкодер</a>
+    </div>
     <p id="encoder-config" class="muted"></p>
+    <p>Выбор действует для новых калибровок. Готовые профили используют свой энкодер.</p>
     <div class="row"><label>Модель Hugging Face<input id="encoder-name" placeholder="организация/модель"></label>
       <button id="encoder-add">Добавить в список</button>
       <label>Энкодер каталога<select id="encoder-remove-name"></select></label>

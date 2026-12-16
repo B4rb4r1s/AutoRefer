@@ -28,10 +28,14 @@ def _complete(snapshot: Path) -> bool:
     return False
 
 
-def local_encoders() -> set[str]:
+def hub_dir() -> Path:
     home = Path(os.environ.get("HF_HOME") or
                 Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface")
-    hub = Path(os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE") or home / "hub")
+    return Path(os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE") or home / "hub")
+
+
+def local_encoders() -> set[str]:
+    hub = hub_dir()
     found = set()
     for repo in hub.glob("models--*"):
         try:
@@ -41,3 +45,25 @@ def local_encoders() -> set[str]:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue  # Incomplete download, broken link or unfinished shard index.
     return found
+
+
+def download_encoder(name: str):
+    from huggingface_hub import HfApi, snapshot_download, constants
+
+    if constants.HF_HUB_OFFLINE:
+        raise ValueError("Для скачивания отключите HF_HUB_OFFLINE в TSM")
+    files = set(HfApi().list_repo_files(name))
+    # Prefer one family of weights, skipping duplicate exports and submodels.
+    for stem, suffix in (("model", "safetensors"), ("pytorch_model", "bin")):
+        weights = f"{stem}.{suffix}"
+        if weights in files or weights + ".index.json" in files:
+            break
+    else:
+        raise ValueError("В репозитории нет весов Transformers для BERTScore")
+    patterns = ["config.json", "tokenizer*.json", "special_tokens_map.json",
+                "added_tokens.json", "vocab.*", "merges.txt", "spiece.model",
+                "sentencepiece.bpe.model", "tokenizer.model", weights,
+                weights + ".index.json", f"{stem}-*-of-*.{suffix}"]
+    snapshot_download(name, cache_dir=str(hub_dir()), allow_patterns=patterns)
+    if name not in local_encoders():
+        raise ValueError("Не найден полный набор весов, конфигурации и токенизатора")

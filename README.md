@@ -582,7 +582,7 @@ GPU задаётся блоками `deploy.resources` в
 `modules/KGS/ollama_models/` (вне VCS).
 
 **Кэш энкодеров TSM.** Сервис и дашборд используют общий каталог
-`models/tsm/` на хосте. При первом расчёте Hugging Face сохраняет туда веса,
+`modules/TSM/models/` на хосте. При первом расчёте Hugging Face сохраняет туда веса,
 токенизатор и сведения о ревизии. Для переноса включите весь каталог в архив
 проекта с сохранением символических ссылок (например, tar). Git хранит только
 пустую структуру каталога. Для работы без обращения к Hub при наличии полной
@@ -592,8 +592,8 @@ GPU задаётся блоками `deploy.resources` в
 контейнеров**. Для основного Compose выполните из корня проекта:
 
 ```bash
-mkdir -p models/tsm
-docker compose cp -a tsm:/cache/huggingface/hub/. ./models/tsm/
+mkdir -p modules/TSM/models
+docker compose cp -a tsm:/cache/huggingface/hub/. ./modules/TSM/models/
 docker compose up -d tsm tsm-dashboard
 ```
 

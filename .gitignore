@@ -18,6 +18,7 @@ modules/**/error*.log
 
 # --- Окружения / служебное ---
 .old
+.harness/
 .auref/
 .venv/
 venv/
@@ -81,3 +82,7 @@ modules/KGS/ollama_models/
 # Кэш весов Transformers (папка проекта, аналог ollama_models) — вне VCS.
 modules/KGS/transformers_models/
 modules/KWE/results/
+
+# Hugging Face cache survives removal of the local ignore file
+/modules/TSM/models/*
+!/modules/TSM/models/.gitignore

@@ -158,10 +158,30 @@
   <h2>Корпус и рефераты</h2>
   <div class="card">
     <div class="filters">
-      <label><span>source</span><input type="text" id="p-source" placeholder="все"></label>
-      <label><span>tag</span><input type="text" id="p-tag" placeholder="любой"></label>
+      <label><span>source</span>
+        <select id="p-source">
+          <option value="">все</option>
+        </select>
+      </label>
+      <label><span>tag</span>
+        <select id="p-tag">
+          <option value="">все</option>
+        </select>
+      </label>
+      <label><span>поиск</span><input type="text" id="p-search" placeholder="по заголовку"></label>
+      <label><span>сортировка</span>
+        <select id="p-sort">
+          <option value="id_desc">ID ↓</option>
+          <option value="id_asc">ID ↑</option>
+          <option value="title_asc">Заголовок ↑</option>
+          <option value="title_desc">Заголовок ↓</option>
+          <option value="chars_desc">Размер ↓</option>
+          <option value="chars_asc">Размер ↑</option>
+        </select>
+      </label>
       <label><span>показывать</span><input type="number" id="p-limit" value="50" min="1" max="500"></label>
       <button id="reload-pubs">Показать</button>
+      <button id="load-filters">↻ Обновить фильтры</button>
       <span id="pubs-msg" class="notice"></span>
     </div>
 
@@ -175,8 +195,8 @@
     <div style="max-height:24rem; overflow:auto">
       <table>
         <thead><tr><th></th><th>#</th><th>заголовок</th><th>source</th><th>tag</th>
-          <th>симв.</th><th>авт. реферат</th></tr></thead>
-        <tbody id="pub-rows"><tr><td colspan="7" class="muted">задайте фильтр и нажмите «Показать»</td></tr></tbody>
+          <th>симв.</th><th>авт. реферат</th><th>машинных</th></tr></thead>
+        <tbody id="pub-rows"><tr><td colspan="8" class="muted">задайте фильтр и нажмите «Показать»</td></tr></tbody>
       </table>
     </div>
   </div>

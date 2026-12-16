@@ -13,7 +13,7 @@ from src import metrics as M
 from src import q_kernel as qk
 from src.calibration import build_profile
 from src.config import settings
-from src.profile import CalibrationProfile
+from src.profile import CalibrationProfile, service_encoder
 
 AXES = ("lex", "sem", "comp")
 _MEASURE_WORD = {"p": "precision", "r": "recall", "f": "f1"}
@@ -80,7 +80,7 @@ def calibrate(
         label or "dashboard_live", samples,
         h_lex=h_lex, h_sem=h_sem, h_comp=h_comp, beta=beta, alpha=alpha,
         kfold=0, bootstrap=0,
-        encoder=encoder or settings.encoder, label=label,
+        encoder=encoder or service_encoder(), label=label,
         lemmatization=settings.lemmatize,
         rouge=lex_mode, rouge_measure=_MEASURE_WORD.get(rouge_measure, rouge_measure),
         compression_unit=comp_unit,
@@ -106,7 +106,7 @@ def recompute_overwrite(
     writer = db.MetricsWriter(dsn)
     comparison = (db.COMPARISON_CALIBRATION if abstract_type == "author"
                   else db.COMPARISON_DIAGNOSIS)
-    enc = encoder or settings.encoder
+    enc = encoder or service_encoder()
     n = 0
     for row in pairs:
         orig, summ = row["original_text"] or "", row["summary_text"] or ""

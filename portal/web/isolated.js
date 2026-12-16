@@ -68,7 +68,7 @@ async function loadOptions() {
       if (mode === "compare") {
         const available = profiles.filter(p => p.encoder_local !== false);
         profile.replaceChildren(...available.map(p => el("option", {
-          text: [p.profile_id, p.encoder].filter(Boolean).join(" · "), value: p.profile_id,
+          text: [p.profile_id, profileEncoderLabel(p)].filter(Boolean).join(" · "), value: p.profile_id,
           "data-encoder": p.encoder,
         })));
         if (!available.length) throw Error("Нет профилей с локальным энкодером TSM.");

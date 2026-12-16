@@ -5,3 +5,5 @@ __pycache__/
 
 # Runtime-хранилище профилей: каталог трекаем, данные — нет.
 profiles/*.json
+profiles/.catalog
+profiles/.catalog-lock

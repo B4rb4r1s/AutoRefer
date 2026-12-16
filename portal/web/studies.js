@@ -65,7 +65,7 @@ async function loadReference() {
   try {
     const profiles = (await api("/api/profiles")).filter(p => p.encoder_local);
     $("base-profile").replaceChildren(el("option", { value: "", text: "Выберите профиль и энкодер" }),
-      ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id + " · " + p.encoder })));
+      ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id + " · " + profileEncoderLabel(p) })));
     $("base-profile").value = profiles.find(p => p.is_default)?.profile_id || "";
     fillChecks($("ax-profiles"), profiles.map((p) => p.profile_id));
   } catch (e) { $("base-profile").replaceChildren(el("option", { text: "(TSM недоступен)" })); }

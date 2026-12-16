@@ -76,7 +76,21 @@ services:
       tsm: {condition: service_started}
     networks:
       - autorefer-net
-      - ollama-network
+      # - ollama-network
+
+  # Сервис генерации Ollama (веса живут здесь; образ KGS остаётся лёгким).
+  ollama:
+    image: ollama/ollama:latest
+    container_name: autorefer-ollama
+    ports:
+      - "22434:11434"
+    volumes:
+      - ./modules/KGS/ollama_models:/root/.ollama    # кэш весов (persist, вне VCS)
+    # GPU для приемлемой скорости LLM: раскомментировать на машине с nvidia.
+    deploy:
+      resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
+    networks: [autorefer-net]
+    restart: unless-stopped
 
   # ── TSM: диагностическая оценка и калибровка (API 8020) ──────────────
   tsm:
@@ -99,7 +113,7 @@ services:
       - "8020:8020"
     volumes:
       - ./modules/TSM/profiles:/app/profiles         # профили калибровки (persist)
-      - ./models/tsm:/cache/huggingface/hub
+      - ./modules/TSM/models:/cache/huggingface/hub
     # GPU (опц., ускоряет BERTScore): + BERTSCORE_DEVICE=cuda.
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
@@ -123,7 +137,7 @@ services:
     volumes:
       - ./modules/TSM/dashboard:/app/dashboard:ro
       - ./modules/TSM/profiles:/app/profiles
-      - ./models/tsm:/cache/huggingface/hub
+      - ./modules/TSM/models:/cache/huggingface/hub
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     depends_on:
@@ -166,6 +180,6 @@ services:
 networks:
   autorefer-net:
     driver: bridge
-  ollama-network:
-    external: true
-    name: "${OLLAMA_NETWORK:-ollama-network}"
+  # ollama-network:
+  #   external: true
+  #   name: "${OLLAMA_NETWORK:-ollama-network}"

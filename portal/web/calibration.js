@@ -19,11 +19,20 @@ async function init() {
   refreshServices();
   setInterval(refreshServices, 10000);
 
+  $("save-service-encoder").onclick = async () => {
+    $("save-service-encoder").disabled = true;
+    await editCatalog("default_encoder", $("service-encoder").value);
+    $("save-service-encoder").disabled = false;
+  };
   $("encoder-add").onclick = () => editCatalog("add_encoder", $("encoder-name").value.trim());
   $("encoder-remove").onclick = () => editCatalog("remove_encoder", $("encoder-remove-name").value);
   $("update_profile").onchange = async () => {
     const id = $("update_profile").value;
-    if (!id) return;
+    if (!id) {
+      $("encoder").value = $("encoder").dataset.configured || "";
+      $("encoder").dispatchEvent(new Event("change"));
+      return;
+    }
     if ($("update_profile").selectedOptions[0]?.dataset.invalid) {
       $("msg").textContent = "Выберите энкодер и выборку для новой калибровки этого файла.";
       return;
@@ -32,6 +41,7 @@ async function init() {
       const p = await api("/api/profiles/" + encodeURIComponent(id));
       if ($("update_profile").value !== id) return;
       $("encoder").value = p.metric_convention.encoder;
+      $("encoder").dispatchEvent(new Event("change"));
       $("label").value = p.label || id;
       for (const key of ["h_lex", "h_sem", "h_comp", "beta", "alpha"]) $(key).value = p.hyperparams?.[key] ?? "";
       for (const key of ["source", "tag", "bootstrap", "kfold"]) {
@@ -40,7 +50,7 @@ async function init() {
     } catch (e) { $("msg").textContent = e.message; }
   };
   $("run-calibration").addEventListener("click", startCalibration);
-  $("reload-profiles").addEventListener("click", loadProfiles);
+  $("reload-profiles").addEventListener("click", () => loadProfiles());
   await Promise.all([loadCalibrations(), loadProfiles()]);
 }
 
@@ -154,7 +164,7 @@ async function editCatalog(action, value) {
   try {
     await api("/api/profile-settings?" + new URLSearchParams({ action, value }), { method: "POST" });
     $("catalog-msg").textContent = "Настройки сохранены.";
-    await loadProfiles();
+    await loadProfiles(action === "default_encoder");
   } catch (e) { $("catalog-msg").textContent = e.message; }
 }
 
@@ -163,25 +173,41 @@ function deleteProfile(id) {
     editCatalog("delete_profile", id);
 }
 
-async function loadProfiles() {
+async function loadProfiles(resetEncoder = false) {
   const tbody = $("profile-rows");
   try {
     const [profiles, state] = await Promise.all([api("/api/profiles"), api("/api/profile-settings")]);
+    const service = $("service-encoder");
+    service.replaceChildren(new Option("Из окружения · " + state.environment_encoder, ""),
+      ...state.local_encoders.map(name => new Option(name, name)));
+    if (state.default_encoder && !state.local_encoders.includes(state.default_encoder)) {
+      service.add(new Option(state.default_encoder + " · нет локально", state.default_encoder));
+      service.lastElementChild.disabled = true;
+    }
+    service.value = state.default_encoder || "";
+    $("save-service-encoder").disabled = false;
+    const encoder = $("encoder");
+    encoder.dataset.configured = state.configured_encoder;
+    encoder.onchange = () => {
+      $("encoder-warning").textContent = encoderWarning(encoder.value, state.configured_encoder);
+    };
     for (const id of ["encoder", "encoder-remove-name"]) {
-      const previous = $(id).value;
+      const previous = resetEncoder && id === "encoder" && !$("update_profile").value
+        ? "" : $(id).value;
       const options = id === "encoder" ? state.local_encoders : state.encoders;
       $(id).replaceChildren(...options.map(name => el("option", { value: name,
         text: state.local_encoders.includes(name) ? name : name + " · нет локально" })));
       $(id).value = options.includes(previous) ? previous :
         options.includes(state.configured_encoder) ? state.configured_encoder : options[0] || "";
     }
+    encoder.onchange();
     $("encoder-config").textContent = "Энкодер сервиса: " + state.configured_encoder +
       ". " + missingEncoderText(state);
     $("profile-issues").replaceChildren(...Object.entries(state.issues).map(([id, issue]) =>
       el("p", {}, [issue, " ", el("button", { text: "Удалить", onclick: () => deleteProfile(id) })])));
     const selected = $("update_profile").value;
     $("update_profile").replaceChildren(el("option", { value: "", text: "Создать новый" }),
-      ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id })),
+      ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id + " · " + profileEncoderLabel(p) })),
       ...Object.keys(state.issues).map(id => el("option", { value: id, text: id + " · восстановить", "data-invalid": "true" })));
     $("update_profile").value = selected;
 
@@ -195,7 +221,7 @@ async function loadProfiles() {
       return el("tr", { class: "clickable", onclick: () => showProfile(p.profile_id) }, [
         el("td", { text: p.profile_id + (p.is_default ? " (по умолчанию)" : "") }),
         el("td", { text: p.label || "—" }),
-        el("td", { text: p.encoder + (!p.encoder_local ? " · нет локально" : "") + (p.encoder !== state.configured_encoder ? " · отличается от настройки сервиса" : "") }),
+        el("td", { text: profileEncoderLabel(p) + (!p.encoder_local ? " · нет локально" : "") }),
         el("td", { text: p.corpus_size != null ? String(p.corpus_size) : "—" }),
         el("td", { class: "muted", text: created }),
         el("td", { onclick: e => e.stopPropagation() }, [

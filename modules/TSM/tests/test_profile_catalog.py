@@ -58,3 +58,46 @@ def test_catalog_lifecycle(tmp_path, monkeypatch):
     change_catalog(tmp_path, "service", "delete_profile", "custom")
     change_catalog(tmp_path, "service", "add_encoder", "unused")
     assert "unused" not in change_catalog(tmp_path, "service", "remove_encoder", "unused")["encoders"]
+
+
+def test_service_encoder_is_independent_of_profile(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from src.api import app
+    from src import metrics
+    from src.profile import service_encoder
+    from types import SimpleNamespace
+    import numpy as np
+
+    monkeypatch.setattr(settings, "profiles_dir", tmp_path)
+    monkeypatch.setattr(settings, "encoder", "org/service")
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    repo = tmp_path / "models--org--small"
+    (repo / "refs").mkdir(parents=True)
+    (repo / "refs/main").write_text("current")
+    snapshot = repo / "snapshots/current"
+    snapshot.mkdir(parents=True)
+    for name in ("config.json", "tokenizer.json", "model.safetensors"):
+        (snapshot / name).write_text("{}")
+    client = TestClient(app)
+
+    def choose(name):
+        return client.post("/profile-settings", params={"action": "default_encoder", "value": name})
+
+    assert choose("org/missing").status_code == 400
+    assert service_encoder() == "org/service"
+    assert choose("org/small").json()["configured_encoder"] == "org/small"
+    assert client.get("/model-storage").json()["default"] == "org/small"
+    change_catalog(tmp_path, settings.encoder, "add_encoder", "other")
+    assert service_encoder() == "org/small"
+    seen = []
+
+    def scorer(enc, *args):
+        seen.append(enc)
+        return SimpleNamespace(score=lambda *_: (None, None, np.array([0.75])))
+
+    monkeypatch.setattr(metrics, "_get_scorer", scorer)
+    metrics.bertscore_f1("test", "text")
+    metrics.bertscore_f1("test", "text", encoder="org/profile")
+    assert seen == ["org/small", "org/profile"]
+    assert choose("").json()["configured_encoder"] == "org/service"
+    assert service_encoder() == "org/service"

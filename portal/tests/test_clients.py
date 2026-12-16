@@ -174,6 +174,18 @@ def test_tsm_calibrate_passthrough():
     assert _tsm(handler).calibrate(params)["profile_id"] == "p-новый"
 
 
+def test_tsm_default_encoder_and_reset():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/profile-settings"
+        assert request.url.params["action"] == "default_encoder"
+        return httpx.Response(200, json={"default_encoder": request.url.params["value"]})
+
+    client = _tsm(handler)
+    for name in ("org/encoder", ""):
+        assert client.edit_profile_settings("default_encoder", name)["default_encoder"] == name
+
+
 def test_tsm_profiles():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/profiles"

@@ -47,7 +47,7 @@ services:
     volumes:
       # - ./profiles:/app/profiles   # профили сохраняются на хост
       - ./:/app
-      - ../../models/tsm:/cache/huggingface/hub
+      - ./models:/cache/huggingface/hub
     depends_on:
       tsm-db:
         condition: service_healthy
@@ -74,7 +74,7 @@ services:
     volumes:
       # - ./profiles:/app/profiles
       - ./:/app
-      - ../../models/tsm:/cache/huggingface/hub
+      - ./models:/cache/huggingface/hub
     depends_on:
       tsm:
         condition: service_started

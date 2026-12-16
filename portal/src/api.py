@@ -31,6 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from .clients import (UpstreamError, build_kgs_client, build_kwe_client,
                       build_tsm_client)
 from .config import settings
+from . import model_storage
 from .db import PortalDB, run_row_to_info
 from .health import check_services
 from .experiments import (inner_config, resolve_selection,
@@ -241,6 +242,9 @@ app = FastAPI(
     ],
     lifespan=lifespan,
 )
+
+
+app.include_router(model_storage.router)
 
 
 @app.exception_handler(UpstreamError)
@@ -2027,7 +2031,7 @@ def profile_settings():
 
 
 @app.post("/api/profile-settings", tags=["reference"])
-def edit_profile_settings(action: Literal["default", "delete_profile", "add_encoder", "remove_encoder"], value: str):
+def edit_profile_settings(action: Literal["default", "default_encoder", "delete_profile", "add_encoder", "remove_encoder"], value: str):
     return tsm_client.edit_profile_settings(action, value)
 
 
@@ -2072,7 +2076,7 @@ _DEVELOPER_LINKS = (
     ("/", "Новый прогон"), ("/history", "История"), ("/data", "Данные"),
     ("/tools", "Инструменты"), ("/settings", "Настройки"),
 )
-_DEVELOPER_TOOL_ROUTES = {"/isolated", "/experiments", "/studies", "/expert-studies", "/calibration"}
+_DEVELOPER_TOOL_ROUTES = {"/models", "/isolated", "/experiments", "/studies", "/expert-studies", "/calibration"}
 _USER_LINKS = (
     ("/user", "Создать реферат"), ("/user/history", "История"), ("/user/data", "Данные"),
 )
@@ -2154,6 +2158,11 @@ def index() -> HTMLResponse:
 @app.get("/history", include_in_schema=False)
 def history_page() -> HTMLResponse:
     return _developer_page("history.html", "/history")
+
+
+@app.get("/models", include_in_schema=False)
+def models_page() -> HTMLResponse:
+    return _developer_page("models.html", "/models")
 
 
 @app.get("/tools", include_in_schema=False)

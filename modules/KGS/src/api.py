@@ -14,15 +14,15 @@ from __future__ import annotations
 
 from time import perf_counter
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from . import db
 from .config import settings
-from .generator import GenerationError, GeneratorService
+from .generator import DEFAULT_OLLAMA_MODELS, GenerationError, GeneratorService
 from .accounting import BudgetExceeded
 from .isolated import isolated_router
 from .loop import POLICY_VERSION, run_loop
@@ -448,3 +448,32 @@ def iterate(req: IterateRequest) -> IterateResponse:
     path = db.export_trajectory(resp.model_dump(by_alias=True), settings.runs_dir)
     resp.trajectory_file = str(path)
     return resp
+
+
+@app.get("/model-storage", tags=["models"])
+def ollama_storage():
+    if _gen_service.dummy:
+        raise HTTPException(503, "KGS работает в режиме имитации")
+    try:
+        installed = _gen_service.installed_ollama()
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(502, "Не удалось получить список Ollama. Проверьте OLLAMA_URL и сеть KGS.") from exc
+    return {"installed": installed, "suggestions": sorted(set(DEFAULT_OLLAMA_MODELS)
+            | {settings.ollama_model}), "default": settings.ollama_model}
+
+
+@app.post("/model-storage", tags=["models"])
+def change_ollama(action: Literal["download", "delete"] = Body(),
+                  name: str = Body(max_length=200, pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)?(:[a-zA-Z0-9_][a-zA-Z0-9_.-]*)?$")):
+    if _gen_service.dummy:
+        raise HTTPException(503, "KGS работает в режиме имитации")
+    try:
+        if action == "download":
+            _gen_service.load(name, "ollama")
+        else:
+            _gen_service.delete_ollama(name)
+    except KeyError as exc:
+        raise HTTPException(404, "Модель уже отсутствует в Ollama") from exc
+    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+        raise HTTPException(502, f"Ошибка Ollama — {exc}") from exc
+    return {"ok": True}

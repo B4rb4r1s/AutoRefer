@@ -34,6 +34,7 @@ from .profile import (
     NuBounds,
     ProfileMeta,
     catalog_lock,
+    service_encoder,
     profile_path,
     ProfileError,
     load_profile,
@@ -236,7 +237,7 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
             + (f", tag={req.tag!r}" if req.tag else "")
         )
 
-    encoder = (req.encoder or settings.encoder).strip()
+    encoder = (req.encoder or service_encoder()).strip()
     if not encoder:
         raise ValueError("Укажите энкодер BERTScore")
     writer = db.get_writer()

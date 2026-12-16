@@ -680,7 +680,7 @@ class GeneratorService:
     def default_model(self) -> str:
         return self.default_model_for(self.default_backend)
 
-    def _ollama_tags(self) -> List[str]:
+    def _ollama_tags(self, *, strict=False) -> List[str]:
         """Реально скачанные модели ollama (`GET /api/tags`). Best-effort:
         при недоступности сервиса — пустой список (список выше даст статику)."""
         try:
@@ -689,7 +689,21 @@ class GeneratorService:
             resp.raise_for_status()
             return [m["name"] for m in resp.json().get("models", []) if m.get("name")]
         except Exception:  # noqa: BLE001 — сеть/формат: молча откатываемся на статику
+            if strict:
+                raise
             return []
+
+    def installed_ollama(self):
+        return sorted(self._ollama_tags(strict=True))
+
+    def delete_ollama(self, name: str):
+        if name not in self.installed_ollama():
+            raise KeyError(name)
+        httpx.request("DELETE", self.settings.ollama_url.rstrip("/") + "/api/delete",
+                      json={"model": name}, timeout=60).raise_for_status()
+        self._cache.pop(("ollama", name), None)
+        if name.endswith(":latest"):
+            self._cache.pop(("ollama", name[:-7]), None)
 
     def _known_ids(self, backend: str) -> List[str]:
         if backend == "dummy":

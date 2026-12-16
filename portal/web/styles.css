@@ -210,3 +210,8 @@ pre { background: var(--pill-bg); padding: .7rem; border-radius: 6px;
 }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .loading-indicator::before { animation: none; } }
+
+#encoder-warning:not(:empty), #run-encoder-warning:not(:empty) {
+  display: block; margin-top: .35rem; padding-left: .5rem;
+  border-left: 3px solid var(--warn); font-size: .85rem;
+}

@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Path
+from fastapi import Body, FastAPI, HTTPException, Path
 
 from . import calibration, db, service, validation
-from .encoder_cache import STANDARD_ENCODERS, local_encoders
+from .encoder_cache import STANDARD_ENCODERS, local_encoders, download_encoder, hub_dir
 from .config import settings
 from .profile import catalog, change_catalog, profile_revision, CalibrationProfile, ProfileError, list_profiles, load_profile
 from .schemas import (
@@ -146,7 +146,7 @@ def get_profiles() -> list[ProfileSummary]:
     default = state["default_profile"]
     for p in list_profiles(settings.profiles_dir):
         summaries.append(ProfileSummary(
-            profile_id=p.profile_id, is_default=p.profile_id == default, configured_encoder=settings.encoder,
+            profile_id=p.profile_id, is_default=p.profile_id == default, configured_encoder=state["configured_encoder"],
             label=p.label,
             created_at=p.created_at,
             encoder=p.metric_convention.encoder,
@@ -165,7 +165,7 @@ def profile_settings():
 
 
 @app.post("/profile-settings", tags=["profiles"])
-def edit_profile_settings(action: Literal["default", "delete_profile", "add_encoder", "remove_encoder"], value: str):
+def edit_profile_settings(action: Literal["default", "default_encoder", "delete_profile", "add_encoder", "remove_encoder"], value: str):
     try:
         change_catalog(settings.profiles_dir, settings.encoder, action, value)
         return profile_settings()
@@ -415,3 +415,44 @@ def calibrate_endpoint(req: CalibrateRequest) -> CalibrateResponse:
         method=profile.meta.method or "plain",
         normality_p=profile.meta.normality_p,
     )
+
+
+@app.get("/model-storage", tags=["profiles"])
+def encoder_storage():
+    state = profile_settings()
+    return {"installed": state["local_encoders"], "suggestions": state["missing_encoders"],
+            "default": state["configured_encoder"]}
+
+
+@app.post("/model-storage", tags=["profiles"])
+def change_encoder(action: Literal["download", "delete"] = Body(),
+                   name: str = Body(max_length=193, pattern=r"^[\w-][\w.-]*(/[\w-][\w.-]*)?$")):
+    import shutil
+    from . import metrics
+
+    if "--" in name or ".." in name or name.endswith("."):
+        raise HTTPException(422, "Некорректное имя репозитория")
+    repo = hub_dir() / ("models--" + name.replace("/", "--"))
+    if repo.is_symlink():
+        raise HTTPException(409, "Каталог модели является символической ссылкой")
+    if action == "delete":
+        with metrics._SCORER_LOCK:
+            if name not in local_encoders():
+                raise HTTPException(404, "Энкодер отсутствует в кэше")
+            try:
+                shutil.rmtree(repo)
+            except OSError as exc:
+                raise HTTPException(500, "Не удалось удалить каталог энкодера") from exc
+            for key in list(metrics._SCORER_CACHE):
+                if key[0] == name:
+                    del metrics._SCORER_CACHE[key]
+    else:
+        try:
+            download_encoder(name)
+        except ImportError as exc:
+            raise HTTPException(503, "Соберите TSM с поддержкой BERTScore") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(502, "Не удалось скачать энкодер. Проверьте имя, доступ к Hugging Face и место на диске.") from exc
+    return {"ok": True}

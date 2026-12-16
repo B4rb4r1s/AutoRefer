@@ -77,7 +77,8 @@ class DummyTSMClient:
         return dict(self._PROFILE, profile_id=profile_id)
 
     def profile_settings(self) -> dict:
-        return {"configured_encoder": "dummy", "encoders": ["dummy"], "local_encoders": ["dummy"],
+        return {"configured_encoder": "dummy", "environment_encoder": "dummy", "default_encoder": None,
+                "encoders": ["dummy"], "local_encoders": ["dummy"],
                 "missing_encoders": [], "issues": {},
                 "default_profile": "dummy-profile"}
 

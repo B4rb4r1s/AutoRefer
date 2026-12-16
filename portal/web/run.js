@@ -205,13 +205,13 @@ async function loadProfiles() {
     const preferred = d.find(p => p.is_default);
     encoder.replaceChildren(el("option", { value: "", text: "Выберите энкодер" }),
       ...encoders.map(text => el("option", { value: text, text })));
-    encoder.value = preferred?.encoder || "";
+    encoder.value = preferred?.encoder || (encoders.includes(state.configured_encoder) ? state.configured_encoder : "");
     const selectProfiles = () => {
+      $("run-encoder-warning").textContent = encoderWarning(encoder.value, state.configured_encoder);
       const profiles = d.filter(p => p.encoder === encoder.value);
       $("profile_id").replaceChildren(el("option", { value: "", text: "Выберите профиль" }),
         ...profiles.map(p => el("option", { value: p.profile_id, text: p.profile_id +
-          (p.is_default ? " (по умолчанию)" : "") +
-          (p.configured_encoder && p.configured_encoder !== p.encoder ? " · отличается от энкодера сервиса" : "") })));
+          (p.is_default ? " (по умолчанию)" : "") })));
       $("profile_id").value = profiles.find(p => p.is_default)?.profile_id ||
         (profiles.length === 1 ? profiles[0].profile_id : "");
     };

@@ -393,6 +393,14 @@ function trajectoryTable(traj, file, bestIteration) {
 // Скрипты подключены в конце body — DOM уже разобран.
 mountClassLegend();
 
+function encoderWarning(encoder, configured) {
+  return encoder && configured && encoder !== configured ? "отличается от энкодера сервиса" : "";
+}
+
+function profileEncoderLabel(p) {
+  return [p.encoder, encoderWarning(p.encoder, p.configured_encoder)].filter(Boolean).join(" · ");
+}
+
 function missingEncoderText(state) {
   return state.missing_encoders?.length ? "Нет локально: " + state.missing_encoders.join(", ") + "." : "";
 }

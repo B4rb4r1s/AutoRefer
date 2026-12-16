@@ -149,8 +149,8 @@ class CalibrateRequest(BaseModel):
                                        "интервалов; 0 — не считать")
     encoder: Optional[str] = Field(
         default=None,
-        description="Энкодер BERTScore. Пусто — `TSM_ENCODER` "
-                    "(по умолчанию `ai-forever/ruRoberta-large`)")
+        description="Энкодер BERTScore. Без явного выбора сохраняется энкодер "
+                    "обновляемого профиля, для нового используется энкодер сервиса")
     label: Optional[str] = Field(default=None, description="Подпись профиля для списков выбора")
 
 

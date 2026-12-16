@@ -23,6 +23,7 @@ from threading import Lock
 from time import perf_counter
 
 from .config import settings
+from .profile import service_encoder
 from .schemas import RawMetrics
 
 _TOKEN_RE = re.compile(r"[а-яёa-z0-9]+")
@@ -199,7 +200,7 @@ def bertscore_f1(original_text: str, summary_text: str,
     между вызовами; токенизатору ограничивается model_max_length (иначе
     «бесконечный» сентинел ломает усечение в bert_score).
     """
-    enc = (encoder if encoder is not None else settings.encoder or "").strip()
+    enc = (encoder if encoder is not None else service_encoder() or "").strip()
     dev = device if device is not None else settings.bertscore_device
     nl = num_layers if num_layers is not None else settings.bertscore_num_layers
     scorer = _get_scorer(enc, nl, dev)
@@ -222,7 +223,7 @@ def bertscore_f1_batch(original_texts, summary_texts,
     summaries = list(summary_texts)
     if not originals:
         return []
-    enc = (encoder if encoder is not None else settings.encoder or "").strip()
+    enc = (encoder if encoder is not None else service_encoder() or "").strip()
     dev = device if device is not None else settings.bertscore_device
     nl = num_layers if num_layers is not None else settings.bertscore_num_layers
     scorer = _get_scorer(enc, nl, dev)

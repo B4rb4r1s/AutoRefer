@@ -147,7 +147,7 @@ services:
       - "8020:8020"
     volumes:
       - ./modules/TSM/profiles:/app/profiles         # профили калибровки (persist)
-      - ./models/tsm:/cache/huggingface/hub
+      - ./modules/TSM/models:/cache/huggingface/hub
     # GPU (опц., ускоряет BERTScore): + BERTSCORE_DEVICE=cuda.
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
@@ -171,7 +171,7 @@ services:
     volumes:
       - ./modules/TSM/dashboard:/app/dashboard:ro
       - ./modules/TSM/profiles:/app/profiles
-      - ./models/tsm:/cache/huggingface/hub
+      - ./modules/TSM/models:/cache/huggingface/hub
     deploy:
       resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}
     depends_on:

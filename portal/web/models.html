@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoRefer Portal — модели</title>
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/developer-sections.css">
+<style>
+.card { overflow-wrap:anywhere }
+.card h3 { margin:0; color:CanvasText; text-transform:none; font-size:1.1rem }
+.line { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.6rem }
+.line label { flex:1 1 16rem }
+form.line { align-items:flex-end; margin-top:1rem }
+.models { padding:0; margin:.8rem 0 }
+.models li { border-top:1px solid var(--border); padding:.55rem 0 }
+.card small { display:block; margin:.6rem 0 }
+[role=status] { margin-top:.8rem; font-size:.9rem }
+[role=status]:empty { display:none }
+</style>
+</head>
+<body>
+<header><h1>AutoRefer Portal</h1><nav></nav></header>
+<main class="developer-section">
+<a href="/tools">← Инструменты</a>
+<h2>Модели</h2>
+<p>Здесь показаны модели на диске. Скачивание может занять несколько минут. Страницу можно закрыть.</p>
+<template>
+  <section class="card">
+    <div class="line"><h3></h3><button class="refresh">Обновить</button></div>
+    <small class="count">Проверяем хранилище…</small>
+    <ul class="models"></ul>
+    <form class="line">
+      <label><span></span><input type="text" required maxlength="200" spellcheck="false" autocomplete="off"></label>
+      <button class="primary" disabled>Скачать</button>
+    </form>
+    <small class="model-default"></small>
+    <div class="presets"></div>
+    <div role="status"></div>
+  </section>
+</template>
+</main>
+<script src="/static/models.js"></script>
+</body>
+</html>

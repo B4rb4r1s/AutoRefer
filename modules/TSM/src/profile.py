@@ -185,10 +185,23 @@ def profile_revision(profile: CalibrationProfile) -> str:
     return hashlib.sha256(profile.model_dump_json().encode()).hexdigest()
 
 
-def catalog(directory: Path, configured_encoder: str) -> dict:
+def _catalog_data(directory: Path) -> dict:
     path = directory / ".catalog"
-    state = json.loads(path.read_text()) if path.exists() else {}
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def service_encoder() -> str:
+    """Read the shared override on demand, including in the dashboard process."""
+    from .config import settings
+    return _catalog_data(settings.profiles_dir).get("default_encoder") or settings.encoder
+
+
+def catalog(directory: Path, configured_encoder: str) -> dict:
+    state = _catalog_data(directory)
+    selected = state.get("default_encoder")
     encoders = set(state.get("encoders", [])) | {configured_encoder}
+    if selected:
+        encoders.add(selected)
     issues = {}
     for file in directory.glob("*.json"):
         try:
@@ -197,13 +210,19 @@ def catalog(directory: Path, configured_encoder: str) -> dict:
         except ProfileError as exc:
             issues[file.stem] = str(exc)
     return dict(default_profile=state.get("default_profile"), encoders=sorted(encoders),
-                configured_encoder=configured_encoder, issues=issues)
+                configured_encoder=selected or configured_encoder, default_encoder=selected,
+                environment_encoder=configured_encoder, issues=issues)
 
 
 def change_catalog(directory: Path, configured_encoder: str, action: str, value: str) -> dict:
     with catalog_lock(directory):
         state = catalog(directory, configured_encoder)
-        if action == "default":
+        if action == "default_encoder":
+            from .encoder_cache import local_encoders
+            if value and value not in local_encoders():
+                raise ProfileError("Сначала скачайте энкодер на странице «Модели»")
+            state["default_encoder"] = value or None
+        elif action == "default":
             if not value:
                 state["default_profile"] = None
             else:
@@ -223,12 +242,12 @@ def change_catalog(directory: Path, configured_encoder: str, action: str, value:
                 raise ProfileError("Укажите идентификатор модели, например ai-forever/ruRoberta-large")
             state["encoders"] = sorted(set(state["encoders"]) | {value})
         elif action == "remove_encoder":
-            if value == configured_encoder or any(
+            if value in (configured_encoder, state["configured_encoder"]) or any(
                 p.metric_convention.encoder == value for p in list_profiles(directory)
             ):
                 raise ProfileError("Энкодер используется сервисом или профилем")
             state["encoders"] = [enc for enc in state["encoders"] if enc != value]
         else:
             raise ProfileError("Неизвестная операция")
-        _atomic_json(directory / ".catalog", {k: state[k] for k in ("encoders", "default_profile")})
+        _atomic_json(directory / ".catalog", {k: state[k] for k in ("encoders", "default_profile", "default_encoder")})
         return catalog(directory, configured_encoder)

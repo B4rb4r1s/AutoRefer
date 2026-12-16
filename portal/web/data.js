@@ -45,6 +45,14 @@ async function init() {
   $("delete-runs").addEventListener("click", deleteRuns);
   $("reload-pubs").addEventListener("click", loadPublications);
   $("delete-pubs").addEventListener("click", deletePublications);
+  $("load-filters").addEventListener("click", loadPublicationFilters);
+  $("p-sort").addEventListener("change", loadPublications);
+  
+  loadPublicationFilters();
+  $("load-filters").addEventListener("click", loadPublicationFilters);
+  $("p-sort").addEventListener("change", loadPublications);
+  
+  loadPublicationFilters();
   if (toolView === "manage") return loadRuns();
   await Promise.all([loadOverview(), loadRuns()]);
 }
@@ -233,26 +241,89 @@ async function deleteRuns() {
 }
 
 // ── Корпус ────────────────────────────────────────────────────────────
+
+// Загрузить доступные значения source и tag
+async function loadPublicationFilters() {
+  try {
+    const d = await api("/api/data/overview");
+    
+    // Заполнить source
+    const sourceSelect = $("p-source");
+    const currentSource = sourceSelect.value;
+    sourceSelect.replaceChildren(el("option", { value: "", text: "все" }));
+    
+    if (d.publications) {
+      const sources = Object.keys(d.publications).sort();
+      sources.forEach(src => {
+        sourceSelect.append(el("option", { value: src, text: src }));
+      });
+      if (currentSource) sourceSelect.value = currentSource;
+    }
+    
+    // Получить уникальные теги
+    const tagsResp = await api("/api/publications?limit=1000");
+    const tags = new Set();
+    tagsResp.items.forEach(p => { if (p.tag) tags.add(p.tag); });
+    
+    const tagSelect = $("p-tag");
+    const currentTag = tagSelect.value;
+    tagSelect.replaceChildren(el("option", { value: "", text: "все" }));
+    
+    Array.from(tags).sort().forEach(tag => {
+      tagSelect.append(el("option", { value: tag, text: tag }));
+    });
+    if (currentTag) tagSelect.value = currentTag;
+    
+  } catch (e) {
+    console.error("Failed to load filters:", e);
+  }
+}
+
 async function loadPublications() {
   const params = new URLSearchParams({ limit: $("p-limit").value || "50" });
   // Пустой source → без фильтра (в API "" означает «все источники»).
   params.set("source", $("p-source").value || "");
   if ($("p-tag").value) params.set("tag", $("p-tag").value);
+  
   const tbody = $("pub-rows");
   try {
     const d = await api("/api/publications?" + params);
     $("pubs-msg").textContent = `всего под фильтром: ${d.total}`;
     selectedPubs.clear();
     updatePubSelection();
-    if (!d.items.length) {
-      tbody.replaceChildren(el("tr", {}, el("td", { colspan: "7", class: "muted",
-        text: "публикаций нет" })));
+    
+    // Клиентская фильтрация по поиску
+    let items = d.items;
+    const searchTerm = ($("p-search").value || "").toLowerCase().trim();
+    if (searchTerm) {
+      items = items.filter(p => (p.title || "").toLowerCase().includes(searchTerm));
+    }
+    
+    // Клиентская сортировка
+    const sortBy = $("p-sort").value;
+    if (sortBy === "title_asc") {
+      items.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+    } else if (sortBy === "title_desc") {
+      items.sort((a, b) => (b.title || "").localeCompare(a.title || ""));
+    } else if (sortBy === "chars_asc") {
+      items.sort((a, b) => (a.chars || 0) - (b.chars || 0));
+    } else if (sortBy === "chars_desc") {
+      items.sort((a, b) => (b.chars || 0) - (a.chars || 0));
+    } else if (sortBy === "id_asc") {
+      items.sort((a, b) => a.id - b.id);
+    } else {  // id_desc по умолчанию
+      items.sort((a, b) => b.id - a.id);
+    }
+    
+    if (!items.length) {
+      tbody.replaceChildren(el("tr", {}, el("td", { colspan: "8", class: "muted",
+        text: searchTerm ? "ничего не найдено" : "публикаций нет" })));
       return;
     }
-    tbody.replaceChildren(...d.items.map(pubRow));
+    tbody.replaceChildren(...items.map(pubRow));
   } catch (e) {
     $("pubs-msg").textContent = e.message;
-    tbody.replaceChildren(el("tr", {}, el("td", { colspan: "7", class: "notice",
+    tbody.replaceChildren(el("tr", {}, el("td", { colspan: "8", class: "notice",
       text: e.message })));
   }
 }
@@ -277,6 +348,7 @@ function pubRow(p) {
     el("td", { text: p.tag || "—" }),
     el("td", { text: p.chars != null ? String(p.chars) : "—" }),
     el("td", { text: p.has_author_abstract ? "да" : "—" }),
+    el("td", { text: p.machine_abstracts_count || "—", class: "muted" }),
   ]);
 }
 
