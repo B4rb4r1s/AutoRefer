@@ -82,3 +82,29 @@ def test_revision_for_series(monkeypatch):
     assert api._series_revisions(grid, [1]) == {"p": "v1", "q": "v2"}
     with pytest.raises(api.HTTPException):
         api._series_revisions(grid, [3])
+
+
+def test_study_conditions_and_repeats(monkeypatch):
+    from itertools import product
+    from unittest.mock import Mock
+    from src import study, results
+    items = []
+    for i, (t, p, repeat) in enumerate(product([3, 5], ["p1", "p2"], [0, 1])):
+        cfg = dict(profile_id=p, model="m", t_max=t, use_feedback=True, use_keywords=True,
+                   repeat=repeat, terms=dict(method="dep_tree" if p == "p1" else "tfidf", top_k=15))
+        result = dict(q=.9 if p == "p1" else .3, profile_revision=p+"rev", **{"class": "c1"})
+        items.append(dict(id=i, parent_id=i, publication_id=1, config=cfg, status="done", result=result))
+    items.append(dict(items[0], id=8))
+    items.append(dict(items[0], id=9, publication_id=2, status="error", result=None))
+    monkeypatch.setattr(study, "iter_study_items", lambda *_: iter(items))
+    db = Mock()
+    db.list_runs.return_value = (0, [])
+    summary = study.study_summary(db, 1)
+    rows = summary["rows"]
+    assert summary["superseded"] == 1 and len(rows) == 4
+    assert {r["mean_q"] for r in rows} == {.9, .3}
+    assert all(r["repeat_indices"] == "0,1" and r["diagnosed"] == 2 for r in rows)
+    assert sum(r["errors"] for r in rows) == 1 and sum(r["assigned"] for r in rows) == 9
+    for render in (results.study_rows_to_csv, results.study_rows_to_latex, results.study_rows_to_markdown):
+        assert all(r["condition_id"] in render(rows) for r in rows)
+    assert {r["condition_id"] for r in results.study_item_rows(db, 1)} == {r["condition_id"] for r in rows}

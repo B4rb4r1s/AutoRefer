@@ -4,6 +4,10 @@
 const $ = (id) => document.getElementById(id);
 const RUNNING = new Set(["pending", "running"]);
 const SUMMARY_COLS = [
+  ["condition_id", "ID условий"], ["profile_id", "Профиль"], ["profile_revision", "Ревизия"],
+  ["terms_method", "KWE"], ["top_k", "top k"], ["t_max", "T max"], ["max_generation_requests", "Лимит"],
+  ["assigned", "Назначено"], ["completed", "Завершено"], ["diagnosed", "С диагнозом"],
+  ["errors", "Ошибки"], ["documents", "Документы"], ["repeat_indices", "Повторы"],
   ["backend", "Бэкенд"],
   ["model", "Модель"], ["think", "Размышл."], ["num_ctx", "Окно"], ["mode", "Режим"], ["n", "N"], ["mean_q", "Q̄"],
   ["share_c1", "доля c1"], ["mean_z_lex", "z̄ lex"], ["mean_z_sem", "z̄ sem"],
@@ -349,6 +353,9 @@ function renderSummaryTable(rows) {
   const body = rows.length
     ? rows.map((row) => el("tr", {}, SUMMARY_COLS.map(([key]) => {
         const v = row[key];
+        if (key === "condition_id" && row.condition_json)
+          return el("td", {}, el("details", {}, [el("summary", {text: v}),
+            el("pre", {text: JSON.stringify(JSON.parse(row.condition_json), null, 2)})]));
         return el("td", { text: v == null ? "—" : String(v) });
       })))
     : [el("tr", {}, el("td", { colspan: String(SUMMARY_COLS.length), class: "muted",

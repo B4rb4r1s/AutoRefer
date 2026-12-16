@@ -308,24 +308,49 @@ DEDUP_KEYS = ["model", "mode", "terms_key", "profile_id", "publication_id"]
 ARM_KEYS = ["model", "mode", "terms_key"]
 
 
+def _condition_keys(df):
+    if "condition_id" in df:
+        if df["condition_id"].isna().any():
+            raise ValueError("Missing condition_id")
+        return ["condition_id"]
+    # Older snapshots lack the full configuration. Preserve every available axis.
+    return [k for k in ("backend", "model", "mode", "terms_key", "terms_top_k",
+                         "profile_id", "profile_revision", "encoder", "policy_version",
+                         "selection_strategy", "think", "num_ctx", "t_max", "max_generation_requests",
+                         "seed_base", "theta0_json", "prompts_json", "aspect", "lang")
+            if k in df]
+
+
+def cell_keys(df):
+    return _condition_keys(df) + ["publication_id"] + (["repeat_index"] if "repeat_index" in df else [])
+
+
 def dedup_latest(df: pd.DataFrame,
                  keys: list[str] | None = None) -> tuple[pd.DataFrame, int]:
-    """Один прогон на (модель, режим, метод, профиль, документ): последний.
-
-    Возвращает (дедуплицированный df, сколько строк отброшено).
-    """
-    before = len(df)
+    """Highest run_id in each condition × publication × repeat, before filtering errors."""
     if keys is None:
-        keys = DEDUP_KEYS + [k for k in ("policy_version", "selection_strategy",
-                                         "profile_revision", "repeat_index", "seed_base") if k in df]
-    out = (df.sort_values("run_id")
-             .groupby(keys, dropna=False, sort=False)
-             .tail(1))
-    return out, before - len(out)
+        keys = cell_keys(df)
+    out = df.sort_values("run_id").drop_duplicates(keys, keep="last")
+    return out, len(df) - len(out)
+
+
+def require_single_condition(df):
+    """Stop the single-series notebook instead of pooling multiple designs."""
+    keys = [*ARM_KEYS, "profile_id"]
+    cols = list(dict.fromkeys(keys + _condition_keys(df)))
+    if "repeat_index" in df:
+        cols.append("repeat_index")
+    designs = df[cols].drop_duplicates()
+    if designs.duplicated(keys).any():
+        raise ValueError("Multiple conditions or repeats per arm. Filter condition_id and repeat_index first.")
 
 
 def _arm(df: pd.DataFrame) -> pd.Series:
-    return pd.Series(list(zip(*(df[k] for k in ARM_KEYS))), index=df.index)
+    keys = _condition_keys(df)
+    if "repeat_index" in df:
+        keys.append("repeat_index")
+    # Include missing levels in an explicit group, rather than losing all NULL backends.
+    return df.groupby(keys, dropna=False, sort=False).ngroup()
 
 
 def apply_era_policy(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
@@ -355,10 +380,8 @@ def slice_canonical(items: pd.DataFrame,
         m &= items["profile_id"] == profile
     else:
         m &= items["profile_id"].isin(PROFILE_ALPHA)
-    if status is not None:
-        m &= items["status"] == status
     df = items.loc[m].copy()
     if era_policy:
         df, _ = apply_era_policy(df)
     df, _ = dedup_latest(df)
-    return df
+    return df if status is None else df[df["status"] == status].copy()

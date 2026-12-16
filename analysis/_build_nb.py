@@ -164,11 +164,15 @@ ST.show(era_tab, index=True)
 ST.save_table(era_tab.reset_index(), "anomalies_era_coverage")
 
 # Политика эпох + дедупликация
-base_all = items[items["is_canon_model"] & (items["status"] == "done") &
+# Explicit full factorial runs, excluding pilot studies and unrecorded defaults.
+SERIES = [4925, 20163, 26226]
+base_all = items[items.study_id.isin(SERIES) & items["is_canon_model"] &
                  items["profile_id"].isin(D.PROFILE_ALPHA)].copy()
 after_era, era_stats = D.apply_era_policy(base_all)
 print(f"\\nПолитика эпох: {era_stats}")
-canon_all, n_dropped = D.dedup_latest(after_era)
+assigned, n_dropped = D.dedup_latest(after_era)
+D.require_single_condition(assigned)
+canon_all = assigned[assigned.status == "done"].copy()
 keynums["dedup_dropped"] = int(n_dropped)
 keynums["era_stats"] = era_stats
 print(f"Дедупликация повторных прогонов: отброшено {n_dropped} строк "
@@ -1449,13 +1453,15 @@ md("""
 
 code("""
 # A/B по эпохам: старое vs новое, канонический профиль
-ab_src = items[items["is_canon_model"] & (items["status"] == "done")
+ab_src = items[items.study_id.isin([14102, 26226]) & items["is_canon_model"]
                & (items["profile_id"] == D.CANONICAL_PROFILE)].copy()
 ab_src = ab_src[(ab_src["mode"].isin(["E1", "E3"])) |
                 (ab_src["mode"].isin(["E2", "E4"]) &
                  (ab_src["terms_method"] == "dep_tree"))]
 # один прогон на (арм, документ, эпоха)
-ab_src, _ = D.dedup_latest(ab_src, keys=D.DEDUP_KEYS + ["era"])
+ab_src, _ = D.dedup_latest(ab_src, keys=D.cell_keys(ab_src) + ["era"])
+D.require_single_condition(ab_src)
+ab_src = ab_src[ab_src.status == "done"]
 
 ab_rows = []
 for mode in D.MODE_ORDER:

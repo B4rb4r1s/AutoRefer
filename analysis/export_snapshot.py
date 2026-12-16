@@ -8,7 +8,7 @@ PostgreSQL в файлы (parquet/CSV) в ``results/snapshot/``; весь дал
 Строго локальный DSN (без remote-first из data/db.py — см. ловушку там),
 только SELECT. Запуск из корня репозитория:
 
-    .auref/bin/python analysis/export_snapshot.py [--dsn DSN]
+    .auref/bin/python analysis/export_snapshot.py --output /tmp/new-snapshot [--dsn DSN]
 
 Артефакты (results/snapshot/):
     items.parquet         — элементы экспериментов (все статусы) с полями
@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import json
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -64,6 +65,18 @@ SELECT
     i.status,
     i.error,
     i.created_at, i.started_at, i.finished_at,
+    i.config::text AS config_json,
+    jsonb_build_object('resolved', i.result->'resolved', 'model', i.result->'model',
+       'encoder', i.result->'encoder', 'profile_id', i.result->'profile_id',
+       'profile_revision', i.result->'profile_revision', 'policy_version', i.result->'policy_version',
+       'selection_strategy', i.result->'selection_strategy',
+       'accounting', jsonb_build_object('seed_base', i.result#>'{accounting,seed_base}',
+                                        'request_limit', i.result#>'{accounting,request_limit}'))::text AS context_json,
+    (i.config->>'think')::boolean AS think,
+    (i.config->>'num_ctx')::int AS num_ctx,
+    (i.config->>'max_generation_requests')::int AS max_generation_requests,
+    (i.config->'theta0')::text AS theta0_json,
+    (i.config->'prompts')::text AS prompts_json,
     -- config →
     i.config->>'model'                      AS model,
     i.config->>'backend'                    AS backend,
@@ -214,26 +227,40 @@ def profile_hashes() -> dict[str, str]:
     return out
 
 
+def attach_conditions(items):
+    # Same pure canonicalizer as the portal. Do not copy summaries into the grouping key.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from portal.src.conditions import describe
+    source = (dict(parent_id=r.exp_id, status=r.status, config=json.loads(r.config_json),
+                   result=json.loads(r.context_json)) for r in items.itertuples())
+    meta = [m for _, _, m in describe(source)]
+    for key in ("condition_id", "condition_json", "repeat_index"):
+        items[key] = [row[key] for row in meta]
+    return items
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dsn", default=DEFAULT_DSN,
                     help="строка подключения (строго; по умолчанию localhost)")
+    ap.add_argument("--output", type=Path, required=True, help="Новый каталог для снимка")
     args = ap.parse_args()
 
-    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    args.output.mkdir(parents=True, exist_ok=False)
     conn = psycopg.connect(args.dsn)
     try:
         print(f"Подключено: {args.dsn.split('@')[-1]}")
 
-        items = fetch_df(conn, ITEMS_SQL)
+        items = attach_conditions(fetch_df(conn, ITEMS_SQL))
         items["mode"] = [
             mode_label(kw, fb, rv) for kw, fb, rv in
             zip(items["use_keywords"], items["use_feedback"], items["revise"])]
-        items.to_parquet(SNAPSHOT_DIR / "items.parquet", index=False)
+        items.to_parquet(args.output / "items.parquet", index=False)
         print(f"items.parquet: {len(items)} строк")
 
         traj = fetch_df(conn, TRAJ_SQL)
-        traj.to_parquet(SNAPSHOT_DIR / "trajectories.parquet", index=False)
+        traj.to_parquet(args.output / "trajectories.parquet", index=False)
         print(f"trajectories.parquet: {len(traj)} строк "
               f"({traj['run_id'].nunique()} прогонов)")
 
@@ -243,15 +270,15 @@ def main() -> None:
                .rename(columns={"BERTScore-F1": "s_sem", "ROUGE-L-P": "s_lex",
                                 "compression_ratio_chars": "s_comp", "compression_ratio_words": "s_comp_words"})
                .reset_index())
-        raw.to_parquet(SNAPSHOT_DIR / "raw_metrics.parquet", index=False)
+        raw.to_parquet(args.output / "raw_metrics.parquet", index=False)
         print(f"raw_metrics.parquet: {len(raw)} рефератов")
 
         experiments = fetch_df(conn, EXPERIMENTS_SQL)
-        experiments.to_csv(SNAPSHOT_DIR / "experiments.csv", index=False)
+        experiments.to_csv(args.output / "experiments.csv", index=False)
         studies = fetch_df(conn, STUDIES_SQL)
-        studies.to_csv(SNAPSHOT_DIR / "studies.csv", index=False)
+        studies.to_csv(args.output / "studies.csv", index=False)
         pubs = fetch_df(conn, PUBLICATIONS_SQL)
-        pubs.to_csv(SNAPSHOT_DIR / "publications.csv", index=False)
+        pubs.to_csv(args.output / "publications.csv", index=False)
         print(f"experiments: {len(experiments)}, studies: {len(studies)}, "
               f"publications(480): {len(pubs)}")
 
@@ -285,9 +312,9 @@ def main() -> None:
                 "(done/error/interrupted) — фильтрация в анализе.",
             ],
         }
-        (SNAPSHOT_DIR / "manifest.json").write_text(
+        (args.output / "manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"manifest.json записан → {SNAPSHOT_DIR}")
+        print(f"manifest.json записан → {args.output}")
     finally:
         conn.close()
 

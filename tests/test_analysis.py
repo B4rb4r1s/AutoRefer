@@ -59,3 +59,21 @@ def test_holdout():
     assert [sum(d[k].values()) for k in ("source", "retained", "train", "kept")] == [479, 412, 379, 325]
     assert d["issued"] == dict(E1=[488, 235, 182], E2=[478, 198, 157],
                                E3=[478, 389, 303], E4=[454, 348, 262])
+
+
+def test_conditions_and_repeat_cells():
+    import json
+    from itertools import product
+    from analysis.ch4lib.data import dedup_latest, require_single_condition
+    from analysis.export_snapshot import attach_conditions
+    configs = [dict(model="m", profile_id=p, t_max=t, repeat=i, use_feedback=True)
+               for t, p, i in product([3, 5], ["a", "b"], [0, 1])]
+    rows = pd.DataFrame([dict(exp_id=i, run_id=i, status="done", publication_id=1,
+                              config_json=json.dumps(cfg), context_json="{}", model="m",
+                              mode="E3", terms_key="—", profile_id=cfg["profile_id"])
+                         for i, cfg in enumerate(configs + configs[:1])])
+    cells, dropped = dedup_latest(attach_conditions(rows))
+    assert dropped == 1 and set(cells.run_id) == set(range(1, 9))
+    assert cells.condition_id.nunique() == 4 and len(cells) == 8
+    with pytest.raises(ValueError):
+        require_single_condition(cells)

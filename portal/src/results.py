@@ -157,6 +157,15 @@ _STUDY_HEADERS = {
     "share_early_stop": "c1 на последнем шаге",
     "policy_version": "Политика", "selection_strategy": "Отбор",
 }
+_CONDITION_HEADERS = {
+    "condition_id": "ID условий", "profile_id": "Профиль", "profile_revision": "Ревизия",
+    "terms_method": "KWE", "top_k": "top k", "t_max": "T max",
+    "max_generation_requests": "Лимит запросов", "repeat_indices": "Повторы",
+    "assigned": "Назначено", "completed": "Завершено", "diagnosed": "С диагнозом",
+    "errors": "Ошибки", "documents": "Документы", "condition_json": "Условия генерации",
+}
+STUDY_COLUMNS.extend(_CONDITION_HEADERS)
+_STUDY_HEADERS.update(_CONDITION_HEADERS)
 _STUDY_TEXT_COLS = 5   # backend·model·think·num_ctx·mode — влево; остальное вправо
 
 
@@ -176,7 +185,7 @@ def study_rows_to_csv(rows: list[dict]) -> str:
 def study_rows_to_markdown(rows: list[dict]) -> str:
     head = "| " + " | ".join(_STUDY_HEADERS[c] for c in STUDY_COLUMNS) + " |"
     sep = "| " + " | ".join("---" for _ in STUDY_COLUMNS) + " |"
-    body = ["| " + " | ".join(_cell(r.get(c)) for c in STUDY_COLUMNS) + " |"
+    body = ["| " + " | ".join(_markdown_escape(r.get(c)) for c in STUDY_COLUMNS) + " |"
             for r in rows]
     return "\n".join([head, sep, *body]) + "\n"
 
@@ -222,6 +231,7 @@ CONFIG_COLUMNS = [
     "backend", "model", "think", "num_ctx", "mode", "use_keywords",
     "use_feedback", "revise", "t_max", "profile_id", "terms_method", "top_k",
     "instruction", "fmt", "k", "temperature", "target_words",
+    "repeat_index", "expected_revision", "max_generation_requests", "seed", "config_json",
 ]
 
 
@@ -230,8 +240,12 @@ def config_columns(cfg: dict) -> dict:
     from .study import mode_label
 
     theta = cfg.get("theta0") or {}
-    terms = cfg.get("terms") or {}
+    terms = (cfg.get("terms") or {}) if cfg.get("use_keywords") else {}
     return {
+        "config_json": json.dumps(cfg, sort_keys=True, ensure_ascii=False),
+        "repeat_index": cfg.get("repeat", 0), "seed": cfg.get("seed"),
+        "expected_revision": cfg.get("expected_revision"),
+        "max_generation_requests": cfg.get("max_generation_requests"),
         "backend": cfg.get("backend"),
         "model": cfg.get("model"),
         "think": cfg.get("think"),
@@ -254,7 +268,7 @@ def config_columns(cfg: dict) -> dict:
 
 ITEM_COLUMNS = (
     ["study_id", "experiment_id", "config_sig"] + CONFIG_COLUMNS +
-    ["run_id", "publication_id", "status", "class", "q",
+    ["condition_id", "condition_json", "run_id", "publication_id", "status", "class", "q",
      "z_lex", "z_sem", "z_comp", "iterations", "stop_reason", *RESULT_FIELDS, *COST_FIELDS,
      "abstract_id", "n_keywords", "extract_s", "generate_s", "total_s", "error"]
 )
@@ -269,7 +283,8 @@ def study_item_rows(db, study_id: int) -> list[dict]:
     from .study import config_signature, iter_study_items
 
     rows = []
-    for item in iter_study_items(db, study_id):
+    from .conditions import describe
+    for item, _, meta in describe(iter_study_items(db, study_id)):
         cfg = item.get("config") or {}
         r = item.get("result") or {}
         z = r.get("z") or {}
@@ -278,7 +293,7 @@ def study_item_rows(db, study_id: int) -> list[dict]:
             "study_id": study_id,
             "experiment_id": item["parent_id"],
             "config_sig": config_signature(cfg),
-            **config_columns(cfg),
+            **config_columns(cfg), **meta,
             "run_id": item["id"],
             "publication_id": item["publication_id"],
             "status": item["status"],

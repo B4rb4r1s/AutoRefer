@@ -291,34 +291,27 @@ def iter_study_items(db, study_id: int):
 
 
 def study_summary(db, study_id: int) -> dict:
-    """Сводка исследования: агрегаты по группам бэкенд × модель × режим (§9).
+    """Each assigned cell contributes once. Keep the highest item id on resume."""
+    from .conditions import latest
 
-    Бэкенд входит в ключ группы намеренно: одна и та же модель, поданная
-    локально (ollama/transformers) и через облако (openrouter), — РАЗНЫЕ
-    технологии с разными числами Q; без бэкенда в ключе их строки слились бы
-    и сравнение локального с облачным стало бы ложным.
-    """
-    groups: dict[tuple, dict] = {}
+    groups = {}
     items_total = items_done = 0
-
-    for item in iter_study_items(db, study_id):
+    items = list(iter_study_items(db, study_id))
+    for item, cfg, meta in latest(items):
         items_total += 1
+        cid = meta["condition_id"]
+        g = groups.setdefault(cid, {
+            "condition": cfg, "json": meta["condition_json"], "docs": set(), "repeats": set(),
+            "errors": 0, "assigned": 0, "q": [], "iters": [], "early": [], "n": 0,
+            "classes": {}, "z": {"lex": [], "sem": [], "comp": []}})
+        g["assigned"] += 1
+        g["docs"].add(item["publication_id"])
+        g["repeats"].add(meta["repeat_index"])
         if item["status"] != "done":
+            g["errors"] += int(item["status"] == "error")
             continue
         items_done += 1
-        cfg = item.get("config") or {}
         r = item.get("result") or {}
-        model = cfg.get("model") or r.get("model") or "—"
-        backend = cfg.get("backend") or r.get("backend") or "—"
-        # think/num_ctx входят в ключ намеренно: цель осей — сравнить reasoning
-        # вкл/выкл и размеры контекстного окна по их влиянию на Q.
-        think = _think_label(cfg.get("think"))
-        ctx = _ctx_label(cfg.get("num_ctx"))
-        key = (backend, model, think, ctx, mode_label(cfg),
-               r.get("policy_version") or "legacy", r.get("selection_strategy") or "R0")
-        g = groups.setdefault(key, {
-            "q": [], "iters": [], "early": [], "n": 0,
-            "classes": {}, "z": {"lex": [], "sem": [], "comp": []}})
         g["n"] += 1
         if r.get("q") is not None:
             g["q"].append(r["q"])
@@ -335,14 +328,25 @@ def study_summary(db, study_id: int) -> dict:
                 g["z"][axis].append(z[axis])
 
     rows = []
-    for (backend, model, think, ctx, mode, version, strategy), g in sorted(groups.items()):
+    for cid, g in sorted(groups.items()):
+        cfg = g["condition"]
+        terms = cfg.get("terms") or {}
         n = g["n"]
         diagnosed = sum(g["classes"].values())
         rows.append({
-            "backend": backend, "model": model, "think": think, "num_ctx": ctx,
-            "mode": mode, "n": n, "policy_version": version, "selection_strategy": strategy,
+            "backend": cfg.get("backend") or "—", "model": cfg.get("model") or "—",
+            "think": _think_label(cfg.get("think")), "num_ctx": _ctx_label(cfg.get("num_ctx")),
+            "mode": mode_label(cfg), "n": n, "policy_version": cfg["policy_version"],
+            "selection_strategy": cfg["selection_strategy"], "condition_id": cid,
+            "condition_json": g["json"], "profile_id": cfg.get("profile_id"),
+            "profile_revision": cfg["profile_revision"], "terms_method": terms.get("method"),
+            "top_k": terms.get("top_k"), "t_max": cfg.get("t_max"),
+            "max_generation_requests": cfg.get("max_generation_requests"),
+            "assigned": g["assigned"], "completed": n, "diagnosed": diagnosed,
+            "errors": g["errors"], "documents": len(g["docs"]),
+            "repeat_indices": ",".join(map(str, sorted(g["repeats"]))),
             "mean_q": _mean(g["q"]),
-            "share_c1": round(g["classes"].get("c1", 0) / diagnosed, 4) if diagnosed else None,
+            "share_c1": g["classes"].get("c1", 0) / diagnosed if diagnosed else None,
             "mean_z_lex": _mean(g["z"]["lex"]),
             "mean_z_sem": _mean(g["z"]["sem"]),
             "mean_z_comp": _mean(g["z"]["comp"]),
@@ -353,7 +357,7 @@ def study_summary(db, study_id: int) -> dict:
     _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
     return {
         "configs": len(exps),
-        "items_total": items_total,
+        "items_total": items_total, "superseded": len(items) - items_total,
         "items_done": items_done,
         "rows": rows,
     }
@@ -372,4 +376,4 @@ def _ctx_label(value) -> str:
 
 
 def _mean(xs) -> float | None:
-    return round(sum(xs) / len(xs), 4) if xs else None
+    return sum(xs) / len(xs) if xs else None
