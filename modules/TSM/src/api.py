@@ -408,7 +408,11 @@ def calibrate_endpoint(req: CalibrateRequest) -> CalibrateResponse:
         profile = calibration.calibrate(req)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from hashlib import sha256
+    from .profile import profile_path
     return CalibrateResponse(
+        split=profile.meta.parameters.get("split"),
+        profile_sha256=sha256(profile_path(settings.profiles_dir, profile.profile_id).read_bytes()).hexdigest(),
         profile_id=profile.profile_id,
         corpus_size=profile.meta.corpus_size or 0,
         outliers_removed=int(profile.meta.outliers.get("count", 0)),

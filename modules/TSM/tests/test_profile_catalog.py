@@ -101,3 +101,37 @@ def test_service_encoder_is_independent_of_profile(tmp_path, monkeypatch):
     assert seen == ["org/small", "org/profile"]
     assert choose("").json()["configured_encoder"] == "org/service"
     assert service_encoder() == "org/service"
+
+
+def test_freeze_before_scoring_and_no_writes(tmp_path, monkeypatch):
+    import json
+    from hashlib import sha256
+    from src.holdout import split
+    monkeypatch.setattr(settings, "profiles_dir", tmp_path)
+    monkeypatch.setattr(settings, "db_dsn", "test")
+    rows = [dict(publication_id=i, abstract_id=i, tag="a_1" if i <= 6 else "b",
+                 original_text="слово " * i, summary_text="тест") for i in range(1, 13)]
+    rows.append(dict(rows[0], publication_id=13, original_text=" СЛОВО  "))
+    monkeypatch.setattr(calibration.db, "read_calibration_pairs", lambda *args: rows[::-1])
+    monkeypatch.setattr(calibration.db, "get_writer", lambda: pytest.fail("archive write"))
+
+    def encode(originals, summaries, **kwargs):
+        assert len(list((tmp_path / "splits").glob("*.json"))) == 1
+        assert originals == [row["original_text"] for row in rows[2:-1]]
+        return [.4 + i/100 for i in range(len(originals))]
+
+    monkeypatch.setattr(calibration, "bertscore_f1_batch", encode)
+    monkeypatch.setattr(calibration, "calibration_layers", lambda _: 2)
+    monkeypatch.setattr(calibration, "rouge_l_precision", lambda text, *args: 1 / len(text))
+    profile = calibration.calibrate(CalibrateRequest(label="separate", test_ids=[1, 2], encoder="model"))
+    plan = profile.meta.parameters["split"]
+    assert plan["excluded_duplicates"] == [13] and not plan["overlap_train"] and not plan["overlap_kept"]
+    saved = json.loads(next((tmp_path / "splits").glob("*.result.json")).read_text())
+    assert saved["profile_sha256"] == sha256((tmp_path / "separate.json").read_bytes()).hexdigest()
+    a, b = [split(x, test_size=4, seed=7)[1] for x in (rows, rows[::-1])]
+    assert a == b and a["test_topics"] == {"a": 2, "b": 2}
+    for invalid in ([1, 1], [1, 13], [14], []):
+        with pytest.raises(ValueError):
+            split(rows, test_ids=invalid)
+    with pytest.raises(ValueError):
+        calibration.calibrate(CalibrateRequest(update_profile="separate"))

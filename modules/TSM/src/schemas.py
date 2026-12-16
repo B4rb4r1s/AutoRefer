@@ -123,6 +123,10 @@ class CalibrateRequest(BaseModel):
     опциональный `tag`. k-fold и бутстрэп — опциональны: `kfold` < 2 → обычные
     mean/std; `bootstrap` == 0 → без доверительных интервалов.
     """
+    test_ids: list[int] | None = Field(default=None, min_length=1)
+    test_size: int | None = Field(default=None, ge=1)
+    split_seed: int = Field(default=0, ge=0)
+    fold_seed: int = Field(default=0, ge=0)
     update_profile: Optional[str] = None
     source: str = Field(default="480",
                         description="Набор публикаций (`publications.source`) с "
@@ -156,6 +160,8 @@ class CalibrateRequest(BaseModel):
 
 class CalibrateResponse(BaseModel):
     """Итог калибровки: созданный профиль и характеристики выборки."""
+    split: dict | None = None
+    profile_sha256: str | None = None
     profile_id: str = Field(description="Идентификатор созданного профиля")
     corpus_size: int = Field(description="Число пар «оригинал — авторский реферат» в выборке")
     outliers_removed: int = Field(description="Сколько пар отсеяно как выбросы (3σ)")

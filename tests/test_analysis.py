@@ -48,3 +48,14 @@ def test_epoch_and_dedup():
         assert fetch_result_keywords(cur, legacy).run_id.tolist() == [42]
         sql, params = cur.execute.call_args.args
         assert "exp.parent_id = 26226" in sql and params[-1] is legacy
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "calibration_pairs.parquet").exists(), reason="local snapshot unavailable")
+def test_holdout():
+    from analysis.holdout import sensitivity
+    d = sensitivity()
+    assert d["test"] == {"chem": 60, "ecnm": 40}
+    assert [d["overlap"], d["overlap_kept"]] == [100, 76]
+    assert [sum(d[k].values()) for k in ("source", "retained", "train", "kept")] == [479, 412, 379, 325]
+    assert d["issued"] == dict(E1=[488, 235, 182], E2=[478, 198, 157],
+                               E3=[478, 389, 303], E4=[454, 348, 262])

@@ -41,6 +41,20 @@
       <label><span>kfold</span><input type="number" id="kfold" step="1" placeholder="5"></label>
       <label><span>bootstrap</span><input type="number" id="bootstrap" step="1" placeholder="0"></label>
     </div>
+    <fieldset>
+      <legend>Проверочная выборка для нового профиля</legend>
+      <div class="grid">
+        <label><span>Способ разделения</span><select id="split-mode">
+          <option value="ids">Фиксированные ID</option>
+          <option value="strata">Пропорционально тематикам</option>
+          <option value="legacy">Весь корпус без разделения</option>
+        </select></label>
+        <label id="test-ids-label"><span>ID через запятую</span><input type="text" id="test-ids"></label>
+        <label id="test-size-label" hidden><span>Размер теста</span><input type="number" id="test-size" min="1" value="100"></label>
+        <label><span>Seed разбиения</span><input type="number" id="split-seed" min="0" value="0"></label>
+      </div>
+      <p>Проверочные документы и дубли их текстов исключаются до расчёта метрик и фильтрации 3σ. Новый профиль сохранит список ID.</p>
+    </fieldset>
     <p class="muted">Пустые поля — значения по умолчанию TSM (контракт
     <code>/calibrate</code>). Вызов долгий (BERTScore по корпусу) — идёт в фоне.</p>
     <p class="notice" id="cal-gate"></p>

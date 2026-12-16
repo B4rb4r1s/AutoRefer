@@ -101,6 +101,7 @@
             "schema": {
               "enum": [
                 "default",
+                "default_encoder",
                 "delete_profile",
                 "add_encoder",
                 "remove_encoder"
@@ -480,12 +481,131 @@
           }
         }
       }
+    },
+    "/model-storage": {
+      "get": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Encoder Storage",
+        "operationId": "encoder_storage_model_storage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "profiles"
+        ],
+        "summary": "Change Encoder",
+        "operationId": "change_encoder_model_storage_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_change_encoder_model_storage_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Body_change_encoder_model_storage_post": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "download",
+              "delete"
+            ],
+            "title": "Action"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 193,
+            "pattern": "^[\\w-][\\w.-]*(/[\\w-][\\w.-]*)?$",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "name"
+        ],
+        "title": "Body_change_encoder_model_storage_post"
+      },
       "CalibrateRequest": {
         "properties": {
+          "test_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Ids"
+          },
+          "test_size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Size"
+          },
+          "split_seed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Split Seed",
+            "default": 0
+          },
+          "fold_seed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Fold Seed",
+            "default": 0
+          },
           "update_profile": {
             "anyOf": [
               {
@@ -567,7 +687,7 @@
               }
             ],
             "title": "Encoder",
-            "description": "Энкодер BERTScore. Пусто — `TSM_ENCODER` (по умолчанию `ai-forever/ruRoberta-large`)"
+            "description": "Энкодер BERTScore. Без явного выбора сохраняется энкодер обновляемого профиля, для нового используется энкодер сервиса"
           },
           "label": {
             "anyOf": [
@@ -588,6 +708,29 @@
       },
       "CalibrateResponse": {
         "properties": {
+          "split": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          },
+          "profile_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Sha256"
+          },
           "profile_id": {
             "type": "string",
             "title": "Profile Id",

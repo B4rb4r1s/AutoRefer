@@ -26,7 +26,16 @@ async function init() {
   };
   $("encoder-add").onclick = () => editCatalog("add_encoder", $("encoder-name").value.trim());
   $("encoder-remove").onclick = () => editCatalog("remove_encoder", $("encoder-remove-name").value);
+  $("split-mode").onchange = () => {
+    $("test-ids-label").hidden = $("split-mode").value !== "ids";
+    $("test-size-label").hidden = $("split-mode").value !== "strata";
+    $("split-seed").disabled = $("split-mode").value !== "strata";
+  };
+  $("split-mode").onchange();
   $("update_profile").onchange = async () => {
+    $("split-mode").value = $("update_profile").value ? "legacy" : "ids";
+    $("split-mode").disabled = !!$("update_profile").value;
+    $("split-mode").onchange();
     const id = $("update_profile").value;
     if (!id) {
       $("encoder").value = $("encoder").dataset.configured || "";
@@ -74,6 +83,18 @@ function collectParams() {
   for (const id of NUM_FIELDS) {
     const v = $(id).value.trim();
     if (v !== "") params[id] = Number(v);
+  }
+  if ($("split-mode").value === "ids") {
+    const ids = $("test-ids").value.trim().split(/[,\s]+/).map(Number);
+    if (!ids.every(id => Number.isSafeInteger(id) && id > 0) || new Set(ids).size !== ids.length)
+      throw Error("Укажите уникальные положительные ID теста.");
+    params.test_ids = ids;
+  } else if ($("split-mode").value === "strata") {
+    params.test_size = $("test-size").valueAsNumber;
+    params.split_seed = $("split-seed").valueAsNumber;
+    if (!Number.isSafeInteger(params.test_size) || params.test_size < 1 ||
+        !Number.isSafeInteger(params.split_seed) || params.split_seed < 0)
+      throw Error("Проверьте размер и seed разбиения.");
   }
   return params;
 }

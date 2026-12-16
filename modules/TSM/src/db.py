@@ -117,14 +117,14 @@ def read_calibration_pairs(dsn: str, source: str, tag: Optional[str] = None) -> 
         where.append("p.tag = %s")
         params.append(tag)
     sql = f"""
-        SELECT p.id AS publication_id,
+        SELECT p.id AS publication_id, p.tag,
                a.id AS abstract_id,
                COALESCE(p.clean_text, p.full_text) AS original_text,
                a.text AS summary_text
         FROM publications p
         JOIN abstracts a ON a.publication_id = p.id
         WHERE {' AND '.join(where)}
-        ORDER BY p.id
+        ORDER BY p.id, a.id
     """
     conn = psycopg.connect(dsn, row_factory=dict_row)
     try:

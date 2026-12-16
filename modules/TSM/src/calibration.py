@@ -15,6 +15,9 @@ k-fold и бутстрэп опциональны: `kfold < 2` → обычны�
 from __future__ import annotations
 
 import re
+from hashlib import sha256
+from pathlib import Path
+from . import holdout
 from datetime import date
 from typing import Optional, Sequence
 
@@ -27,6 +30,7 @@ from .config import settings
 from .metrics import (bertscore_f1_batch, calibration_layers, compression_ratio,
                       rouge_l_precision)
 from .profile import (
+    _atomic_json,
     AxisStats,
     CalibrationProfile,
     Hyperparams,
@@ -88,11 +92,11 @@ def _normality(X: np.ndarray) -> dict[str, float]:
     return out
 
 
-def _estimate_mu_sigma(X: np.ndarray, kfold: int) -> tuple[np.ndarray, np.ndarray, str]:
+def _estimate_mu_sigma(X: np.ndarray, kfold: int, seed: int = 0) -> tuple[np.ndarray, np.ndarray, str]:
     """(μ,σ) по осям. k-fold с усреднением по фолдам, если kfold>=2 и хватает данных."""
     if kfold and kfold >= 2 and len(X) >= kfold:
         idx = np.arange(len(X))
-        np.random.default_rng(0).shuffle(idx)
+        np.random.default_rng(seed).shuffle(idx)
         mus, sds = [], []
         for fold in np.array_split(idx, kfold):
             sub = X[fold]
@@ -138,6 +142,7 @@ def build_profile(
     rouge_measure: str = "precision",
     compression_unit: str = "chars",
     sample_ids: Optional[Sequence] = None,
+    fold_seed: int = 0,
 ) -> CalibrationProfile:
     """Собрать калибровочный профиль из выборки троек (s_lex, s_sem, s_comp)."""
     X = np.asarray(samples, dtype=float)
@@ -156,7 +161,7 @@ def build_profile(
     if len(Xc) < 2 or (kfold >= 2 and len(Xc) < 2 * kfold):
         raise ValueError("Для выборочного σ нужны минимум два наблюдения в каждой части")
     normp = _normality(Xc)
-    mu, sigma, method = _estimate_mu_sigma(Xc, kfold)
+    mu, sigma, method = _estimate_mu_sigma(Xc, kfold, fold_seed)
     boot = _bootstrap_ci(Xc, bootstrap)
 
     h = {"lex": h_lex, "sem": h_sem, "comp": h_comp}
@@ -225,11 +230,16 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
                 raise ValueError("Для восстановления профиля явно укажите энкодер")
         else:
             unit = old.metric_convention.compression_unit
+            if old.meta.parameters.get("split"):
+                raise ValueError("Разбиение уже зафиксировано. Создайте новый профиль.")
             defaults = dict(old.meta.parameters)
             if old.hyperparams:
                 defaults.update(old.hyperparams.model_dump())
             defaults.update(encoder=old.metric_convention.encoder, label=old.label)
             req = CalibrateRequest.model_validate({**defaults, **req.model_dump(exclude_unset=True)})
+    separate = req.test_ids is not None or req.test_size is not None
+    if separate and req.update_profile:
+        raise ValueError("Для отдельной тестовой выборки создайте новый профиль")
     pairs = db.read_calibration_pairs(settings.db_dsn, req.source, req.tag)
     if not pairs:
         raise ValueError(
@@ -240,7 +250,19 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
     encoder = (req.encoder or service_encoder()).strip()
     if not encoder:
         raise ValueError("Укажите энкодер BERTScore")
-    writer = db.get_writer()
+    plan = None
+    if separate:
+        pairs, plan = holdout.split(pairs, test_ids=req.test_ids, test_size=req.test_size,
+                                    seed=req.split_seed)
+        code = sha256()
+        for src in sorted(Path(__file__).parent.glob("*.py")):
+            code.update(src.name.encode() + src.read_bytes())
+        plan.update(profile_id=profile_id, kfold=req.kfold, fold_seed=req.fold_seed,
+                    code_sha256=code.hexdigest(), encoder=encoder, compression_unit=unit,
+                    lemmatization=settings.lemmatize)
+        plan["split_sha256"] = holdout.freeze(settings.profiles_dir, plan)
+    # Holdout profiles never modify measurements of the historical corpus.
+    writer = None if separate else db.get_writer()
     samples: list[tuple[float, float, float]] = []
     ids: list = []
 
@@ -273,13 +295,23 @@ def calibrate(req: CalibrateRequest) -> CalibrationProfile:
         beta=req.beta, alpha=req.alpha,
         kfold=req.kfold, bootstrap=req.bootstrap,
         encoder=encoder, label=req.label, lemmatization=settings.lemmatize,
-        sample_ids=ids, compression_unit=unit,
+        sample_ids=ids, compression_unit=unit, fold_seed=req.fold_seed,
     )
     profile.metric_convention.num_layers = calibration_layers(encoder)
     profile.meta.parameters = {**req.model_dump(exclude={"update_profile"}), "encoder": encoder}
+    if plan is not None:
+        mask, _ = iterative_3sigma(np.asarray(samples))
+        kept = [row for row, keep in zip(pairs, mask) if keep]
+        plan.update(kept_ids=[r["publication_id"] for r in kept],
+                    kept_topics=holdout.counts(kept), convention=profile.metric_convention.model_dump())
+        plan["overlap_kept"] = sorted(set(plan["kept_ids"]) & set(plan["test_ids"]))
+        profile.meta.parameters["split"] = plan
     with catalog_lock(settings.profiles_dir):
         current = path.read_bytes() if path.exists() else None
         if current != previous:
             raise ValueError("Профиль изменился во время калибровки. Повторите операцию.")
         save_profile(profile, settings.profiles_dir)
+        if plan is not None:
+            _atomic_json(path.parent / "splits" / (plan["split_sha256"] + ".result.json"),
+                         dict(**plan, profile_sha256=sha256(path.read_bytes()).hexdigest()))
     return profile
