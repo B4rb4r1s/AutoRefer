@@ -292,6 +292,7 @@ def _keywords_config(run: ResolvedRun, resp: IterateResponse, generator) -> dict
     """Конфигурация реферата r* для abstracts.keywords_config (бриф §7)."""
     best = resp.trajectory[resp.selected_iteration]
     return {
+        "accounting_stage": ("before_tsm_persist" if run.diagnose and run.profile_id else "final"),
         "theta": best.theta.model_dump(),
         "keywords": run.keywords if run.use_keywords else [],
         "q": resp.selected_q,
@@ -335,10 +336,11 @@ def _persist_best(run: ResolvedRun, resp: IterateResponse, generator) -> Optiona
                 expected_encoder=run.expected_encoder,
                 expected_revision=resp.trajectory[resp.selected_iteration].profile_revision,
             )
-        except TSMError:
-            event["error"] = "TSMError"
+        except TSMError as exc:
+            event["error"] = type(exc).__name__
         finally:
             event["seconds"] = perf_counter() - started
+        writer.finalize_accounting(abstract_id, resp.accounting)
     return abstract_id
 
 

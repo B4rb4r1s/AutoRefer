@@ -154,3 +154,25 @@ def test_settings_and_custom_safe_profile():
     cfg = Settings(k0=20, tau0=.4, fmt0="FMT_GLOSSARY", instruction0="INSTR_TERMS")
     path = run_loop(DummyGenerator(), diagnoses("c7 c1"), config(theta0=Theta(k=5)), cfg).trajectory
     assert path[1].theta == Theta(k=20, temperature=.4, fmt="FMT_GLOSSARY", instruction="INSTR_TERMS")
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_final_persist_log(monkeypatch, fails):
+    from src import api
+    writer, persist = Mock(), Mock()
+    writer.write_best.return_value = 22
+    if fails:
+        persist.diagnose.side_effect = TSMError("unavailable")
+    monkeypatch.setattr(api.db, "get_writer", lambda _: writer)
+    monkeypatch.setattr(api, "_tsm_client", persist)
+    gen, run = DummyGenerator(), config(publication_id=1)
+    result = run_loop(gen, diagnoses("c1"), run)
+    assert api._persist_best(run, result, gen) == 22
+    preliminary = writer.write_best.call_args.args[3]
+    assert preliminary["accounting_stage"] == "before_tsm_persist"
+    writer.finalize_accounting.assert_called_once_with(22, result.accounting)
+    log = result.accounting
+    assert log["service_requests"] == len(log["services"]) == preliminary["accounting"]["service_requests"] + 1
+    event = log["services"][-1]
+    assert event["service"] == "tsm/persist" and event["seconds"] >= 0
+    assert event.get("error") == ("TSMError" if fails else None)

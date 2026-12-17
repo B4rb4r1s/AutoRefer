@@ -87,6 +87,17 @@ class AbstractWriter:
             )
             return cur.fetchone()["id"]
 
+    def finalize_accounting(self, abstract_id: int, accounting: dict) -> None:
+        """TSM needs the committed abstract ID before its persistence call."""
+        with self._cursor() as cur:
+            cur.execute(
+                """UPDATE abstracts SET keywords_config = keywords_config || %s
+                   WHERE id = %s AND abstract_type = 'machine'
+                     AND keywords_config->>'accounting_stage' = 'before_tsm_persist'""",
+                (Jsonb({"accounting": accounting, "accounting_stage": "final"}), abstract_id))
+            if cur.rowcount != 1:
+                raise RuntimeError(f"Cannot finalize accounting for abstract {abstract_id}")
+
     def write_best(
         self, publication_id: int, model_name: str, best_summary: str,
         keywords_config: dict, model_version: Optional[str] = None, *,
