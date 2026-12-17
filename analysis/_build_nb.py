@@ -294,11 +294,11 @@ rows = []
 for (mdl, mode), g in b3.groupby(["model_label", "mode"]):
     lo, hi = S.bootstrap_ci_mean(g["q"])
     rows.append({"model": mdl, "mode": mode, "n": len(g),
-                 "mean_q": round(g["q"].mean(), 4),
-                 "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
-                 "median_q": round(g["q"].median(), 4),
-                 "share_c1": round((g["class"] == "c1").mean(), 4),
-                 "mean_iters": round(g["iterations"].mean(), 2)})
+                 "mean_q": g["q"].mean(),
+                 "ci_lo": lo, "ci_hi": hi,
+                 "median_q": g["q"].median(),
+                 "share_c1": (g["class"] == "c1").mean(),
+                 "mean_iters": g["iterations"].mean()})
 t3a = (pd.DataFrame(rows)
        .assign(model=lambda d: pd.Categorical(d["model"], D.MODEL_ORDER),
                mode=lambda d: pd.Categorical(d["mode"], D.MODE_ORDER))
@@ -306,13 +306,25 @@ t3a = (pd.DataFrame(rows)
 
 macro = (t3a.groupby("mode", observed=True)
          .agg(mean_q=("mean_q", "mean"), share_c1=("share_c1", "mean"),
-              n=("n", "sum")).round(4).reset_index()
-         .assign(model="— в среднем (macro) —"))
-t3a_full = pd.concat([t3a, macro], ignore_index=True)
+              n=("n", "sum")).reset_index()
+         .assign(model="Среднее по моделям (включая среднее долей)"))
+pooled = (b3.groupby("mode", observed=True)
+          .agg(mean_q=("q", "mean"), share_c1=("class", lambda c: c.eq("c1").mean()), n=("q", "size"))
+          .reset_index().assign(model="По всем завершённым прогонам"))
+t3a_full = pd.concat([t3a, macro, pooled], ignore_index=True)
 ST.save_table(t3a_full, "block3_modes_summary", markdown=True, latex=True)
 ST.show(t3a)
 print()
 ST.show(macro)
+ST.show(pooled)
+# 26226, один вес у ячейки, документы ресэмплируются вместе со всеми моделями.
+grid4 = assigned[(assigned.study_id == 26226) & (assigned.profile_id == D.CANONICAL_PROFILE) &
+                 (~assigned.use_keywords | assigned.terms_method.eq("dep_tree"))]
+audit = S.paired_audit(grid4)
+print("Все четыре режима", audit["all_four"], "из", audit["assigned"])
+print("Изменения рассчитаны как второй режим минус первый. Отказы в доле по назначениям учтены как промахи.")
+ST.show(pd.DataFrame(audit["modes"]).T.reset_index())
+ST.show(pd.DataFrame(audit["pairs"]).T.reset_index())
 keynums["b3_macro"] = macro.set_index("mode")["mean_q"].to_dict()
 """)
 
@@ -408,7 +420,7 @@ for a in (10, 15, 20):
     cls = Q.classify_z(profs_a3[a], zc3).values
     for mode, g in zc3.assign(c=cls).groupby("mode"):
         f3c_rows.append({"alpha": a, "mode": mode,
-                         "share_c1": round((g["c"] == "c1").mean(), 4)})
+                         "share_c1": (g["c"] == "c1").mean()})
 t3c = pd.DataFrame(f3c_rows)
 ST.save_table(t3c.pivot(index="mode", columns="alpha", values="share_c1")
               .reset_index(), "block3_F3C_c1_by_alpha", markdown=True, latex=True)
@@ -470,9 +482,9 @@ rows = []
 for (mdl, tm), g in b4.groupby(["model_label", "terms_method"]):
     lo, hi = S.bootstrap_ci_mean(g["q"])
     rows.append({"model": mdl, "terms_method": tm, "n": len(g),
-                 "mean_q": round(g["q"].mean(), 4),
-                 "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
-                 "share_c1": round((g["class"] == "c1").mean(), 4)})
+                 "mean_q": g["q"].mean(),
+                 "ci_lo": lo, "ci_hi": hi,
+                 "share_c1": (g["class"] == "c1").mean()})
 t4a = (pd.DataFrame(rows)
        .assign(model=lambda d: pd.Categorical(d["model"], D.MODEL_ORDER),
                terms_method=lambda d: pd.Categorical(d["terms_method"],
@@ -480,9 +492,14 @@ t4a = (pd.DataFrame(rows)
        .sort_values(["model", "terms_method"]).reset_index(drop=True))
 macro4 = (t4a.groupby("terms_method", observed=True)
           .agg(mean_q=("mean_q", "mean"), share_c1=("share_c1", "mean"),
-               n=("n", "sum")).round(4).reset_index())
+               n=("n", "sum")).reset_index())
 ST.save_table(t4a, "block4_terms_summary", markdown=True, latex=True)
-ST.save_table(macro4, "block4_terms_macro", markdown=True)
+macro4["aggregation"] = "Среднее по моделям (включая среднее долей)"
+pooled4 = (b4.groupby("terms_method", observed=True)
+           .agg(mean_q=("q", "mean"), share_c1=("class", lambda c: c.eq("c1").mean()), n=("q", "size"))
+           .reset_index().assign(aggregation="По всем завершённым прогонам"))
+ST.save_table(pd.concat([macro4, pooled4]), "block4_terms_macro", markdown=True)
+ST.show(pooled4)
 ST.show(macro4.sort_values("mean_q", ascending=False))
 keynums["b4_macro"] = macro4.set_index("terms_method")["mean_q"].to_dict()
 """)
@@ -616,19 +633,19 @@ for mode, g in feats.groupby("mode"):
     multi = g[g["length"] > 1]
     summ_rows.append({
         "mode": mode, "n_runs": len(g),
-        "mean_length": round(g["length"].mean(), 2),
-        "share_len1": round((g["length"] == 1).mean(), 4),
-        "share_len5": round((g["length"] == 5).mean(), 4),
-        "share_nonmonotone_all": round(g["nonmonotone"].mean(), 4),
-        "share_nonmonotone_len>1": round(multi["nonmonotone"].mean(), 4),
-        "share_best_ne_last": round(g["best_ne_last"].mean(), 4),
-        "share_best_ne_last_len>1": round(multi["best_ne_last"].mean(), 4),
-        "mean_gain": round(g["gain"].mean(), 4),
-        "median_gain": round(g["gain"].median(), 4),
-        "mean_gain_len>1": round(multi["gain"].mean(), 4),
-        "median_gain_len>1": round(multi["gain"].median(), 4),
-        "mean_q0": round(g["q0"].mean(), 4),
-        "mean_q_best": round(g["q_best"].mean(), 4),
+        "mean_length": g["length"].mean(),
+        "share_len1": (g["length"] == 1).mean(),
+        "share_len5": (g["length"] == 5).mean(),
+        "share_nonmonotone_all": g["nonmonotone"].mean(),
+        "share_nonmonotone_len>1": multi["nonmonotone"].mean(),
+        "share_best_ne_last": g["best_ne_last"].mean(),
+        "share_best_ne_last_len>1": multi["best_ne_last"].mean(),
+        "mean_gain": g["gain"].mean(),
+        "median_gain": g["gain"].median(),
+        "mean_gain_len>1": multi["gain"].mean(),
+        "median_gain_len>1": multi["gain"].median(),
+        "mean_q0": g["q0"].mean(),
+        "mean_q_best": g["q_best"].mean(),
     })
 t5 = pd.DataFrame(summ_rows)
 ST.save_table(t5, "block5_trajectory_summary", markdown=True, latex=True)
@@ -807,13 +824,13 @@ rows = []
 for (lbl, fam), g in e1_all.groupby(["method_label", "family"]):
     lo, hi = S.bootstrap_ci_mean(g["q"])
     rows.append({"method": lbl, "family": fam, "n": len(g),
-                 "mean_q": round(g["q"].mean(), 4),
-                 "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
-                 "median_q": round(g["q"].median(), 4),
-                 "share_c1": round((g["class"] == "c1").mean(), 4),
-                 "mean_z_lex": round(g["z_lex"].mean(), 3),
-                 "mean_z_sem": round(g["z_sem"].mean(), 3),
-                 "mean_z_comp": round(g["z_comp"].mean(), 3)})
+                 "mean_q": g["q"].mean(),
+                 "ci_lo": lo, "ci_hi": hi,
+                 "median_q": g["q"].median(),
+                 "share_c1": (g["class"] == "c1").mean(),
+                 "mean_z_lex": g["z_lex"].mean(),
+                 "mean_z_sem": g["z_sem"].mean(),
+                 "mean_z_comp": g["z_comp"].mean()})
 t1a = (pd.DataFrame(rows).sort_values("mean_q", ascending=False)
        .reset_index(drop=True))
 ST.save_table(t1a, "block1_e1_methods_summary", markdown=True, latex=True)
@@ -1361,7 +1378,7 @@ for arm, alpha in D.PROFILE_ALPHA.items():
         "deviant_dates": (f"{bad['created_at'].min():%m-%d}…"
                           f"{bad['created_at'].max():%m-%d}"
                           if len(bad) else "—"),
-        "class_match": round((cls.values == g["class"].values).mean(), 4),
+        "class_match": (cls.values == g["class"].values).mean(),
         "max_abs_dq": f"{float(np.abs(q_re.values - g['q'].values).max()):.2e}",
     })
 t6v = pd.DataFrame(ver_rows)
@@ -1382,7 +1399,7 @@ for a in (10, 15, 20):
     zc[f"class_a{a}"] = cls.values
     for mode, g in zc.groupby("mode"):
         sens_rows.append({"alpha": a, "mode": mode,
-                          "share_c1": round((g[f"class_a{a}"] == "c1").mean(), 4)})
+                          "share_c1": (g[f"class_a{a}"] == "c1").mean()})
 t6s = pd.DataFrame(sens_rows)
 ST.save_table(t6s, "block6_alpha_sensitivity_c1", markdown=True, latex=True)
 
@@ -1611,7 +1628,7 @@ print()
 ST.show(merged)
 print(f"Spearman ρ(апрель-5000, финал-9991) = {rho_on.statistic:.3f} "
       f"(p={rho_on.pvalue:.2g}, n={len(merged)}) — воспроизводимость выборки")
-keynums["kwe_reproducibility_spearman"] = round(float(rho_on.statistic), 3)
+keynums["kwe_reproducibility_spearman"] = float(rho_on.statistic)
 """)
 
 code("""
@@ -1628,8 +1645,8 @@ ST.show(ix.round(4))
 print(f"\\nSpearman ρ(MAP_partial, Q̄_E4) = {rho_ie.statistic:.3f} "
       f"(p={rho_ie.pvalue:.2g}, n={len(ix)})")
 keynums["kwe_intrinsic_vs_q"] = {
-    "rho": round(float(rho_ie.statistic), 3),
-    "p": round(float(rho_ie.pvalue), 3), "n": int(len(ix))}
+    "rho": float(rho_ie.statistic),
+    "p": float(rho_ie.pvalue), "n": int(len(ix))}
 """)
 
 code("""

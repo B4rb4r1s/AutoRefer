@@ -77,3 +77,48 @@ def test_conditions_and_repeat_cells():
     assert cells.condition_id.nunique() == 4 and len(cells) == 8
     with pytest.raises(ValueError):
         require_single_condition(cells)
+
+
+def test_q_tolerance_and_model_keys():
+    from analysis.replay_kgs import equal_q
+    assert equal_q(.8, .8 + 5e-13)
+    assert not equal_q(.8, .8000000001)
+    data = pd.DataFrame(dict(publication_id=[1, 1, 1, 1], model=["a", "a", "b", "c"],
+                             mode=["E1", "E3", "E1", "E3"], q=[.5, .6, .7, .8]))
+    assert list(stats.paired_frame(data, "mode", "E1", "E3").index) == [(1, "a")]
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "items.parquet").exists(), reason="local snapshot unavailable")
+def test_archive_metrics_and_pairs(tmp_path):
+    from analysis.replay_kgs import check_archive, study_cells, verified_profile, PROFILE
+    report = check_archive()
+    assert [report[k] for k in ("final_q", "step_q", "raw", "step_classes")] == [30402, 31503, 9546, 9681]
+    assert report["max_error"] <= 1e-12
+    # Independent vector calculation for these archived h and beta only.
+    for name in ("items", "trajectories"):
+        df = pd.read_parquet(SNAPSHOT / (name + ".parquet")).dropna(subset=["q"])
+        z = df[["z_lex", "z_sem", "z_comp"]].values
+        g = z / (1 + np.array([0, 1, .5]) / (1 + np.exp(-2*z)))
+        q = np.exp(-np.column_stack([g, g[:, 0] - g[:, 1]])**2 / 2).mean(axis=1)
+        assert np.max(np.abs(q - df.q.to_numpy())) <= 1e-12
+    changed = tmp_path / "altered.json"
+    changed.write_bytes(PROFILE.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="SHA-256"):
+        verified_profile(SNAPSHOT, changed)
+    cells = study_cells(SNAPSHOT, verified_profile(SNAPSHOT, PROFILE))
+    paired = stats.paired_audit(cells)
+    assert [paired["all_four"], paired["assigned"]] == [434, 500]
+    assert [row["complete"] for row in paired["pairs"].values()] == [472, 446, 442]
+    assert paired["pairs"]["E3/E4"]["delta_c1_failures_as_misses"] == pytest.approx(-.082)
+    for mode, counts in [("E3", (10, 12)), ("E4", (20, 26))]:
+        assert paired["modes"][mode]["errors_by_model"] == dict(zip(
+            ("qwen3:4b-fp16", "qwen3:8b-fp16"), counts))
+    with pytest.raises(ValueError):
+        stats.paired_audit(pd.concat([cells, cells.head(1)]))
+
+
+def test_notebook_cells_compile_without_writing():
+    from analysis._build_nb import CELLS
+    for i, (kind, source) in enumerate(CELLS):
+        if kind == "code":
+            compile(source, f"cell{i}", "exec")

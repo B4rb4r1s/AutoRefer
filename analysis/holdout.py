@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .ch4lib.data import CANON_MODEL_MAP
 from modules.TSM.src.calibration import build_profile, iterative_3sigma
 from modules.TSM.src.holdout import counts, split
 from modules.TSM.src.profile import CalibrationProfile
@@ -33,7 +34,7 @@ def study_cells(snapshot, profile):
     ids = set(range(1, 101))
     if (set(subset.publication_id) != ids or len(subset) != 2000
             or set(subset["mode"]) != {"E1", "E2", "E3", "E4"}
-            or subset.model.nunique() != 5 or not subset.run_id.is_unique
+            or set(subset.model) != set(CANON_MODEL_MAP) or not subset.run_id.is_unique
             or subset.duplicated(["publication_id", "model", "mode"]).any()
             or subset[["model", "publication_id", "mode"]].isna().any().any()
             or not subset.use_keywords.eq(subset["mode"].isin(["E2", "E4"])).all()):

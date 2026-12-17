@@ -19,9 +19,10 @@ def paired_frame(df: pd.DataFrame, cond_col: str, a: str, b: str,
                  value: str = "q",
                  unit: str = "publication_id") -> pd.DataFrame:
     """Широкая таблица unit × {a, b} по пересечению документов условий."""
+    unit = ([unit, "model"] if unit == "publication_id" and "model" in df else [unit])
     pv = (df[df[cond_col].isin([a, b])]
-          .dropna(subset=[unit])
-          .pivot(index=unit, columns=cond_col, values=value)
+          .dropna(subset=unit)
+          .pivot(index=unit if len(unit) > 1 else unit[0], columns=cond_col, values=value)
           .reindex(columns=[a, b])
           .replace([np.inf, -np.inf], np.nan))
     return pv.dropna(subset=[a, b])
@@ -101,3 +102,50 @@ def bootstrap_ci_mean(x, n_boot: int = 10_000, seed: int = 42,
 def stars(p: float) -> str:
     """Условные обозначения значимости для таблиц диссертации."""
     return "***" if p < 0.001 else "**" if p < 0.01 else "*" if p < 0.05 else "н.з."
+
+
+def _cluster_interval(delta: pd.Series, seed=0, draws=5000):
+    """Resample documents with all their models, preserving cell weights."""
+    blocks = delta.groupby(level="publication_id").agg(["sum", "count"])
+    ids = np.random.default_rng(seed).integers(len(blocks), size=(draws, len(blocks)))
+    sums = blocks["sum"].to_numpy()[ids].sum(axis=1)
+    sizes = blocks["count"].to_numpy()[ids].sum(axis=1)
+    return np.quantile(sums[sizes > 0] / sizes[sizes > 0], [.025, .975]).tolist()
+
+
+def paired_audit(cells):
+    """Complete pairs and failure sensitivity for a complete four-arm assignment."""
+    keys = ["publication_id", "model"]
+    modes = ["E1", "E2", "E3", "E4"]
+    done = cells.status.eq("done")
+    if (cells[keys + ["mode"]].isna().any().any() or set(cells["mode"]) != set(modes)
+            or not cells.loc[done, "q"].between(0, 1).all()
+            or cells.loc[done, "class"].isna().any()):
+        raise ValueError("Invalid pair key or missing diagnosis")
+    # pivot raises for repeated keys, including duplicates of failed attempts.
+    status = cells.pivot(index=keys, columns="mode", values="status")
+    if status.isna().any().any():
+        raise ValueError("Incomplete assignment grid")
+    q = cells.assign(q=cells.q.where(done)).pivot(index=keys, columns="mode", values="q")
+    hit = cells.assign(hit=(done & cells["class"].eq("c1")).astype(int)).pivot(
+        index=keys, columns="mode", values="hit")
+    report = dict(assigned=len(q), all_four=len(q.dropna()), modes={}, pairs={})
+    for mode in modes:
+        ok = q[mode].notna()
+        good = hit.loc[ok, mode]
+        failures = status[mode].eq("error")
+        report["modes"][mode] = dict(
+            completed=int(ok.sum()), errors_by_model=failures[failures].groupby(level="model").size().to_dict(),
+            c1_mean_model_share=float(good.groupby(level="model").mean().mean()),
+            c1_pooled_completed=float(good.mean()), c1_failures_as_misses=float(hit[mode].mean()))
+    for a, b in [("E1", "E3"), ("E2", "E4"), ("E3", "E4")]:
+        delta = (q[b] - q[a]).dropna()
+        if delta.empty:
+            raise ValueError(f"No complete pairs {a}/{b}")
+        diff = hit[b] - hit[a]
+        report["pairs"][a + "/" + b] = dict(
+            complete=len(delta), documents=int(delta.index.get_level_values("publication_id").nunique()),
+            delta_q=float(delta.mean()), document_bootstrap_ci95=_cluster_interval(delta),
+            delta_c1_complete=float(diff.loc[delta.index].mean()),
+            delta_c1_failures_as_misses=float(diff.mean()))
+    return report
