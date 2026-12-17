@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.prepare_api_pilot import prepare
-from src.api_score import score
+from src.api_score import score, lines
 from src.api_task import parse
 from src.pilot import pilot
 
@@ -25,7 +25,8 @@ def test_pilot(tmp_path, monkeypatch):
     result = pilot(source, output)
     assert result == dict(model="smoke", tasks=50, requests=150, limit=150)
     rows = [parse(line) for line in output.read_text().splitlines()]
-    stats = score(rows, refs)
+    stats = score(rows, refs, manifest=parse((folder / "smoke.jsonl.manifest.json").read_text()),
+                  tasks=list(lines(source, True)))
     assert stats["tasks"] == 50 and stats["exact"] == 0 and stats["structurally_valid"] == 10
     assert stats["diagnoses"] == {"invalid_json": 50, "missing_field": 90, "valid": 10}
     with pytest.raises(FileExistsError):

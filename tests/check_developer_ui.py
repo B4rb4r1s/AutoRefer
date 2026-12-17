@@ -124,6 +124,22 @@ def test_isolated_developer_flow(browser, monkeypatch, tmp_path):
         result = json.loads(path.read_text())
         assert result["selected_iteration"] == 2
         assert result["accounting"]["generation_requests"] == 3
+        with page.expect_download() as downloaded:
+            page.click("#manifest")
+        plan = json.loads(downloaded.value.path().read_text())
+        assert plan["task_hashes"] == {result["id"]: result["task_hash"]}
+        label = page.locator("#download-run").inner_text()
+        assert "№3" in label
+        for operation in ("validate", "json"):
+            url = "**/api/isolated/" + operation
+            page.route(url, lambda route: route.abort())
+            page.click("#start")
+            page.wait_for_selector("#status.failed")
+            page.unroute(url)
+            assert page.locator("#download-run").inner_text() == label
+            with page.expect_download() as previous:
+                page.click("#download")
+            assert previous.value.path().read_bytes() == path.read_bytes()
         # Multiple public rows retain per-task budgets and export individually.
         task = json.loads(page.locator("#tasks").input_value())
         content = "\n".join(json.dumps({**task, "id": str(i)}) for i in range(3))
@@ -135,4 +151,15 @@ def test_isolated_developer_flow(browser, monkeypatch, tmp_path):
         page.wait_for_function('document.getElementById("status").innerText.includes("Завершено 3 из 3")')
         assert "Отправок — 6" in page.locator("#status").inner_text()
         assert page.locator("#results details.card").count() == 3
+        page.click("#compare-tab")
+        page.route("**/api/isolated/compare", lambda route: route.fulfill(json={
+            "status": "protocol_violation", "failed_arm": "BON", "physical": 6,
+            "branches": {}, "error": "Revision changed"}))
+        page.click("#start")
+        page.wait_for_selector("#status.failed")
+        assert "Revision changed" in page.locator("#status").inner_text()
+        assert "исключён" in page.locator("#results").inner_text()
+        with page.expect_download() as violation:
+            page.click("#download")
+        assert json.loads(violation.value.path().read_text())["failed_arm"] == "BON"
         assert not errors

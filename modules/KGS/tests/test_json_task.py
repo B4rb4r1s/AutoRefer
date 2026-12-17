@@ -90,3 +90,39 @@ def test_reject_answer_defaults_and_external_references():
     for field in ({"type": "integer", "default": 2}, {"$ref": "https://example.invalid/x"}):
         with pytest.raises(ValidationError):
             ApiTask(**{**TASK.model_dump(), "parameters": {**SCHEMA, "properties": {"n": field}}})
+
+
+def test_manifest_replay_and_tampering(monkeypatch):
+    from copy import deepcopy
+    from src.api_task import Series
+    tasks = [TASK.model_copy(update={"id": key}) for key in "ABC"]
+    references = {t.id: dict(task_hash=digest(t.model_dump()), expected={"n": 2}) for t in tasks}
+    plan = Series.plan(tasks, "ollama", "offline", "R1", 42, 3, 2)
+    post = Mock(side_effect=[httpx.ReadTimeout("slow"), ollama('{"n":2}'), ollama("{}"), ollama("{")])
+    monkeypatch.setattr(httpx, "post", post)
+    results = [run_api_task(OllamaGenerator(settings, "offline"), t, strategy="R1",
+                            seed=42, repeat=3, budget=2) for t in tasks[:2]]
+    def audit(rows):
+        return score(rows, references, tasks=tasks, manifest=plan)
+    report = audit(results)
+    assert report["first_to_selected"]["exact"] == report["first_to_selected"]["schema"] == {
+        "00": 2, "01": 1, "10": 0, "11": 0}
+    assert (report["syntactically_valid"], report["structurally_valid"], report["exact"]) == (2, 1, 1)
+    assert report["transport_errors"] == report["missing_runs"] == 1
+    for path, corrupt in [
+        (["model"], "another"), (["backend"], "scripted"), (["selection_strategy"], "R0"),
+        (["policy_version"], "old"), (["selected_iteration"], 0), (["stop"], "budget"),
+        (["trajectory", 1, "text"], "oops"), (["trajectory", 1, "text"], '{"n":3}'),
+        (["trajectory", 0, "diagnosis"], "valid"), (["trajectory", 1, "iteration"], 3),
+        (["accounting", "seed_base"], 0), (["accounting", "request_limit"], 1),
+        (["accounting", "repeat"], 2), (["accounting", "generation_requests"], 1),
+        (["accounting", "attempts", 1, "seed"], 0), (["accounting", "attempts"], []),
+    ]:
+        rows = deepcopy(results)
+        parent = rows[0]
+        for field in path[:-1]:
+            parent = parent[field]
+        parent[path[-1]] = corrupt
+        with pytest.raises(ValueError, match="A:"):
+            audit(rows)
+    assert post.call_count == 4

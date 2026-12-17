@@ -5,7 +5,8 @@ const revisions = new Map();
 let mode = "compare";
 let loading = 0;
 let stopping = false;
-let downloadUrl;
+let runNumber = 0;
+const urls = {};
 const labels = {
   valid: "По схеме", missing_field: "Нет поля", extra_field: "Лишнее поле",
   wrong_type: "Ошибка типа", invalid_json: "Неверный JSON", transport_error: "Ошибка запроса",
@@ -109,14 +110,19 @@ function post(operation, data) {
   });
 }
 
-function setDownload(filename, contents) {
-  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-  const button = $("download");
-  button.hidden = !filename;
-  if (!filename) return;
-  downloadUrl = URL.createObjectURL(new Blob([contents], {type: "application/octet-stream"}));
-  button.textContent = "Скачать " + filename;
-  button.onclick = () => el("a", {href: downloadUrl, download: filename}).click();
+function setDownload(filename, contents, opts, manifest) {
+  function attach(id, name, data) {
+    if (urls[id]) URL.revokeObjectURL(urls[id]);
+    const button = $(id);
+    button.hidden = !data;
+    if (!data) return;
+    urls[id] = URL.createObjectURL(new Blob([data], {type: "application/octet-stream"}));
+    button.onclick = () => el("a", {href: urls[id], download: name}).click();
+  }
+  $("download-run").textContent = `Выгрузка запуска №${runNumber} · ${opts.backend} / ${opts.model} · повтор ${opts.repeat}`;
+  $("download").textContent = "Скачать " + filename;
+  attach("download", filename, contents);
+  attach("manifest", filename + ".manifest.json", manifest && JSON.stringify(manifest, null, 2));
 }
 
 function table(headers, rows) {
@@ -179,19 +185,19 @@ function renderComparison(data) {
 }
 
 async function runPilot(opts, tasks) {
-  await post("validate", {tasks});
+  const {manifest} = await post("validate", {tasks, options: opts});
   const completed = [];
   const panel = $("results");
-  panel.append(el("h2", {text: "Пилот JSON"}), el("p", {text:
-    [opts.backend, opts.model, opts.selection_strategy, "Нумерация шагов с нуля"].join(" · ")}));
   $("stop").hidden = tasks.length < 2;
   let valid = 0, requests = 0;
   for (const task of tasks) {
     if (stopping) break;
     $("status").textContent = `Выполняется задание ${completed.length + 1} из ${tasks.length}…`;
     const result = await post("json", {...opts, task});
+    if (!completed.length) panel.replaceChildren(el("h2", {text: "Пилот JSON"}), el("p", {text:
+    [opts.backend, opts.model, opts.selection_strategy, "Нумерация шагов с нуля"].join(" · ")}));
     completed.push(result);
-    setDownload("answers.jsonl", completed.map(r => JSON.stringify(r)).join("\n") + "\n");
+    setDownload("answers.jsonl", completed.map(r => JSON.stringify(r)).join("\n") + "\n", opts, manifest);
     requests += result.accounting.generation_requests;
     const selected = result.trajectory[result.selected_iteration];
     if (selected?.diagnosis === "valid") valid++;
@@ -209,6 +215,7 @@ async function runPilot(opts, tasks) {
 $("protocol").onsubmit = async event => {
   event.preventDefault();
   if ($("setup").disabled || $("start").disabled) return;
+  runNumber++;
   stopping = false;
   $("setup").disabled = true;
   $("status").classList.remove("failed");
@@ -220,8 +227,7 @@ $("protocol").onsubmit = async event => {
     if (![opts.seed, opts.repeat].every(Number.isSafeInteger)) throw Error("Проверьте seed и номер повтора.");
     const tasks = mode === "json" ? readTasks() : null;
     if (!tasks && !$("article").value.trim()) throw Error("Введите текст документа.");
-    $("results").replaceChildren();
-    setDownload(null);
+
     if (tasks) {
       $("status").textContent = "Проверка открытых заданий…";
       $("status").textContent = await runPilot({...opts, budget: Number($("task-budget").value)}, tasks);
@@ -231,7 +237,7 @@ $("protocol").onsubmit = async event => {
         original_text: $("article").value, target_words: $("words").valueAsNumber || null,
         expected_revision: $("profile").selectedOptions[0].dataset.revision,
         profile_id: $("profile").value, expected_encoder: $("profile").selectedOptions[0].dataset.encoder});
-      setDownload("comparison.json", JSON.stringify(data, null, 2));
+      setDownload("comparison.json", JSON.stringify(data, null, 2), opts);
       if (data.status === "protocol_violation") {
         $("results").replaceChildren(el("h2", {text: "Нарушение протокола"}),
           el("p", {text: `Ветвь ${data.failed_arm} · отправок ${data.physical} · опыт исключён из сравнения`}),

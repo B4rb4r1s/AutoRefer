@@ -1,4 +1,5 @@
 """Generate API arguments. Only the public task and schema enter the cycle."""
+from typing import Literal
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
 import json
@@ -59,6 +60,26 @@ class ApiTask(BaseModel):
             raise ValueError("Invalid API schema") from exc
         _public_schema(value)
         return value
+
+
+class Series(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    policy_version: Literal[VERSION] = VERSION
+    model: str = Field(min_length=1)
+    backend: Literal["ollama", "openrouter", "scripted"]
+    selection_strategy: Strategy
+    seed_base: int
+    repeat: int = Field(ge=0)
+    budget: int = Field(ge=1, le=3)
+    task_hashes: dict[str, str] = Field(min_length=1)
+
+    @classmethod
+    def plan(cls, tasks, backend, model, strategy, seed, repeat, budget):
+        hashes = {task.id: digest(task.model_dump()) for task in tasks}
+        if len(hashes) != len(tasks):
+            raise ValueError("Duplicate public ID")
+        return cls(backend=backend, model=model, selection_strategy=strategy,
+                   seed_base=seed, repeat=repeat, budget=budget, task_hashes=hashes)
 
 
 def _unique_pairs(pairs):
@@ -129,6 +150,7 @@ def run_api_task(generator, task: ApiTask, *, budget=3, seed=0, repeat=0,
         return messages, dict(cfg.decoding_params(cfg.tau0), think=False, num_ctx=4096)
 
     def evaluate(i, state, draw_result, seconds, records):
+        ledger.attempts[i]["response_hash"] = digest(draw_result.text)
         code, q = (("transport_error", None) if draw_result.error
                    else diagnose(draw_result.text, task.parameters))
         return ApiStep(i, draw_result.text, code, q, seconds)

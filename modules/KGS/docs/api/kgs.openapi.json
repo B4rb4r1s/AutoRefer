@@ -553,6 +553,16 @@
       },
       "CheckTasks": {
         "properties": {
+          "options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Plan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tasks": {
             "items": {
               "$ref": "#/components/schemas/ApiTask"
@@ -1642,6 +1652,59 @@
         ],
         "title": "ModelsResponse",
         "description": "Перечень моделей бэкенда."
+      },
+      "Plan": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "dummy",
+              "ollama",
+              "openrouter"
+            ],
+            "title": "Backend"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Model"
+          },
+          "selection_strategy": {
+            "type": "string",
+            "enum": [
+              "R0",
+              "R1"
+            ],
+            "title": "Selection Strategy",
+            "default": "R0"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed",
+            "default": 2026
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Repeat",
+            "default": 0
+          },
+          "budget": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Budget"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "backend",
+          "model",
+          "budget"
+        ],
+        "title": "Plan"
       },
       "RawMetrics": {
         "properties": {

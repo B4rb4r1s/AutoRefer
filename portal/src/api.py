@@ -1979,7 +1979,10 @@ def isolated(operation: Literal["compare", "json", "validate"], payload: dict):
         allowed.add("task")
         tasks = [payload.get("task")]
     else:
-        allowed = {"tasks"}
+        options = payload.get("options", {})
+        if not isinstance(options, dict) or options.keys() - allowed:
+            raise HTTPException(422, "Недопустимые параметры серии")
+        allowed = {"tasks", "options"}
         tasks = payload.get("tasks")
     public = {"id", "description", "instruction", "parameters"}
     if (payload.keys() - allowed or not isinstance(tasks, list) or len(tasks) > 50

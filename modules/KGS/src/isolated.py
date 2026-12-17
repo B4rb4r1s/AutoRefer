@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .accounting import BudgetExceeded, GenerationError
-from .api_task import ApiTask, run_api_task
+from .api_task import ApiTask, Series, run_api_task
 from .comparison import run_comparison
 from .modes import default_theta, resolve_run_config
 from .pilot import Smoke
@@ -38,7 +38,12 @@ class GenerateJson(Options):
     budget: int = Field(default=3, ge=1, le=3)
 
 
+class Plan(Options):
+    budget: int = Field(ge=1, le=3)
+
+
 class CheckTasks(BaseModel):
+    options: Plan | None = None
     model_config = ConfigDict(extra="forbid")
     tasks: list[ApiTask] = Field(min_length=1, max_length=50)
 
@@ -74,7 +79,13 @@ def isolated_router(generators, tsm):
     def validate(req: CheckTasks):
         if len({t.id for t in req.tasks}) != len(req.tasks):
             raise HTTPException(422, "Идентификаторы заданий должны быть уникальны")
-        return {"tasks": len(req.tasks)}
+        result = {"tasks": len(req.tasks)}
+        if opts := req.options:
+            backend, model = ((Smoke.backend, Smoke.id) if opts.backend == "dummy"
+                              else (opts.backend, opts.model))
+            result["manifest"] = Series.plan(req.tasks, backend, model, opts.selection_strategy,
+                                             opts.seed, opts.repeat, opts.budget).model_dump()
+        return result
 
     @router.post("/json", summary="Сформировать JSON по открытому заданию API")
     def generate(req: GenerateJson):

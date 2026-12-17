@@ -72,9 +72,11 @@
   </form>
   <div class="row" id="progress"><span id="status" role="status"></span>
     <button id="stop" type="button" hidden>Остановить после задания</button>
+    <span id="download-run"></span>
+    <button id="manifest" type="button" hidden>Скачать манифест</button>
     <button id="download" type="button" hidden>Скачать результаты</button>
   </div>
-  <p class="retention">Результаты хранятся на странице до следующего запуска или перезагрузки. В историю и корпус они не записываются.</p>
+  <p class="retention">Результаты хранятся на странице до получения нового результата или перезагрузки. В историю и корпус они не записываются.</p>
   <section id="results" aria-label="Результаты"></section>
 </main>
 <script src="/static/common.js"></script>
