@@ -104,6 +104,9 @@ def test_manifest_replay_and_tampering(monkeypatch):
                             seed=42, repeat=3, budget=2) for t in tasks[:2]]
     def audit(rows):
         return score(rows, references, tasks=tasks, manifest=plan)
+    missing_version = plan.model_dump(exclude={"policy_version"})
+    with pytest.raises(ValueError, match="policy_version"):
+        score(results, references, tasks=tasks, manifest=missing_version)
     report = audit(results)
     assert report["first_to_selected"]["exact"] == report["first_to_selected"]["schema"] == {
         "00": 2, "01": 1, "10": 0, "11": 0}
@@ -116,6 +119,8 @@ def test_manifest_replay_and_tampering(monkeypatch):
         (["trajectory", 0, "diagnosis"], "valid"), (["trajectory", 1, "iteration"], 3),
         (["accounting", "seed_base"], 0), (["accounting", "request_limit"], 1),
         (["accounting", "repeat"], 2), (["accounting", "generation_requests"], 1),
+        (["accounting", "attempts", 1, "seconds"], -1),
+        (["accounting", "attempts", 1, "parameters"], {}),
         (["accounting", "attempts", 1, "seed"], 0), (["accounting", "attempts"], []),
     ]:
         rows = deepcopy(results)

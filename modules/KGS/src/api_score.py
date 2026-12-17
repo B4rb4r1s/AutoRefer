@@ -1,6 +1,7 @@
 """Offline evaluation only. Keep the hidden reference out of generation."""
 from collections import Counter
 from decimal import Decimal, InvalidOperation
+from math import isfinite
 
 from .api_task import ApiTask, Series, parse, run_api_task
 from .accounting import digest
@@ -42,7 +43,16 @@ def _verify(result, task, plan):
     attempts = log["attempts"]
     if not 1 <= len(rows) == len(attempts) <= plan.budget:
         raise ValueError("trajectory / dispatch count")
+    rejected = set()
     for i, (row, attempt) in enumerate(zip(rows, attempts)):
+        for seconds in (row["gen_seconds"], attempt["seconds"]):
+            if type(seconds) not in (int, float, Decimal) or not isfinite(seconds) or seconds < 0:
+                raise ValueError(f"invalid duration at {i}")
+        if (not isinstance(attempt["parameters"], dict)
+                or not same_value(attempt["parameters"], attempts[0]["parameters"])):
+            raise ValueError(f"changed decoding at {i}")
+        if "unsupported" in attempt:
+            rejected.add(attempt["unsupported"])
         if not isinstance(row["text"], str):
             raise ValueError(f"text at {i}")
         if "error" in attempt:
@@ -50,6 +60,9 @@ def _verify(result, task, plan):
                 raise ValueError(f"transport error at {i}")
         elif attempt.get("status", 200) != 200:
             raise ValueError(f"HTTP status at {i}")
+
+    if log["unsupported_parameters"] != sorted(rejected):
+        raise ValueError("unsupported_parameters mismatch")
 
     class Recorded:
         id, backend = plan.model, plan.backend
@@ -89,7 +102,8 @@ def score(results, references, *, manifest=None, tasks=None):
         plan = Series.model_validate(manifest)
         public = {t.id: t for t in tasks}
         if len(public) != len(tasks):
-            raise ValueError("Duplicate public ID")
+            duplicates = Counter(t.id for t in tasks)
+            raise ValueError(f"Duplicate public ID {next(k for k, n in duplicates.items() if n > 1)}")
         for key in set(public) | set(plan.task_hashes) | set(references):
             if (key not in public or key not in references or
                     digest(public[key].model_dump()) != plan.task_hashes.get(key) or
@@ -123,7 +137,8 @@ def score(results, references, *, manifest=None, tasks=None):
         for name, check in (("schema", lambda r: bool(r and r["diagnosis"] == "valid")),
                             ("exact", lambda r: matches(r, reference["expected"]))):
             paired[name][f"{int(check(first))}{int(check(selected))}"] += 1
-    valid, correct = (p["01"] + p["11"] for p in paired.values())
+    valid = paired["schema"]["01"] + paired["schema"]["11"]
+    correct = paired["exact"]["01"] + paired["exact"]["11"]
     return dict(tasks=len(references), missing_runs=len(references) - len(by_id),
                 strict=manifest is not None, syntactically_valid=syntax,
                 structurally_valid=valid, exact=correct, accuracy=correct / len(references),

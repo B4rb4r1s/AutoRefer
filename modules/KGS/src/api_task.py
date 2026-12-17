@@ -64,7 +64,7 @@ class ApiTask(BaseModel):
 
 class Series(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    policy_version: Literal[VERSION] = VERSION
+    policy_version: Literal[VERSION]
     model: str = Field(min_length=1)
     backend: Literal["ollama", "openrouter", "scripted"]
     selection_strategy: Strategy
@@ -78,7 +78,7 @@ class Series(BaseModel):
         hashes = {task.id: digest(task.model_dump()) for task in tasks}
         if len(hashes) != len(tasks):
             raise ValueError("Duplicate public ID")
-        return cls(backend=backend, model=model, selection_strategy=strategy,
+        return cls(policy_version=VERSION, backend=backend, model=model, selection_strategy=strategy,
                    seed_base=seed, repeat=repeat, budget=budget, task_hashes=hashes)
 
 
