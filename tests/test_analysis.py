@@ -122,3 +122,27 @@ def test_notebook_cells_compile_without_writing():
     for i, (kind, source) in enumerate(CELLS):
         if kind == "code":
             compile(source, f"cell{i}", "exec")
+
+
+@pytest.mark.skipif(not (SNAPSHOT / "items.parquet").exists(), reason="local snapshot unavailable")
+def test_factorial_slice_and_notebook_means():
+    from unittest.mock import Mock
+    from analysis._build_nb import CELLS
+    from analysis.ch4lib import data as D
+    items = D.load_items()
+    canon = D.slice_canonical(items)
+    assert len(canon) == 6661 and set(canon.study_id) == set(D.CANONICAL_STUDIES)
+    assert not canon.duplicated(D.DEDUP_KEYS).any()
+    with pytest.raises(ValueError, match="Multiple conditions"):
+        D.slice_canonical(items, study_ids=None)
+    selected = items[items.study_id.isin(D.CANONICAL_STUDIES) & items.is_canon_model &
+                     items.profile_id.isin(D.PROFILE_ALPHA)]
+    assigned, _ = D.dedup_latest(D.apply_era_policy(selected)[0])
+    D.require_single_condition(assigned)
+    ns = dict(D=D, S=stats, pd=pd, ST=Mock(), keynums={}, canon=canon, assigned=assigned)
+    for prefix in ("# Т3A", "# Т4A"):
+        exec(next(s for k, s in CELLS if k == "code" and s.startswith(prefix)), ns)
+    assert ns["audit"]["all_four"] == 434
+    for name, expected in (("macro", .8165050505050505), ("pooled", 389/478)):
+        assert ns[name].set_index("mode").loc["E3", "share_c1"] == pytest.approx(expected, abs=1e-14)
+    assert ns["pooled4"].set_index("terms_method").loc["dep_tree", "share_c1"] == pytest.approx(348/454, abs=1e-14)

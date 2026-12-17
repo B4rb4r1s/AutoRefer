@@ -6,8 +6,8 @@
     * режимы E1–E4 (E5/revise в исследовании не участвует);
     * dep_tree = предложенный метод KWE («dep-trees» в брифе).
 
-Дедупликация: у групп (модель, режим, метод, профиль, документ) есть повторные
-прогоны — берём ПОСЛЕДНИЙ (max run_id); политика фиксируется в §3 ноутбука.
+В каждой ячейке (условия, документ, индекс повтора) берём запись с
+максимальным run_id до фильтрации статусов.
 
 **Эпохи KWE (решение автора).** 12–13.07 метод `dep_tree` (KWE) обновлён —
 термины приводятся к согласованному именительному падежу; исследование
@@ -304,6 +304,8 @@ def load_kwe_eval_old() -> pd.DataFrame:
 
 # ── Срезы и дедупликация ─────────────────────────────────────────────────
 
+# Archived factorial series. Pilot 1734 uses different limits.
+CANONICAL_STUDIES = (4925, 20163, 26226)
 DEDUP_KEYS = ["model", "mode", "terms_key", "profile_id", "publication_id"]
 ARM_KEYS = ["model", "mode", "terms_key"]
 
@@ -373,9 +375,14 @@ def apply_era_policy(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 def slice_canonical(items: pd.DataFrame,
                     profile: str | None = CANONICAL_PROFILE,
                     status: str | None = "done",
-                    era_policy: bool = True) -> pd.DataFrame:
+                    era_policy: bool = True, *,
+                    study_ids=CANONICAL_STUDIES) -> pd.DataFrame:
     """Канонический срез: 5 моделей, профиль, done, политика эпох + дедуп."""
     m = items["is_canon_model"].copy()
+    if study_ids is not None:
+        m &= items.study_id.isin(study_ids)
+        if not m.any():
+            raise ValueError("No matching study. Specify study_ids for this snapshot.")
     if profile is not None:
         m &= items["profile_id"] == profile
     else:
@@ -384,4 +391,5 @@ def slice_canonical(items: pd.DataFrame,
     if era_policy:
         df, _ = apply_era_policy(df)
     df, _ = dedup_latest(df)
+    require_single_condition(df)
     return df if status is None else df[df["status"] == status].copy()

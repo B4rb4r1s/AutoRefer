@@ -78,13 +78,13 @@ def render_block1(e1_all, prof, a, sub):
     for (lbl, fam), g in e.groupby(["method_label", "family"]):
         lo, hi = S.bootstrap_ci_mean(g["q"])
         rows.append({"method": lbl, "family": fam, "n": len(g),
-                     "mean_q": round(g["q"].mean(), 4),
-                     "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
-                     "median_q": round(g["q"].median(), 4),
-                     "share_c1": round((g["class"] == "c1").mean(), 4),
-                     "mean_z_lex": round(g["z_lex"].mean(), 3),
-                     "mean_z_sem": round(g["z_sem"].mean(), 3),
-                     "mean_z_comp": round(g["z_comp"].mean(), 3)})
+                     "mean_q": g["q"].mean(),
+                     "ci_lo": lo, "ci_hi": hi,
+                     "median_q": g["q"].median(),
+                     "share_c1": (g["class"] == "c1").mean(),
+                     "mean_z_lex": g["z_lex"].mean(),
+                     "mean_z_sem": g["z_sem"].mean(),
+                     "mean_z_comp": g["z_comp"].mean()})
     t1a = pd.DataFrame(rows).sort_values("mean_q", ascending=False).reset_index(drop=True)
     ST.save_table(t1a, f"refer_v{a}_block1_e1_methods_summary", markdown=True, subdir=sub)
 
@@ -215,11 +215,11 @@ def render_block3(b3, prof, a, sub):
     for (mdl, mode), g in b.groupby(["model_label", "mode"]):
         lo, hi = S.bootstrap_ci_mean(g["q"])
         rows.append({"model": mdl, "mode": mode, "n": len(g),
-                     "mean_q": round(g["q"].mean(), 4),
-                     "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
-                     "median_q": round(g["q"].median(), 4),
-                     "share_c1": round((g["class"] == "c1").mean(), 4),
-                     "mean_iters": round(g["iterations"].mean(), 2)})
+                     "mean_q": g["q"].mean(),
+                     "ci_lo": lo, "ci_hi": hi,
+                     "median_q": g["q"].median(),
+                     "share_c1": (g["class"] == "c1").mean(),
+                     "mean_iters": g["iterations"].mean()})
     t3a = (pd.DataFrame(rows)
            .assign(model=lambda d: pd.Categorical(d["model"], D.MODEL_ORDER),
                    mode=lambda d: pd.Categorical(d["mode"], D.MODE_ORDER))
@@ -300,9 +300,9 @@ def render_block4(b4, prof, a, sub):
     for (mdl, tm), g in b.groupby(["model_label", "terms_method"]):
         lo, hi = S.bootstrap_ci_mean(g["q"])
         rows.append({"model": mdl, "terms_method": tm, "n": len(g),
-                     "mean_q": round(g["q"].mean(), 4),
-                     "ci_lo": round(lo, 4), "ci_hi": round(hi, 4),
-                     "share_c1": round((g["class"] == "c1").mean(), 4)})
+                     "mean_q": g["q"].mean(),
+                     "ci_lo": lo, "ci_hi": hi,
+                     "share_c1": (g["class"] == "c1").mean()})
     t4a = (pd.DataFrame(rows)
            .assign(model=lambda d: pd.Categorical(d["model"], D.MODEL_ORDER),
                    terms_method=lambda d: pd.Categorical(d["terms_method"],
@@ -310,7 +310,7 @@ def render_block4(b4, prof, a, sub):
            .sort_values(["model", "terms_method"]).reset_index(drop=True))
     macro4 = (t4a.groupby("terms_method", observed=True)
               .agg(mean_q=("mean_q", "mean"), share_c1=("share_c1", "mean"),
-                   n=("n", "sum")).round(4).reset_index())
+                   n=("n", "sum")).reset_index())
     ST.save_table(t4a, f"refer_v{a}_block4_terms_summary", markdown=True, subdir=sub)
     ST.save_table(macro4, f"refer_v{a}_block4_terms_macro", markdown=True, subdir=sub)
 
@@ -421,11 +421,11 @@ def render_block5(b5, traj, a, sub):
     for mode, g in feats.groupby("mode"):
         multi = g[g["length"] > 1]
         summ.append({"mode": mode, "n_runs": len(g),
-                     "mean_length": round(g["length"].mean(), 2),
-                     "share_len1": round((g["length"] == 1).mean(), 4),
-                     "share_nonmonotone_len>1": round(multi["nonmonotone"].mean(), 4),
-                     "share_best_ne_last_len>1": round(multi["best_ne_last"].mean(), 4),
-                     "mean_gain": round(g["gain"].mean(), 4)})
+                     "mean_length": g["length"].mean(),
+                     "share_len1": (g["length"] == 1).mean(),
+                     "share_nonmonotone_len>1": multi["nonmonotone"].mean(),
+                     "share_best_ne_last_len>1": multi["best_ne_last"].mean(),
+                     "mean_gain": g["gain"].mean()})
     ST.save_table(pd.DataFrame(summ), f"refer_v{a}_block5_trajectory_summary",
                   markdown=True, subdir=sub)
 

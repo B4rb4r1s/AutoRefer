@@ -165,7 +165,7 @@ ST.save_table(era_tab.reset_index(), "anomalies_era_coverage")
 
 # Политика эпох + дедупликация
 # Explicit full factorial runs, excluding pilot studies and unrecorded defaults.
-SERIES = [4925, 20163, 26226]
+SERIES = D.CANONICAL_STUDIES
 base_all = items[items.study_id.isin(SERIES) & items["is_canon_model"] &
                  items["profile_id"].isin(D.PROFILE_ALPHA)].copy()
 after_era, era_stats = D.apply_era_policy(base_all)
@@ -1364,7 +1364,9 @@ for arm, alpha in D.PROFILE_ALPHA.items():
     g = canon_all[(canon_all["profile_id"] == arm)
                   & canon_all["abstract_id"].notna()]
     g = g.assign(abstract_id=g["abstract_id"].astype("int64"))
-    g = g.merge(raw_m, on="abstract_id", how="inner")
+    g = g.merge(raw_m, on="abstract_id", how="left", validate="m:1")
+    if g[["s_lex", "s_sem", "s_comp"]].isna().any().any():
+        raise ValueError(f"Нет исходных метрик для {arm}")
     dz = Q.z_from_raw(profs[alpha], g["s_lex"], g["s_sem"], g["s_comp"])
     dz.index = g.index
     dev = (dz["z_sem"] - g["z_sem"]).abs()
