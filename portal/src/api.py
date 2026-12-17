@@ -668,8 +668,12 @@ def create_study(request: StudyRequest,
             raise HTTPException(status_code=400, detail="Сетка конфигураций пуста")
         base = request.base.model_dump(mode="json")
         base["_profile_revisions"] = _series_revisions(grid, pub_ids)
+        for cfg in grid:
+            if cfg.get("profile_id") in base["_profile_revisions"]:
+                cfg["expected_revision"] = base["_profile_revisions"][cfg["profile_id"]]
         request.selection.ids = pub_ids
         provenance = {
+            "planned_configs": grid,
             "base": base,
             "design": factors,
             "selection": request.selection.model_dump(mode="json"),
@@ -720,7 +724,8 @@ def get_study(study_id: StudyIdPath) -> StudyDetail:
                                 detail=f"Исследование {study_id} не найдено")
         _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=100_000)
         # Живая сводка (пока идёт) — в result попадёт финальная.
-        if not row.get("result"):
+        # Read-only projection for historical rows and resumed studies.
+        if (row.get("result") or {}).get("summary_version") != 2 or row["status"] == "running":
             summary = study_summary(db, study_id)
             row = {**row, "result": {**(row.get("result") or {}), **summary}}
     return StudyDetail(

@@ -309,7 +309,7 @@ async function refreshDetail() {
   $("detail-summary").replaceChildren(el("div", { class: "kv" }, [
     kvItem("Конфигураций", p.configs_total != null
       ? `${p.configs_done || 0} / ${p.configs_total}` : String(r.configs ?? "—")),
-    kvItem("Элементов (док.)", String(r.items_done ?? "—")),
+    kvItem("Завершено из назначенных", `${r.items_done ?? "—"} / ${r.assigned ?? "—"}`),
     (study.config && study.config.grid_size != null) && kvItem("Размер сетки", String(study.config.grid_size)),
   ].filter(Boolean)));
   if (RUNNING.has(study.status)) {

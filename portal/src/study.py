@@ -187,9 +187,10 @@ def run_study(db, kwe, kgs, study_id: int, base_dict: dict, factors: dict,
     try:
         base_dict = dict(base_dict)
         revisions = base_dict.pop("_profile_revisions", {})
-        configs = build_grid(RunConfig(**base_dict), factors)
+        plan = (db.get_run(study_id) or {}).get("config") or {}
+        configs = plan.get("planned_configs") or build_grid(RunConfig(**base_dict), factors)
         for cfg in configs:
-            if revisions:
+            if cfg.get("profile_id") in revisions:
                 cfg["expected_revision"] = revisions[cfg["profile_id"]]
         total = len(configs)
 
@@ -290,6 +291,22 @@ def iter_study_items(db, study_id: int):
             yield item
 
 
+def unstarted(plan, exps, items):
+    """Missing assignments are neither failed requests nor scored observations."""
+    ids = (plan.get("selection") or {}).get("ids")
+    if not ids:
+        return
+    configs = {config_signature(c): (None, c) for c in plan.get("planned_configs", [])}
+    for exp in exps:
+        cfg = exp["config"]
+        configs[config_signature(cfg)] = (exp["id"], cfg)
+    observed = {(config_signature(item["config"]), item["publication_id"]) for item in items}
+    for sig, (parent, cfg) in configs.items():
+        for pub_id in ids:
+            if (sig, pub_id) not in observed:
+                yield dict(id=-1, status="unstarted", parent_id=parent, config=cfg, publication_id=pub_id)
+
+
 def study_summary(db, study_id: int) -> dict:
     """Each assigned cell contributes once. Keep the highest item id on resume."""
     from .conditions import latest
@@ -297,8 +314,11 @@ def study_summary(db, study_id: int) -> dict:
     groups = {}
     items_total = items_done = 0
     items = list(iter_study_items(db, study_id))
-    for item, cfg, meta in latest(items):
-        items_total += 1
+    _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
+    study = db.get_run(study_id)
+    plan = (study.get("config") or {}) if isinstance(study, dict) else {}
+    for item, cfg, meta in latest(itertools.chain(items, unstarted(plan, exps, items))):
+        items_total += int(item["status"] != "unstarted")
         cid = meta["condition_id"]
         g = groups.setdefault(cid, {
             "condition": cfg, "json": meta["condition_json"], "docs": set(), "repeats": set(),
@@ -354,8 +374,9 @@ def study_summary(db, study_id: int) -> dict:
             "share_early_stop": _mean(g["early"]),
         })
 
-    _, exps = db.list_runs(kind="experiment", parent_id=study_id, limit=1_000_000)
     return {
+        "summary_version": 2,
+        "assigned": sum(r["assigned"] for r in rows),
         "configs": len(exps),
         "items_total": items_total, "superseded": len(items) - items_total,
         "items_done": items_done,

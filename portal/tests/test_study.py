@@ -387,3 +387,18 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_unstarted_assignments_are_not_errors():
+    db = _db_with_corpus(2)
+    grid = build_grid(_base(), {"model": ["m1", "m2"]})
+    sid = db.create_run("study", dict(selection={"ids": [700, 701]}, planned_configs=grid))
+    exp = db.create_run("experiment", grid[0], parent_id=sid)
+    item = db.create_run("experiment_item", grid[0], publication_id=700, parent_id=exp)
+    db.finish_run(item, {"q": .9, "class": "c1", "profile_revision": "a"})
+    summary = study_summary(db, sid)
+    assert summary["assigned"] == 4 and summary["items_total"] == summary["items_done"] == 1
+    assert summary["superseded"] == 0
+    assert len(summary["rows"]) == 2
+    assert all(r["assigned"] == r["documents"] == 2 and r["errors"] == 0 for r in summary["rows"])
+    assert {r["mean_q"] for r in summary["rows"]} == {None, .9}

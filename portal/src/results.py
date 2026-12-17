@@ -461,8 +461,8 @@ def study_provenance(db, study_id: int, summary: dict | None = None,
 
     # Точные документы выборки: фильтры (source/tag/limit) со временем дают
     # другой набор, поэтому для воспроизводимости фиксируем сами id.
-    doc_ids = sorted({r["publication_id"] for r in items
-                      if r.get("publication_id") is not None})
+    doc_ids = (stored.get("selection") or {}).get("ids") or sorted({
+        r["publication_id"] for r in items if r.get("publication_id") is not None})
 
     return {
         "study_id": study_id,
@@ -478,6 +478,7 @@ def study_provenance(db, study_id: int, summary: dict | None = None,
         "base": stored.get("base"),
         "selection": stored.get("selection"),
         "grid_size": stored.get("grid_size"),
+        "planned_configs": stored.get("planned_configs"),
         "failed_configs": result.get("failed_configs"),
         "documents": {"count": len(doc_ids), "ids": doc_ids},
         "summary": summary,
